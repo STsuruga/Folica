@@ -228,6 +228,23 @@ QLineEdit {{
 QLineEdit:focus {{ border: 1px solid {p.selection}; }}
 QLineEdit[error="true"] {{ border: 1.5px solid {p.danger}; }}
 
+QComboBox {{
+    background-color: {p.surface}; color: {p.text};
+    border: 1px solid {p.strong}; border-radius: 7px; padding: 0px 8px; min-height: 28px; font-size: 9pt;
+}}
+QComboBox:focus {{ border: 1px solid {p.selection}; }}
+QComboBox QAbstractItemView {{
+    background-color: {p.surface}; color: {p.text};
+    border: 1px solid {p.strong}; selection-background-color: {p.soft}; selection-color: {p.text};
+}}
+
+QPushButton[role="colorSwatch"] {{
+    background-color: {p.surface2}; border: 1px solid {p.strong}; border-radius: 6px; padding: 0px;
+}}
+QPushButton[role="colorSwatch"]:focus {{ border-color: {p.selection}; }}
+
+QScrollArea#inspectorScroll, QWidget#inspectorScrollContent {{ background: transparent; border: none; }}
+
 QDialog {{ background-color: {p.surface}; color: {p.text}; }}
 QRadioButton {{ background: transparent; color: {p.text}; font-size: 9.5pt; spacing: 6px; }}
 
@@ -263,5 +280,7 @@ QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: tran
 def apply_theme(app: QApplication, name: ThemeName = "light") -> ThemePalette:
     """指定した配色をアプリケーションへ適用し、そのパレットを返す。"""
     palette = get_palette(name)
-    app.setStyleSheet(build_stylesheet(palette))
+    qss = build_stylesheet(palette)
+    if app.styleSheet() != qss:
+        app.setStyleSheet(qss)
     return palette

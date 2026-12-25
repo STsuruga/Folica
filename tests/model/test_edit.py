@@ -37,6 +37,7 @@ from folica.model.edit import (
     send_to_back,
     ungroup_items,
     update_item,
+    update_items,
     update_page,
 )
 
@@ -237,3 +238,43 @@ def test_duplicate_arrow_without_its_boxes_keeps_visible_position() -> None:
 def test_page_size_has_an_upper_limit() -> None:
     with pytest.raises(ValueError, match="5000"):
         update_page(_base_doc(), "p1", width=5000.1)
+
+
+def test_update_items_batch_immutability_and_lock_protection() -> None:
+    g = Graph(id="g1", name="グラフ", x=5.0, y=5.0, w=40.0, h=30.0, project="j1", font_pt=8.0, locked=True)
+    b = Box(id="b1", name="箱", kind="rect", x=10.0, y=10.0, w=20.0, h=10.0, radius=1.0, locked=True)
+    b_free = Box(id="b2", name="自由", kind="rect", x=50.0, y=10.0, w=20.0, h=10.0)
+    a = Arrow(id="a1", name="矢印", x1=1.0, y1=2.0, x2=30.0, y2=4.0, locked=True)
+    c = Curve(id="c1", name="曲線", points=((0.0, 0.0), (10.0, 10.0)), locked=True)
+    page = Page(id="p1", name="論文用", width=180.0, height=100.0, items=(g, b, b_free, a, c))
+    doc = Document(pages=(page,), projects={"j1": Project(id="j1", file_name="s.gra", data=b"g")})
+
+    assert update_items(doc, "p1", {}) is doc
+    assert update_items(doc, "p1", {"b2": {"x": 50.0}}) == doc
+    with pytest.raises(KeyError):
+        update_items(doc, "p1", {"missing": {"name": "x"}})
+    with pytest.raises(ValueError, match="ID は変更できません"):
+        update_items(doc, "p1", {"b2": {"id": "other"}})
+
+    # 複数要素を 1 回で更新でき、元 Document は不変。locked の位置・大きさ変更は無視され非ジオメトリは反映される
+    updated = update_items(doc, "p1", {
+        "g1": {"x": 99.0, "y": 99.0, "w": 80.0, "h": 60.0, "keep_ratio": True, "font_pt": 12.0, "font": "Meiryo"},
+        "b1": {"x": 99.0, "w": 99.0, "fill": "#123456", "radius": 3.0},
+        "b2": {"x": 60.0, "fill": "#ABCDEF"},
+        "a1": {"x1": 99.0, "y1": 99.0, "x2": 99.0, "y2": 99.0, "head_start": True, "head_end": False},
+        "c1": {"points": ((5.0, 5.0), (20.0, 20.0)), "closed": True, "locked": False},
+    })
+    assert doc.pages[0].items[2].x == 50.0  # type: ignore[attr-defined]
+    by_id = {i.id: i for i in updated.pages[0].items}
+    ng, nb, nbf, na, nc = by_id["g1"], by_id["b1"], by_id["b2"], by_id["a1"], by_id["c1"]
+    assert isinstance(ng, Graph) and (ng.x, ng.y, ng.w, ng.h, ng.keep_ratio) == (5.0, 5.0, 40.0, 30.0, False)
+    assert (ng.font_pt, ng.font) == (12.0, "Meiryo")
+    assert isinstance(nb, Box) and (nb.x, nb.w, nb.fill, nb.radius) == (10.0, 20.0, "#123456", 3.0)
+    assert isinstance(nbf, Box) and (nbf.x, nbf.fill) == (60.0, "#ABCDEF")
+    assert isinstance(na, Arrow) and (na.x1, na.y1, na.x2, na.y2, na.head_start, na.head_end) == (1.0, 2.0, 30.0, 4.0, True, False)
+    assert isinstance(nc, Curve) and nc.points == ((0.0, 0.0), (10.0, 10.0)) and nc.closed is True and nc.locked is False
+
+    # respect_lock=False なら位置・大きさも変更できる
+    forced = update_items(doc, "p1", {"b1": {"x": 33.0, "w": 44.0}}, respect_lock=False)
+    fb = next(i for i in forced.pages[0].items if i.id == "b1")
+    assert isinstance(fb, Box) and (fb.x, fb.w) == (33.0, 44.0)

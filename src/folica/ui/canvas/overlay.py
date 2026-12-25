@@ -21,7 +21,7 @@ from folica.model.align import SnapGuide
 from folica.model.document import Box, Graph, Id, Item, Page
 from folica.model.geometry import HandleName, Rect, graph_frame, item_bounds, selection_bounds
 
-DimensionMode = Literal["", "xy", "wh"]
+DimensionMode = Literal["", "xy", "wh", "x", "y", "w", "h"]
 
 SELECTION_COLOR = "#2563EB"
 ACCENT_GUIDE_COLOR = "#DB2777"
@@ -374,14 +374,16 @@ class CanvasOverlay:
     def _build_dimensions(self) -> None:
         if not self._dimension_mode or self._dimension_rect is None:
             return
-        rect = self._dimension_rect
+        rect, mode = self._dimension_rect, self._dimension_mode
         pen = _cosmetic_pen(ACCENT_GUIDE_COLOR, 1.4)
-        if self._dimension_mode == "xy":
+        if "x" in mode:
             self._add_dim_pair("x", 0.0, rect.cy, rect.left, rect.cy, rect.x, pen)
+        if "y" in mode:
             self._add_dim_pair("y", rect.cx, 0.0, rect.cx, rect.top, rect.y, pen)
-        elif self._dimension_mode == "wh":
-            offset = 14.0 / self._px_per_mm
+        offset = 14.0 / self._px_per_mm
+        if "w" in mode:
             self._add_dim_pair("w", rect.left, rect.top - offset, rect.right, rect.top - offset, rect.w, pen)
+        if "h" in mode:
             self._add_dim_pair("h", rect.left - offset, rect.top, rect.left - offset, rect.bottom, rect.h, pen)
 
     def _rebuild(self) -> None:

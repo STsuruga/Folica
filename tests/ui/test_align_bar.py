@@ -6,7 +6,7 @@ import pytest
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QCheckBox
+from PySide6.QtWidgets import QApplication, QCheckBox, QLineEdit
 
 from folica.model.document import Box, Document, Graph, Page, Project, RichText, Run, Text
 from folica.ui.main_window import MainWindow
@@ -211,15 +211,18 @@ def test_align_click_undo_locked_noop_unresizable_toast_and_finish_editing(qapp)
 
     # 右パネルの幅欄に打ちかけの値を入れたままそろえるボタンを押しても、値が確定して残る
     window.canvas_view.set_selected_ids(("b1", "b2"))
-    w_in = window.inspector.width_input
-    w_in.setFocus()
-    w_in.selectAll()
-    QTest.keyClicks(w_in, "220")
-    assert w_in.isModified()
+    box_sec = window.inspector._sections["box"]
+    item_w = box_sec.findChild(QLineEdit, "itemWInput")
+    assert item_w is not None and item_w.isVisible()
+    item_w.setFocus()
+    item_w.selectAll()
+    QTest.keyClicks(item_w, "45")
+    assert item_w.isModified()
     QTest.mouseClick(window.align_bar.align_buttons["r"], Qt.MouseButton.LeftButton)
     QApplication.processEvents()
-    assert window.current_page.width == pytest.approx(220.0)
-    assert window.current_page.items[1].x == pytest.approx(30.0)  # type: ignore[attr-defined]
+    nb1, nb2 = window.current_page.items[0], window.current_page.items[1]
+    assert nb1.w == pytest.approx(45.0) and nb2.w == pytest.approx(45.0)  # type: ignore[attr-defined]
+    assert nb2.x == pytest.approx(10.0)  # type: ignore[attr-defined]
 
 
 def test_basis_mark_follows_drag_and_long_or_markup_name_keeps_window_size(qapp) -> None:

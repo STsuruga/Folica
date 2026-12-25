@@ -9,8 +9,9 @@ from PySide6 import QtWidgets as _W
 from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QCloseEvent, QKeyEvent, QKeySequence, QResizeEvent
 
-from folica.model.document import Document, Page, PageKind, default_document, new_id
-from folica.model.edit import add_page, delete_items, duplicate_items, move_items, update_page
+from folica.model.document import Document, Graph, Page, PageKind, default_document, new_id
+from folica.model.edit import add_page, delete_items, duplicate_items, move_items, update_items, update_page
+from folica.model.geometry import item_bounds
 from folica.model.history import History
 
 from . import file_ops
@@ -60,8 +61,15 @@ class MainWindow(_W.QMainWindow):
         self._menu = self._build_menu()
         self.tool_rail, self.inspector = ToolRail(), InspectorPanel()
         self.tool_rail.tool_clicked.connect(self._on_tool_clicked)
-        self.inspector.page_size_committed.connect(self.update_current_page_size)
         self._inspector_stack = self.inspector.stack
+        for sig, slot in (
+            (self.inspector.page_size_committed, self.update_current_page_size),
+            (self.inspector.items_update_requested, self._apply_item_updates),
+            (self.inspector.dimension_focus_changed, self._on_dimension_focus_changed),
+            (self.inspector.select_all_graphs_requested, self.select_all_graphs),
+            (self.inspector.feature_requested, self._on_inspector_feature),
+        ):
+            sig.connect(slot)
         for w, st in ((self.tool_rail, 0), (self._build_center_area(), 1), (self.inspector, 0)):
             body_lay.addWidget(w, stretch=st)
         self.header = self._build_header()
@@ -148,7 +156,9 @@ class MainWindow(_W.QMainWindow):
         self.arrange = ArrangeController(self)
         self.canvas_view.zoom_changed.connect(self._on_zoom_changed)
         self.canvas_view.document_committed.connect(lambda d: self.apply_document(d, fit=False))
+        self.canvas_view.preview_page_changed.connect(lambda p: self.inspector.update_preview(p, self.selected_ids))
         self.canvas_view.selection_changed.connect(self._on_selection_changed)
+        self.canvas_view.set_before_selection_change(lambda: self.finish_editing())
         self.canvas_view.tool_finished.connect(lambda: self.set_active_tool("select"))
         self.canvas_view.installEventFilter(self)  # 矢印キー等を QGraphicsView より先に捕捉
         _lay(_W.QVBoxLayout, stage).addWidget(self.canvas_view)
@@ -174,32 +184,20 @@ class MainWindow(_W.QMainWindow):
         return bar
 
     def _open_menu(self) -> None: self._menu.exec(self.header.menu_button.mapToGlobal(QPoint(0, self.header.menu_button.height() + 2)))
-
     def _on_zoom_changed(self, z: float) -> None: self.zoom_label.setText(f"{round(z * 100)}%")
-
     def _ask_unsaved_choice(self) -> file_ops.UnsavedChoice: return file_ops.ask_unsaved_choice(self)
-
     def _show_error(self, title: str, message: str) -> None: file_ops.show_storage_error(self, title, message)
-
     def fit_page(self) -> float: return self.canvas_view.fit_page()
-
     def save_file(self) -> bool: return self.save_file_as(self.current_file)
-
     def undo(self) -> bool: return self._step_history(self.history.undo)
-
     def redo(self) -> bool: return self._step_history(self.history.redo)
-
     def toggle_theme(self) -> None: self.set_theme("light" if self._theme_name == "dark" else "dark")
-
     def update_current_page_size(self, w: float, h: float) -> bool:
         return self.apply_document(update_page(self.document, self._current_page_id, width=w, height=h), fit=False)
-
     def show_not_implemented(self, feature_name: str | None = None) -> None:
         self.show_toast(f"「{feature_name}」はまだ作っていません" if feature_name else "まだ作っていません")
-
     def _on_tool_clicked(self, tid: str, lbl: str) -> None:
         self.set_active_tool(tid) if self.canvas_view.has_tool(tid) else self.show_not_implemented(lbl)
-
     def set_active_tool(self, tool_id: str) -> None:
         self.tool_rail.set_active_tool(tool_id)
         self.canvas_view.set_active_tool(tool_id)
@@ -207,7 +205,22 @@ class MainWindow(_W.QMainWindow):
 
     def _on_selection_changed(self, ids: tuple[str, ...]) -> None:
         self.selection_count_label.setText(f"{len(ids)} 個を選択")
+        self.canvas_view.overlay_layer.set_dimensions("", None)
+        self.inspector.set_state(self.current_page, ids, projects=self.document.projects)
         self.arrange.sync()
+    def _apply_item_updates(self, changes: dict) -> bool:
+        return self.apply_document(update_items(self.document, self._current_page_id, changes), fit=False)
+    def _on_dimension_focus_changed(self, axis: str) -> None:
+        ov, ids, page = self.canvas_view.overlay_layer, self.selected_ids, self.current_page
+        by_id = {i.id: i for i in page.items}
+        if not axis or len(ids) != 1 or ids[0] not in by_id:
+            return ov.set_dimensions("", None)
+        ov.set_dimensions(axis, item_bounds(by_id[ids[0]], items_by_id=by_id, text_sizes=self.canvas_view.measure_page_text_sizes(page)))
+    def select_all_graphs(self) -> None:
+        graphs = sorted((i for i in self.current_page.items if isinstance(i, Graph) and not i.hidden), key=lambda g: (g.x, g.y))
+        self.canvas_view.set_selected_ids(tuple(g.id for g in graphs))
+    def _on_inspector_feature(self, name: str) -> None:
+        self.show_toast("Graphica とは、まだつながっていません") if name == "graphica" else self.show_not_implemented(name)
 
     def _position_toast(self) -> None:
         if self.toast_label.text():
@@ -237,7 +250,6 @@ class MainWindow(_W.QMainWindow):
         page = self.current_page
         self.page_tabs.set_pages(self.document.pages, page.id)
         self.canvas_view.set_document_page(self.document, page.id, fit=fit)
-        self.inspector.set_page(page)
         self._on_zoom_changed(self.canvas_view.zoom_factor)
         self._on_selection_changed(self.canvas_view.selected_ids)
 
@@ -369,7 +381,7 @@ class MainWindow(_W.QMainWindow):
         self._theme_name, self._palette = name, palette
         app = _W.QApplication.instance()
         apply_theme(app, name) if isinstance(app, _W.QApplication) else self.setStyleSheet(build_stylesheet(palette))
-        for w in (self.header, self.tool_rail, self.align_bar, self.page_tabs):
+        for w in (self.header, self.tool_rail, self.align_bar, self.page_tabs, self.inspector):
             w.update_icons(palette)
         self.canvas_view.apply_palette(palette)
         self._dark_theme_action.setChecked(name == "dark")
