@@ -22,53 +22,33 @@ import win32com.client
 
 from folica.model import document as dm
 from folica.model.geometry import PT_TO_MM
+from folica.powerpoint import clipboard
 from folica.powerpoint import shapes as shape_module
 from folica.powerpoint.mark import graph_mark
 from folica.powerpoint.output import copy_page
 from folica.powerpoint.page_shapes import build_page
 
-TEXT, BITMAP, REGISTERED = {1, 7, 13, 16}, {2, 8, 17}, 0xC000
 GROUP, TITLE_ONLY = 6, 6
 sys.stdout.reconfigure(encoding="utf-8")
-
-
-def _formats() -> list[int]:
-    found, kind = [], 0
-    while kind := win32clipboard.EnumClipboardFormats(kind):
-        found.append(kind)
-    return found
 
 
 @contextmanager
 def borrowed_clipboard():
     """中身を覚え、終わったら戻す。中身は、どこにも表示しない。"""
-    win32clipboard.OpenClipboard()
-    try:
-        kept = {}
-        for kind in _formats():
-            if kind in TEXT | BITMAP:
-                kind = 13 if kind in TEXT else 8
-            elif kind < REGISTERED or win32clipboard.GetClipboardFormatName(kind) in ("DataObject", "Ole Private Data"):
-                raise SystemExit("クリップボードに、覚えて戻せないものが入っています。何もせずに終わります。")
-            kept[kind] = win32clipboard.GetClipboardData(kind)
-    finally:
-        win32clipboard.CloseClipboard()
-    ours: list[int] = []
+    if not clipboard.can_put_back():
+        raise SystemExit("クリップボードに、覚えて戻せないものが入っています。何もせずに終わります。")
+    kept = clipboard.remember()
+    first = win32clipboard.GetClipboardSequenceNumber()
+    ours = [first]
     try:
         yield lambda: ours.append(win32clipboard.GetClipboardSequenceNumber())
     finally:
-        if ours and win32clipboard.GetClipboardSequenceNumber() != ours[-1]:
-            print("途中でほかのものがコピーされたので、クリップボードはそのままにしました")
-        elif ours:
-            win32clipboard.OpenClipboard()
-            try:
-                win32clipboard.EmptyClipboard()
-                for kind, data in kept.items():
-                    if data is not None:
-                        win32clipboard.SetClipboardData(kind, data)
-            finally:
-                win32clipboard.CloseClipboard()
+        if ours[-1] == first:
+            print("クリップボードは変えていません")
+        elif clipboard.put_back(kept, ours[-1]):
             print("クリップボードを元に戻しました")
+        else:
+            print("★ 途中でほかのものがコピーされたので、クリップボードはそのままにしました")
 
 
 @contextmanager
