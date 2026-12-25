@@ -36,6 +36,7 @@ class FakeFace:
     """どの文字も幅 0.5、基準線は上から 0.9。√ の形は、幅 0.4・高さ 0.8。"""
 
     ascent, descent = 0.9, 0.3
+    up, down = 0.75, 0.25
 
     def __init__(self, missing: str = ""):
         self.missing = missing

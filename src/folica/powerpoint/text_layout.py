@@ -73,22 +73,29 @@ def lay_out(part: TextPart, book: FontBook, log: NoticeLog) -> tuple[list[Line],
     return lines, rules
 
 
-def _split_by_font(span: Span, book: FontBook, changes: dict[str, None]) -> list[_Glyph]:
+def split_by_font(text: str, wanted: tuple[str, ...], italic: bool, book: FontBook) -> list[tuple[str, str]]:
+    """文字の並びを、使う書体ごとに (文字, 書体) に分ける。"""
     pieces: list[tuple[str, str]] = []
-    wanted = span.fonts
-    for char in span.text:
+    for char in text:
         # 空白だけで書体が変わらないように、空白は直前の書体のままにする
-        font = pieces[-1][1] if char.isspace() and pieces else book.choose(wanted, char, span.italic)
+        font = pieces[-1][1] if char.isspace() and pieces else book.choose(wanted, char, italic)
+        if pieces and pieces[-1][1] == font:
+            pieces[-1] = (pieces[-1][0] + char, font)
+        else:
+            pieces.append((char, font))
+    return pieces
+
+
+def _split_by_font(span: Span, book: FontBook, changes: dict[str, None]) -> list[_Glyph]:
+    wanted = span.fonts
+    pieces = split_by_font(span.text, wanted, span.italic, book)
+    for char, font in ((char, font) for text, font in pieces for char in text):
         if wanted and font.casefold() != wanted[0].casefold() and not char.isspace():
             face = book.face(wanted[0])
             if face is None:
                 changes[f"書体「{wanted[0]}」は PowerPoint で使えないので、「{font}」に替えました。"] = None
             elif not face.has(char):
                 changes[f"書体「{wanted[0]}」に無い文字「{char}」は、「{font}」にしました。"] = None
-        if pieces and pieces[-1][1] == font:
-            pieces[-1] = (pieces[-1][0] + char, font)
-        else:
-            pieces.append((char, font))
     return [_Glyph(text, span.x if i == 0 else None, span.rise, span.size, font, span) for i, (text, font) in enumerate(pieces)]
 
 
@@ -159,7 +166,7 @@ def _line(glyphs: list[_Glyph], anchor: str, book: FontBook) -> Line:
         else:
             runs.append(run)
     width = at - left
-    ascent, height = _heights(runs, book)
+    ascent, height = line_heights(runs, book)
     if anchor == "middle":
         left -= width / 2
     elif anchor == "end":
@@ -186,7 +193,7 @@ def _add_gap(runs: list[Run], gap: float) -> None:
     runs.append(replace(last, text=last.text[-1], spacing=last.spacing + gap))
 
 
-def _heights(runs: Iterable[Run], book: FontBook) -> tuple[float, float]:
+def line_heights(runs: Iterable[Run], book: FontBook) -> tuple[float, float]:
     """PowerPoint が決める、1行の上端から基準線までと、1行の高さ。"""
     up = down = largest = 0.0
     for run in runs:

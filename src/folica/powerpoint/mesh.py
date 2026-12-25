@@ -9,7 +9,7 @@ from folica.powerpoint.geometry import bounds
 from folica.powerpoint.images import MAX_SIDE, to_png
 from folica.powerpoint.parts import Drawing, ImagePart, Notice, Part, PathPart, Point
 
-MESH_LIMIT = 200
+MESH_LIMIT = 200  # 貼り付けは、200 個で 0.25 秒、400 個で 0.9 秒、800 個で 3 秒だった(2026-12-26 に測った)
 MESH_DPI = 600
 
 

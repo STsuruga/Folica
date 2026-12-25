@@ -47,7 +47,8 @@ class FaceFile:
     families: tuple[str, ...]
     bold: bool
     italic: bool
-    ascent: float  # 1行の高さを LINE_HEIGHT としたときの、上端から基準線まで
+    up: float  # 書体に書いてある、基準線から上と下の高さ
+    down: float
     tables: Mapping[str, tuple[int, int]]
 
 
@@ -57,8 +58,9 @@ class Face:
     def __init__(self, file: FaceFile):
         self._file = file
         self._widths: dict[str, float] = {}
-        self.ascent = file.ascent
-        self.descent = LINE_HEIGHT - file.ascent
+        self.up, self.down = file.up, file.down
+        self.ascent = LINE_HEIGHT * file.up / (file.up + file.down)  # PowerPoint での、行の上端から基準線まで
+        self.descent = LINE_HEIGHT - self.ascent
 
     @cached_property
     def _font(self):
@@ -147,7 +149,7 @@ def _read_face(f, path: str, index: int, start: int) -> FaceFile | None:
     for i in range(count):
         tag, _sum, offset, size = struct.unpack_from(">4sIII", raw, 16 * i)
         tables[tag.decode("latin-1")] = (offset, size)
-    if not {"name", "OS/2", "hhea", "cmap"} <= tables.keys():
+    if not {"name", "OS/2", "hhea", "cmap", "head"} <= tables.keys():
         return None
     f.seek(tables["OS/2"][0])
     os2 = f.read(78)
@@ -156,11 +158,13 @@ def _read_face(f, path: str, index: int, start: int) -> FaceFile | None:
     up, down = struct.unpack_from(">HH", os2, 74)
     if selection & 0x80:  # 「行の高さは typo の値を使う」の印(Cambria Math など)
         up, down = typo_up + typo_gap, -typo_down
-    if up + down <= 0:
+    f.seek(tables["head"][0] + 18)
+    unit = struct.unpack(">H", f.read(2))[0]
+    if up + down <= 0 or not unit:
         return None
     families = _read_names(f, *tables["name"])
     bold, italic = bool(selection & 0x20), bool(selection & 0x201)
-    return FaceFile(path, index, families, bold, italic, LINE_HEIGHT * up / (up + down), tables) if families else None
+    return FaceFile(path, index, families, bold, italic, up / unit, down / unit, tables) if families else None
 
 
 def _read_names(f, offset: int, size: int) -> tuple[str, ...]:

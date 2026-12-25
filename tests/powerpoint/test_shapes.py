@@ -51,8 +51,20 @@ def test_line_style():
     line = root.findall("p:sp", NS)[-1].find("p:spPr/a:ln", NS)
     assert (line.get("w"), line.get("cap")) == ("25400", "rnd")
     dash = line.find("a:custDash/a:ds", NS)
-    assert (dash.get("d"), dash.get("sp")) == ("250000", "150000")
+    # 丸い端は、SVG では線の両側に太さの半分ずつ伸びる。PowerPoint では伸びないので、その分を長さに足す(測って決めた)
+    assert (dash.get("d"), dash.get("sp")) == ("350000", "50000")
     assert line.find("a:round", NS) is not None
+
+
+@pytest.mark.parametrize(
+    ("cap", "gap", "written"), [("butt", 3, ("250000", "150000")), ("square", 3, ("350000", "50000")), ("round", 2, None)]
+)
+def test_dash_looks_the_same_with_any_line_end(cap, gap, written):
+    style = f"fill: none; stroke: #0000ff; stroke-width: 2; stroke-dasharray: 5 {gap}; stroke-linecap: {cap}"
+    root, _ = group(f'<path d="M 0 0 L 90 0" style="{style}"/>')
+    dash = root.findall("p:sp", NS)[-1].find("p:spPr/a:ln/a:custDash/a:ds", NS)
+    assert (dash is None) == (written is None)  # 隙間が埋まる点線は、つながった線
+    assert dash is None or (dash.get("d"), dash.get("sp")) == written
 
 
 def test_overlapping_fills_do_not_become_a_hole():
