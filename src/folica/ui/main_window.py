@@ -26,6 +26,7 @@ from . import file_ops
 from .align_bar import AlignBar
 from .arrange_controller import ArrangeController
 from .canvas import PageCanvasView
+from .clipboard_controller import ClipboardController
 from .graph_controller import GraphController
 from .graph_drop import GraphDropHandler
 from .header import HeaderBar
@@ -167,6 +168,7 @@ class MainWindow(_W.QMainWindow):
         self.arrange = ArrangeController(self)
         self.inspector_link = InspectorController(self)
         self.layers_link = LayersController(self)
+        self.clipboard_link = ClipboardController(self)
         self.page_tabs.number_clicked.connect(self.layers_link.number_graphs)
         self.text_bar_link = TextBarController(self.canvas_view)
         self.graph_controller = GraphController(self._graph_renderer, self.canvas_view, parent=self)

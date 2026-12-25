@@ -97,6 +97,12 @@ def _handle_ctrl_key(window: MainWindow, event: QKeyEvent, *, shift: bool) -> bo
         return True
     if key == Qt.Key.Key_D:
         return window.duplicate_selected()
+    if key == Qt.Key.Key_C:
+        return window.clipboard_link.copy()
+    if key == Qt.Key.Key_X:
+        return window.clipboard_link.cut()
+    if key == Qt.Key.Key_V:
+        return window.clipboard_link.paste()
     if key == Qt.Key.Key_G:
         return window.group_selected()
     return False
