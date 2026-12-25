@@ -218,8 +218,8 @@ def test_inspector_tabs_switch_by_click(qapp) -> None:
         ("tool_text", "グラフ"),
         ("tool_text", "画像"),
         ("tool_text", "部品集"),
-        ("tool_text", "丸"),
-        ("tool_text", "四角"),
+        ("tool_text", "曲線"),
+        ("tool_tip", "コピーのしかたを選ぶ"),
     ],
 )
 def test_unimplemented_buttons_show_not_implemented_notice(qapp, selector: tuple[str, str]) -> None:

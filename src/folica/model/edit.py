@@ -133,9 +133,19 @@ def _require_page_size(value: object, label: str) -> float:
     return num
 
 
-def _shift_item(item: Item, dx: float, dy: float) -> Item:
+def _shift_item(item: Item, dx: float, dy: float, *, respect_connections: bool = False) -> Item:
     if isinstance(item, Arrow):
-        return replace(item, x1=item.x1 + dx, y1=item.y1 + dy, x2=item.x2 + dx, y2=item.y2 + dy)
+        move_start = not respect_connections or item.from_id is None
+        move_end = not respect_connections or item.to_id is None
+        if not move_start and not move_end:
+            return item
+        return replace(
+            item,
+            x1=item.x1 + (dx if move_start else 0.0),
+            y1=item.y1 + (dy if move_start else 0.0),
+            x2=item.x2 + (dx if move_end else 0.0),
+            y2=item.y2 + (dy if move_end else 0.0),
+        )
     if isinstance(item, Curve):
         return replace(item, points=tuple((px + dx, py + dy) for px, py in item.points))
     if isinstance(item, (Graph, Text, Box)):
@@ -267,7 +277,9 @@ def move_items(doc: Document, page_id: Id, item_ids: Iterable[Id], dx: float, dy
         return doc
     page = doc.pages[idx]
     new_items = tuple(
-        _shift_item(item, dx_val, dy_val) if item.id in target_ids and (not respect_lock or not item.locked) else item
+        _shift_item(item, dx_val, dy_val, respect_connections=True)
+        if item.id in target_ids and (not respect_lock or not item.locked)
+        else item
         for item in page.items
     )
     return _replace_page_items(doc, idx, page, new_items)

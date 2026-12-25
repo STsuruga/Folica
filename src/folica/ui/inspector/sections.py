@@ -76,6 +76,8 @@ class BaseSection(QWidget):
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
         self._layout.setSpacing(10)
+        # 積んだ中でいちばん高い欄に、ほかの欄の高さもそろうので、囲みが伸びないように上へ寄せる
+        self._layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         self._cards: list[SectionCard] = []
         self._number_fields: list[NumberField] = []
         # 変更を作る前に呼ぶ。打っている途中の文字を確定させないと、古い文字で上書きしてしまう

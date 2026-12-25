@@ -122,11 +122,28 @@ def test_add_project_and_item_operations() -> None:
 def test_move_items_respects_lock_and_shifts_all_types() -> None:
     doc = _base_doc()
     doc = update_item(doc, "p1", "b1", locked=True)
+    doc = add_items(
+        doc,
+        "p1",
+        (
+            Arrow(id="a_free", name="自由矢印", x1=20.0, y1=5.0, x2=40.0, y2=5.0),
+            Arrow(id="a_from", name="始点接続", x1=20.0, y1=5.0, x2=60.0, y2=20.0, from_id="b1"),
+            Arrow(id="a_to", name="終点接続", x1=5.0, y1=25.0, x2=40.0, y2=5.0, to_id="b2"),
+        ),
+    )
 
-    moved = move_items(doc, "p1", ("b1", "a1", "c1"), 5.0, -3.0, respect_lock=True)
+    # 両方つながった矢印だけを動かしても変わらず、同じ Document を返す
+    assert move_items(doc, "p1", ("a1",), 5.0, -3.0) == doc
+
+    moved = move_items(doc, "p1", ("b1", "a1", "a_free", "a_from", "a_to", "c1"), 5.0, -3.0, respect_lock=True)
     items = {i.id: i for i in get_page(moved, "p1").items}
+    a1, a_free, a_from, a_to = items["a1"], items["a_free"], items["a_from"], items["a_to"]
+    assert isinstance(a1, Arrow) and isinstance(a_free, Arrow) and isinstance(a_from, Arrow) and isinstance(a_to, Arrow)
     assert items["b1"].x == 0.0 and items["b1"].y == 0.0  # type: ignore[attr-defined]
-    assert (items["a1"].x1, items["a1"].y1, items["a1"].x2, items["a1"].y2) == (25.0, 2.0, 45.0, 2.0)  # type: ignore[attr-defined]
+    assert (a1.x1, a1.y1, a1.x2, a1.y2) == (20.0, 5.0, 40.0, 5.0)
+    assert (a_free.x1, a_free.y1, a_free.x2, a_free.y2) == (25.0, 2.0, 45.0, 2.0)
+    assert (a_from.x1, a_from.y1, a_from.x2, a_from.y2) == (20.0, 5.0, 65.0, 17.0)
+    assert (a_to.x1, a_to.y1, a_to.x2, a_to.y2) == (10.0, 22.0, 40.0, 5.0)
     assert items["c1"].points == ((5.0, 17.0), (15.0, 27.0))  # type: ignore[attr-defined]
 
     forced = move_items(doc, "p1", ("b1",), 5.0, -3.0, respect_lock=False)

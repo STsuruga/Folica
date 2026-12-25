@@ -10,7 +10,7 @@ from PySide6.QtGui import QMouseEvent
 
 from folica.model.align import SnapGuide, compute_move_snap, compute_resize_snap, snap_threshold_mm
 from folica.model.arrange import promote_unit_to_front
-from folica.model.document import Box, Document, Graph, Page
+from folica.model.document import Arrow, Box, Document, Graph, Page
 from folica.model.edit import move_items, replace_item
 from folica.model.geometry import (
     MIN_ITEM_SIZE_MM,
@@ -23,6 +23,7 @@ from folica.model.geometry import (
     selection_bounds,
 )
 from folica.ui.canvas.items import hit_test_item
+from folica.ui.tools.arrow import ArrowEndpointSession
 from folica.ui.tools.base import CanvasTool
 
 if TYPE_CHECKING:
@@ -85,10 +86,11 @@ class SelectTool(CanvasTool):
         self._selection_before: tuple[str, ...] = ()
         self._clicked_selected_id: str | None = None
         self._changed = False
+        self._arrow_drag = ArrowEndpointSession(view)
 
     @property
     def is_dragging(self) -> bool:
-        return self._mode in ("moving", "resizing", "marquee")
+        return self._mode in ("moving", "resizing", "marquee") or self._arrow_drag.is_dragging
 
     def _reset_state(self) -> None:
         self._mode = "idle"
@@ -109,6 +111,9 @@ class SelectTool(CanvasTool):
         if handle is not None:
             self._view.viewport().setCursor(_HANDLE_CURSORS[handle])
             return
+        if self._view.overlay_layer.hit_test_arrow_handle(pt_mm, px_per_mm) is not None:
+            self._view.viewport().setCursor(Qt.CursorShape.CrossCursor)
+            return
         page = self._view.page
         if page is not None:
             text_sizes = self._view.measure_page_text_sizes(page)
@@ -125,6 +130,12 @@ class SelectTool(CanvasTool):
             if item.id == sel[0] and isinstance(item, (Graph, Box)) and not item.locked and not item.hidden:
                 return item
         return None
+
+    def _single_editable_arrow(self, page: Page) -> Arrow | None:
+        sel = self._view.selected_ids
+        if len(sel) != 1:
+            return None
+        return next((i for i in page.items if i.id == sel[0] and isinstance(i, Arrow) and not i.locked and not i.hidden), None)
 
     def mouse_press(self, event: QMouseEvent) -> bool:
         if event.button() != Qt.MouseButton.LeftButton:
@@ -161,6 +172,13 @@ class SelectTool(CanvasTool):
             self._view.viewport().setCursor(_HANDLE_CURSORS[handle])
             return True
 
+        arrow_handle = self._view.overlay_layer.hit_test_arrow_handle(pt_mm, px_per_mm)
+        editable_arrow = self._single_editable_arrow(page) if arrow_handle is not None else None
+        if arrow_handle is not None and editable_arrow is not None:
+            self._reset_state()
+            self._arrow_drag.begin(doc, page, editable_arrow, arrow_handle, vp_pos)
+            return True
+
         text_sizes = self._view.measure_page_text_sizes(page)
         hit = hit_test_item(page, pt_mm, 4.0 / px_per_mm, text_sizes=text_sizes)
         if hit is not None:
@@ -181,7 +199,13 @@ class SelectTool(CanvasTool):
             else:
                 self._clicked_selected_id = hit.id
             by_id = {item.id: item for item in page.items}
-            movable = tuple(i for i in current if i in by_id and not by_id[i].locked and not by_id[i].hidden)
+            movable = tuple(
+                i for i in current
+                if i in by_id
+                and not by_id[i].locked
+                and not by_id[i].hidden
+                and not (isinstance(by_id[i], Arrow) and by_id[i].from_id is not None and by_id[i].to_id is not None)
+            )
             if movable or self._clicked_selected_id is not None:
                 self._moving_ids = movable
                 self._mode = "pending_move"
@@ -207,6 +231,10 @@ class SelectTool(CanvasTool):
         scene_pt = self._view.scene_pos_from_viewport(vp_pos)
         pt_mm = (scene_pt.x(), scene_pt.y())
         px_per_mm = self._view.px_per_mm
+
+        if self._arrow_drag.is_active:
+            self._arrow_drag.move(vp_pos, pt_mm, px_per_mm, event.modifiers())
+            return True
 
         if self._mode == "idle":
             self._update_hover_cursor(pt_mm, px_per_mm)
@@ -353,6 +381,11 @@ class SelectTool(CanvasTool):
         )
 
     def mouse_release(self, event: QMouseEvent) -> bool:
+        if event.button() == Qt.MouseButton.LeftButton and self._arrow_drag.is_active:
+            self._arrow_drag.release()
+            scene_pt = self._view.scene_pos_from_viewport(event.position())
+            self._update_hover_cursor((scene_pt.x(), scene_pt.y()), self._view.px_per_mm)
+            return True
         if event.button() != Qt.MouseButton.LeftButton or self._mode == "idle":
             return False
         prev_mode = self._mode
@@ -376,6 +409,8 @@ class SelectTool(CanvasTool):
 
     def cancel(self) -> bool:
         """ドラッグ中ならプレビューを破棄して元に戻す。ドラッグ中でなければ False。"""
+        if self._arrow_drag.is_active:
+            return self._arrow_drag.cancel()
         was_dragging, was_marquee, before = self.is_dragging, self._mode == "marquee", self._selection_before
         orig_page = self._orig_page
         self._reset_state()
