@@ -20,8 +20,9 @@ from PySide6.QtWidgets import (
 
 from folica.model.document import Document, Graph, Id, Page, Text
 from folica.model.geometry import PT_TO_MM as PT_TO_MM
-from folica.model.geometry import Rect, graph_frame, item_bounds
-from folica.ui.canvas.items import build_page_item_graphics, measure_text_size_mm
+from folica.model.geometry import Rect, item_bounds
+from folica.ui.canvas.graph_item import GraphVisual
+from folica.ui.canvas.items import build_page_item_graphics, hit_test_item, measure_text_size_mm
 from folica.ui.canvas.overlay import CanvasOverlay
 from folica.ui.canvas.text_edit import TextEditor
 from folica.ui.theme import ThemePalette
@@ -67,6 +68,8 @@ class PageCanvasView(QGraphicsView):
     status_hint_changed = Signal(str)
     active_tool_changed = Signal(str)
     tool_finished = Signal()  # 1つ描き終えた。窓が選択の道具に戻す
+    graph_pick_requested = Signal()
+    graph_open_requested = Signal(str)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -77,6 +80,8 @@ class PageCanvasView(QGraphicsView):
         self._selected_ids: tuple[str, ...] = ()
         self._active_tool_name = "select"
         self._item_graphics: dict[str, QGraphicsItem] = {}
+        self._graph_visual_provider: Callable[[Id], GraphVisual | None] | None = None
+        self._graph_frames_provider: Callable[[Page], dict[Id, tuple[Rect, ...]]] | None = None
         self._auto_fit = True  # 自分で拡大・移動するまでは、窓の大きさに合わせ続ける
         self._pan_key_active = False
         self._panning = False
@@ -161,12 +166,40 @@ class PageCanvasView(QGraphicsView):
         """ページ内の Text 要素の描画サイズ(mm)を Qt の書体計測で求める。"""
         return {item.id: measure_text_size_mm(item.text) for item in page.items if isinstance(item, Text)}
 
+    def set_graph_providers(
+        self,
+        visual_provider: Callable[[Id], GraphVisual | None] | None,
+        frames_provider: Callable[[Page], dict[Id, tuple[Rect, ...]]] | None,
+    ) -> None:
+        """グラフの表示絵と軸の枠を提供する関数を登録する。"""
+        self._graph_visual_provider = visual_provider
+        self._graph_frames_provider = frames_provider
+
     def graph_frames(self, page: Page) -> dict[Id, tuple[Rect, ...]]:
-        """各グラフの軸の枠をグラフ左上からの相対 Rect で返す(T10 で RenderResult.frames に差し替え)。"""
-        return {
-            item.id: (Rect((f := graph_frame(item)).x - item.x, f.y - item.y, f.w, f.h),)
-            for item in page.items if isinstance(item, Graph)
-        }
+        """各グラフの軸の枠をグラフ左上からの相対 Rect で返す。枠が無いグラフは含めない。"""
+        if self._graph_frames_provider is None:
+            return {}
+        return self._graph_frames_provider(page)
+
+    def refresh_graph_visuals(self) -> None:
+        """グラフの絵や軸の枠が届いたとき、Document や途中操作を触らず絵だけを描き直す。"""
+        if self._page is None:
+            return
+        text_sizes = self._rebuild_items(self._page)
+        self._sync_overlay_selection(text_sizes)
+
+    def try_open_graph_at(self, viewport_pos: QPointF) -> bool:
+        """指定位置にグラフがあれば Graphica で開く要求を送り True を返す。"""
+        if self._page is None:
+            return False
+        scene_pt = self.scene_pos_from_viewport(viewport_pos)
+        hit = hit_test_item(
+            self._page, (scene_pt.x(), scene_pt.y()), 4.0 / self.px_per_mm, text_sizes=self.measure_page_text_sizes(self._page)
+        )
+        if isinstance(hit, Graph):
+            self.graph_open_requested.emit(hit.id)
+            return True
+        return False
 
     def set_document_page(self, doc: Document, page_id: str, *, fit: bool = False) -> None:
         """Document と表示ページ ID を設定し、描画と選択状態を同期する。"""
@@ -263,10 +296,10 @@ class PageCanvasView(QGraphicsView):
         self._active_tool_name = name
         self._overlay.set_direct_mode(name == "direct")
         self.reset_cursor()
-        self.active_tool.activate()
         self._sync_overlay_selection()
         self.active_tool_changed.emit(name)
         self.status_hint_changed.emit(self.active_tool.status_hint)
+        self.active_tool.activate()
 
     def finish_active_tool(self) -> bool:
         """描きかけの曲線などを確定する。確定したら True。"""
@@ -325,7 +358,9 @@ class PageCanvasView(QGraphicsView):
     def _rebuild_items(self, page: Page) -> dict[str, tuple[float, float]]:
         previous = self._item_graphics
         text_sizes = self.measure_page_text_sizes(page)
-        self._item_graphics = build_page_item_graphics(page, text_sizes=text_sizes, previous=previous)
+        self._item_graphics = build_page_item_graphics(
+            page, text_sizes=text_sizes, previous=previous, graph_visual_for=self._graph_visual_provider
+        )
         for item_id, gfx in previous.items():
             if self._item_graphics.get(item_id) is not gfx:
                 self._scene.removeItem(gfx)

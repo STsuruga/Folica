@@ -58,8 +58,8 @@ def snap_threshold_mm(px_per_mm: float, threshold_px: float = SNAP_THRESHOLD_PX)
 
 
 def _resolve_graph_frame(graph: Graph, graph_frames: Mapping[Id, tuple[Rect, ...]] | None) -> Rect | None:
-    if graph_frames is None:
-        return graph_frame(graph, None)
+    if not graph_frames:
+        return None
     rendered = graph_frames.get(graph.id)
     if not rendered:
         return None
@@ -185,30 +185,21 @@ def compute_move_snap(
     return SnapResult(dx=raw_dx + sx, dy=raw_dy + sy, guides=tuple(guides))
 
 
-def compute_resize_snap(
-    page: Page,
-    item: Graph | Box,
+def _compute_resize_with_offsets(
+    orig: Rect,
     handle: HandleName,
     target_x: float,
     target_y: float,
+    targets: SnapTargets,
     threshold_mm: float,
     *,
-    keep_ratio: bool = False,
-    min_size: float = MIN_ITEM_SIZE_MM,
-    graph_frames: Mapping[Id, tuple[Rect, ...]] | None = None,
-    text_sizes: Mapping[Id, tuple[float, float]] | None = None,
-) -> tuple[Rect, tuple[SnapGuide, ...]]:
-    """大きさ変更時のハンドル座標を候補(グラフは軸枠の差も含む)に吸着させて新矩形を返す。"""
-    orig = item_bounds(item)
-    frame = _resolve_graph_frame(item, graph_frames) if isinstance(item, Graph) else None
-    targets = collect_snap_targets(page, exclude_ids=(item.id,), graph_frames=graph_frames, text_sizes=text_sizes)
-
-    # 外側の辺と、グラフなら軸の枠の辺。pt が変わらない限り、両者の差は大きさを変えても一定。
+    keep_ratio: bool,
+    min_size: float,
+    offsets_x: list[float],
+    offsets_y: list[float],
+) -> tuple[Rect, tuple[float, float] | None, tuple[float, float] | None]:
     edge_x = "right" if "e" in handle else "left" if "w" in handle else None
     edge_y = "bottom" if "s" in handle else "top" if "n" in handle else None
-    offsets_x = [0.0] + ([getattr(frame, edge_x) - getattr(orig, edge_x)] if frame is not None and edge_x else [])
-    offsets_y = [0.0] + ([getattr(frame, edge_y) - getattr(orig, edge_y)] if frame is not None and edge_y else [])
-
     base_x, base_y = target_x, target_y
     if keep_ratio:
         raw = resize_rect(orig, handle, target_x, target_y, keep_ratio=True, min_size=min_size)
@@ -234,12 +225,60 @@ def compute_resize_snap(
         elif y_hit is not None:
             snapped_x = anchor_x + math.copysign(abs(snapped_y - anchor_y) * ratio, base_x - anchor_x)
     new_rect = resize_rect(orig, handle, snapped_x, snapped_y, keep_ratio=keep_ratio, min_size=min_size)
+    return new_rect, x_hit, y_hit
+
+
+def compute_resize_snap(
+    page: Page,
+    item: Graph | Box,
+    handle: HandleName,
+    target_x: float,
+    target_y: float,
+    threshold_mm: float,
+    *,
+    keep_ratio: bool = False,
+    min_size: float = MIN_ITEM_SIZE_MM,
+    graph_frames: Mapping[Id, tuple[Rect, ...]] | None = None,
+    text_sizes: Mapping[Id, tuple[float, float]] | None = None,
+) -> tuple[Rect, tuple[SnapGuide, ...]]:
+    """大きさ変更時のハンドル座標を候補(グラフは軸枠の差も含む)に吸着させて新矩形を返す。"""
+    orig = item_bounds(item)
+    frame = _resolve_graph_frame(item, graph_frames) if isinstance(item, Graph) else None
+    targets = collect_snap_targets(page, exclude_ids=(item.id,), graph_frames=graph_frames, text_sizes=text_sizes)
+
+    # 外側の辺と、グラフなら軸の枠の辺。pt が変わらない限り、両者の差は大きさを変えても一定。
+    edge_x = "right" if "e" in handle else "left" if "w" in handle else None
+    edge_y = "bottom" if "s" in handle else "top" if "n" in handle else None
+    frame_ox = (getattr(frame, edge_x) - getattr(orig, edge_x)) if frame is not None and edge_x else None
+    frame_oy = (getattr(frame, edge_y) - getattr(orig, edge_y)) if frame is not None and edge_y else None
+    margin_sum_x = ((frame.left - orig.left) + (orig.right - frame.right)) if frame is not None else 0.0
+    margin_sum_y = ((frame.top - orig.top) + (orig.bottom - frame.bottom)) if frame is not None else 0.0
+
+    offsets_x = [0.0] + ([frame_ox] if frame_ox is not None else [])
+    offsets_y = [0.0] + ([frame_oy] if frame_oy is not None else [])
+    new_rect, x_hit, y_hit = _compute_resize_with_offsets(
+        orig, handle, target_x, target_y, targets, threshold_mm,
+        keep_ratio=keep_ratio, min_size=min_size, offsets_x=offsets_x, offsets_y=offsets_y,
+    )
+
+    # 余白より小さく縮んで枠が消えたときは、存在しない枠の辺には吸い付かない。
+    collapsed_x = frame_ox is not None and new_rect.w <= margin_sum_x + 1e-9
+    collapsed_y = frame_oy is not None and new_rect.h <= margin_sum_y + 1e-9
+    if collapsed_x or collapsed_y:
+        if collapsed_x:
+            offsets_x = [0.0]
+        if collapsed_y:
+            offsets_y = [0.0]
+        new_rect, x_hit, y_hit = _compute_resize_with_offsets(
+            orig, handle, target_x, target_y, targets, threshold_mm,
+            keep_ratio=keep_ratio, min_size=min_size, offsets_x=offsets_x, offsets_y=offsets_y,
+        )
 
     # 最小の大きさで止まったときなど、実際には合っていない線は出さない。
     guides: list[SnapGuide] = []
-    if x_hit is not None and any(abs(getattr(new_rect, edge_x) + o - x_hit[1]) < 1e-6 for o in offsets_x):
+    if edge_x and x_hit is not None and any(abs(getattr(new_rect, edge_x) + o - x_hit[1]) < 1e-6 for o in offsets_x):
         guides.append(SnapGuide(axis="x", value=x_hit[1]))
-    if y_hit is not None and any(abs(getattr(new_rect, edge_y) + o - y_hit[1]) < 1e-6 for o in offsets_y):
+    if edge_y and y_hit is not None and any(abs(getattr(new_rect, edge_y) + o - y_hit[1]) < 1e-6 for o in offsets_y):
         guides.append(SnapGuide(axis="y", value=y_hit[1]))
     return new_rect, tuple(guides)
 

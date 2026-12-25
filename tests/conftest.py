@@ -2,10 +2,32 @@
 
 from __future__ import annotations
 
+import atexit
+import os
 import sys
 
 import pytest
 from PySide6.QtCore import QEvent, QSettings
+
+_exit_status: list[int] = []
+
+
+def pytest_sessionfinish(session, exitstatus) -> None:
+    _exit_status[:] = [int(exitstatus)]
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_unconfigure(config) -> None:
+    """結果を出し終えたら、Qt の後片づけを通らずに終わる。
+
+    全部通った後、Qt6Widgets が自分の持ち物を片づける所で、10 回に 1 回ほどプロセスごと落ちる
+    (PySide6 6.11。Folica のコードは通っていない)。失敗の番号は、そのまま返す。
+    """
+    if _exit_status and "PySide6.QtWidgets" in sys.modules:
+        atexit._run_exitfuncs()
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(_exit_status[0])
 
 
 @pytest.fixture(scope="session")

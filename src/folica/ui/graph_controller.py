@@ -1,0 +1,344 @@
+"""グラフ描画の依頼・受け取り・キャッシュ・軸枠管理を担うコントローラ。"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from PySide6.QtCore import QObject, Signal
+from PySide6.QtGui import QImage
+
+from folica.model.document import Document, Graph, Id, Page
+from folica.model.geometry import Rect
+from folica.render.base import GraphRenderer, RenderRequest, RenderResult
+from folica.ui.canvas.graph_item import GraphVisual
+from folica.ui.graph_cache import (
+    DEFAULT_CACHE_MAX_BYTES,
+    CachedGraphRender,
+    GraphRenderCache,
+    RenderCacheKey,
+    make_cache_key,
+)
+
+if TYPE_CHECKING:
+    from folica.ui.canvas.view import PageCanvasView
+
+
+def adjust_frames_for_size(
+    frames: tuple[Rect, ...],
+    source_size: tuple[float, float],
+    target_size: tuple[float, float],
+) -> tuple[Rect, ...]:
+    """大きさを変えている途中の軸枠を、余白(外側と枠の差)が一定として計算する。"""
+    if not frames:
+        return ()
+    sw, sh = source_size
+    tw, th = target_size
+    if sw == tw and sh == th:
+        return frames
+    adjusted: list[Rect] = []
+    for frame in frames:
+        right_margin = sw - (frame.x + frame.w)
+        bottom_margin = sh - (frame.y + frame.h)
+        new_w = tw - frame.x - right_margin
+        new_h = th - frame.y - bottom_margin
+        if new_w > 0.0 and new_h > 0.0:
+            adjusted.append(Rect(frame.x, frame.y, new_w, new_h))
+    return tuple(adjusted)
+
+
+def _parse_frames(raw_frames: tuple[tuple[float, float, float, float], ...]) -> tuple[Rect, ...]:
+    parsed: list[Rect] = []
+    for entry in raw_frames:
+        if len(entry) != 4:
+            continue
+        fx, fy, fw, fh = entry
+        if all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in (fx, fy, fw, fh)):
+            if fw > 0.0 and fh > 0.0:
+                parsed.append(Rect(float(fx), float(fy), float(fw), float(fh)))
+    return tuple(parsed)
+
+
+def _build_request(doc: Document, graph: Graph) -> RenderRequest | None:
+    project = doc.projects.get(graph.project)
+    if project is None:
+        return None
+    return RenderRequest(
+        item_id=graph.id,
+        project=project,
+        width=graph.w,
+        height=graph.h,
+        font_pt=graph.font_pt,
+        font=graph.font,
+    )
+
+
+@dataclass(frozen=True)
+class _ItemRenderState:
+    visual: GraphVisual
+    source_size: tuple[float, float] | None
+    frames: tuple[Rect, ...]
+    last_request: RenderRequest | None
+    project_id: Id
+    cache_key: RenderCacheKey | None
+
+
+class GraphController(QObject):
+    """GraphRenderer と PageCanvasView の間に立ち、非同期描画と 256 MB キャッシュを管理する。"""
+
+    visuals_updated = Signal()
+
+    def __init__(
+        self,
+        renderer: GraphRenderer,
+        view: PageCanvasView,
+        *,
+        cache_max_bytes: int = DEFAULT_CACHE_MAX_BYTES,
+        parent: QObject | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self._renderer = renderer
+        self._view = view
+        self._cache = GraphRenderCache(max_bytes=cache_max_bytes)
+        self._document: Document | None = None
+        self._page_id: Id | None = None
+        self._generation = 0
+        self._next_token = 1
+        self._in_sync = False
+        self._closed = False
+        self._pending: dict[Id, tuple[int, RenderRequest]] = {}
+        self._item_states: dict[Id, _ItemRenderState] = {}
+
+        self._renderer.rendered.connect(self._on_rendered)
+        self._renderer.failed.connect(self._on_failed)
+        self._view.set_graph_providers(self.visual_for, self.frames_for_page)
+
+    @property
+    def renderer(self) -> GraphRenderer:
+        return self._renderer
+
+    @property
+    def cache(self) -> GraphRenderCache:
+        return self._cache
+
+    @property
+    def pending_item_ids(self) -> frozenset[Id]:
+        return frozenset(self._pending)
+
+    def visual_for(self, item_id: Id) -> GraphVisual | None:
+        """要素 ID に対応する現在の表示状態(絵・待機・エラー)を返す。"""
+        state = self._item_states.get(item_id)
+        return state.visual if state is not None else None
+
+    def error_for(self, item_id: Id) -> str | None:
+        """要素 ID の直近エラー理由を返す。正常時は None。"""
+        state = self._item_states.get(item_id)
+        return state.visual.error if state is not None else None
+
+    def frames_for_page(self, page: Page) -> dict[Id, tuple[Rect, ...]]:
+        """ページ内の各グラフの軸の枠(グラフ左上からの相対 Rect)を返す。未描画のグラフは含めない。"""
+        result: dict[Id, tuple[Rect, ...]] = {}
+        for item in page.items:
+            if not isinstance(item, Graph) or item.hidden:
+                continue
+            state = self._item_states.get(item.id)
+            if state is None or not state.frames or state.source_size is None:
+                continue
+            adjusted = adjust_frames_for_size(state.frames, state.source_size, (item.w, item.h))
+            if adjusted:
+                result[item.id] = adjusted
+        return result
+
+    def reset(self) -> None:
+        """別の図を開いた・新規作成したときに進行中の頼みと表示状態をリセットする。"""
+        self._generation += 1
+        self._pending.clear()
+        self._item_states.clear()
+
+    def shutdown(self) -> None:
+        """窓を閉じるときに以後の非同期返事をすべて無視するよう停止する。"""
+        if self._closed:
+            return
+        self._closed = True
+        self._pending.clear()
+        for signal, slot in ((self._renderer.rendered, self._on_rendered), (self._renderer.failed, self._on_failed)):
+            try:
+                signal.disconnect(slot)
+            except (RuntimeError, TypeError):
+                pass
+
+    def _current_page(self) -> Page | None:
+        if self._document is None or self._page_id is None:
+            return None
+        return next((p for p in self._document.pages if p.id == self._page_id), None)
+
+    def _visible_protected_keys(self) -> set[RenderCacheKey]:
+        page = self._current_page()
+        if page is None or self._document is None:
+            return set()
+        keys: set[RenderCacheKey] = set()
+        for item in page.items:
+            if not isinstance(item, Graph) or item.hidden:
+                continue
+            req = _build_request(self._document, item)
+            if req is not None:
+                keys.add(make_cache_key(req))
+            state = self._item_states.get(item.id)
+            if state is not None and state.cache_key is not None:
+                keys.add(state.cache_key)
+        return keys
+
+    def sync_page(self, doc: Document, page_id: Id) -> None:
+        """確定した Document と表示ページに合わせて、キャッシュ反映と必要な描画依頼だけを行う。"""
+        if self._closed:
+            return
+        self._document = doc
+        self._page_id = page_id
+        page = self._current_page()
+        if page is None:
+            self._pending.clear()
+            self._item_states.clear()
+            return
+
+        visible_graphs = [item for item in page.items if isinstance(item, Graph) and not item.hidden]
+        visible_ids = {item.id for item in visible_graphs}
+        for stale_id in [iid for iid in self._pending if iid not in visible_ids]:
+            self._pending.pop(stale_id, None)
+        for stale_id in [iid for iid in self._item_states if iid not in visible_ids]:
+            self._item_states.pop(stale_id, None)
+
+        to_request: list[RenderRequest] = []
+        for graph in visible_graphs:
+            req = _build_request(doc, graph)
+            if req is None:
+                continue
+            key = make_cache_key(req)
+            cached = self._cache.get(key)
+            if cached is not None:
+                self._pending.pop(graph.id, None)
+                self._item_states[graph.id] = _ItemRenderState(
+                    visual=GraphVisual(image=cached.image, token=cached.token, pending=False, error=None),
+                    source_size=(req.width, req.height),
+                    frames=cached.frames,
+                    last_request=req,
+                    project_id=graph.project,
+                    cache_key=key,
+                )
+                continue
+
+            pending_entry = self._pending.get(graph.id)
+            if pending_entry is not None and pending_entry == (self._generation, req):
+                continue
+
+            prev = self._item_states.get(graph.id)
+            if prev is not None and prev.visual.error is not None and prev.last_request == req:
+                # 同じ頼みで失敗した直後に位置だけ動かしても、無駄に頼み直さない。
+                continue
+
+            if prev is not None and prev.project_id == graph.project and prev.visual.image is not None:
+                visual = GraphVisual(image=prev.visual.image, token=prev.visual.token, pending=True, error=None)
+                source_size, frames, keep_key = prev.source_size, prev.frames, prev.cache_key
+            else:
+                visual = GraphVisual(image=None, token=0, pending=True, error=None)
+                source_size, frames, keep_key = None, (), None
+
+            self._item_states[graph.id] = _ItemRenderState(
+                visual=visual,
+                source_size=source_size,
+                frames=frames,
+                last_request=req,
+                project_id=graph.project,
+                cache_key=keep_key,
+            )
+            self._pending[graph.id] = (self._generation, req)
+            to_request.append(req)
+
+        self._cache.evict_unused(self._visible_protected_keys())
+
+        if to_request:
+            self._in_sync = True
+            try:
+                for req in to_request:
+                    if self._closed:
+                        break
+                    self._renderer.request(req)
+            finally:
+                self._in_sync = False
+
+    def _accept_pending(self, req: RenderRequest) -> bool:
+        if self._closed or self._document is None:
+            return False
+        pending_entry = self._pending.get(req.item_id)
+        if pending_entry is None or pending_entry != (self._generation, req):
+            return False
+        page = self._current_page()
+        if page is None:
+            self._pending.pop(req.item_id, None)
+            return False
+        graph = next((i for i in page.items if i.id == req.item_id and isinstance(i, Graph) and not i.hidden), None)
+        if graph is None or _build_request(self._document, graph) != req:
+            self._pending.pop(req.item_id, None)
+            return False
+        self._pending.pop(req.item_id, None)
+        return True
+
+    def _on_rendered(self, result: object) -> None:
+        if not isinstance(result, RenderResult) or not isinstance(result.request, RenderRequest):
+            return
+        req = result.request
+        if not self._accept_pending(req):
+            return
+
+        image = QImage()
+        if not result.image or not image.loadFromData(result.image, "PNG") or image.isNull():
+            self._apply_failure(req, "グラフの絵を読み込めませんでした。")
+            return
+
+        frames = _parse_frames(result.frames)
+        token = self._next_token
+        self._next_token += 1
+        raw_bytes = len(result.image) + (len(result.pdf) if result.pdf is not None else 0)
+        size_bytes = raw_bytes + int(image.sizeInBytes())
+        key = make_cache_key(req)
+        entry = CachedGraphRender(result=result, image=image, token=token, frames=frames, size_bytes=size_bytes)
+        self._item_states[req.item_id] = _ItemRenderState(
+            visual=GraphVisual(image=image, token=token, pending=False, error=None),
+            source_size=(req.width, req.height),
+            frames=frames,
+            last_request=req,
+            project_id=req.project.id,
+            cache_key=key,
+        )
+        self._cache.put(key, entry, protected_keys=self._visible_protected_keys() | {key})
+        if not self._in_sync:
+            self._view.refresh_graph_visuals()
+            self.visuals_updated.emit()
+
+    def _on_failed(self, request: object, reason: str) -> None:
+        if not isinstance(request, RenderRequest):
+            return
+        if not self._accept_pending(request):
+            return
+        self._apply_failure(request, reason)
+
+    def _apply_failure(self, request: RenderRequest, reason: str) -> None:
+        message = reason.strip() if isinstance(reason, str) and reason.strip() else "グラフを描けませんでした。"
+        prev = self._item_states.get(request.item_id)
+        if prev is not None and prev.project_id == request.project.id and prev.visual.image is not None:
+            visual = GraphVisual(image=prev.visual.image, token=prev.visual.token, pending=False, error=message)
+            source_size, frames, keep_key = prev.source_size, prev.frames, prev.cache_key
+        else:
+            visual = GraphVisual(image=None, token=0, pending=False, error=message)
+            source_size, frames, keep_key = None, (), None
+        self._item_states[request.item_id] = _ItemRenderState(
+            visual=visual,
+            source_size=source_size,
+            frames=frames,
+            last_request=request,
+            project_id=request.project.id,
+            cache_key=keep_key,
+        )
+        if not self._in_sync:
+            self._view.refresh_graph_visuals()
+            self.visuals_updated.emit()

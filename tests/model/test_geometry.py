@@ -8,7 +8,6 @@ import pytest
 
 from folica.model.document import Arrow, Box, Curve, Graph, Page, RichText, Run, Text
 from folica.model.geometry import (
-    PT_TO_MM,
     Rect,
     expand_group_selection,
     graph_frame,
@@ -40,26 +39,19 @@ def test_union_rects_and_empty_error() -> None:
         union_rects(())
 
 
-def test_graph_frame_estimated_and_rendered() -> None:
+def test_graph_frame_rendered_only_and_none_without_frames() -> None:
     g_default = Graph(id="g1", name="G1", x=10.0, y=20.0, w=80.0, h=60.0, project="j1", font_pt=None)
-    u8 = 8.0 * PT_TO_MM
-    f_def = graph_frame(g_default)
-    assert f_def.x == pytest.approx(10.0 + 4.3 * u8)
-    assert f_def.y == pytest.approx(20.0 + 0.8 * u8)
-    assert f_def.w == pytest.approx(80.0 - 5.1 * u8)
-    assert f_def.h == pytest.approx(60.0 - 4.2 * u8)
-
-    g_12 = Graph(id="g2", name="G2", x=0.0, y=0.0, w=100.0, h=80.0, project="j1", font_pt=12.0)
-    u12 = 12.0 * PT_TO_MM
-    f_12 = graph_frame(g_12)
-    assert f_12.x == pytest.approx(4.3 * u12)
-    assert f_12.y == pytest.approx(0.8 * u12)
-    assert f_12.w == pytest.approx(100.0 - 5.1 * u12)
-    assert f_12.h == pytest.approx(80.0 - 4.2 * u12)
+    # 描画結果の枠がまだ無いグラフは推定せず None を返す
+    assert graph_frame(g_default) is None
+    assert graph_frame(g_default, rendered_frames=()) is None
 
     # rendered_frames 指定時はグラフ左上からの mm 座標をページ座標へ変換する
     f_ren = graph_frame(g_default, rendered_frames=(Rect(14.0, 3.0, 60.0, 45.0),))
     assert f_ren == Rect(24.0, 23.0, 60.0, 45.0)
+
+    # 複数の軸枠があるときは全体を包む外接矩形を返す
+    f_multi = graph_frame(g_default, rendered_frames=(Rect(5.0, 2.0, 20.0, 10.0), Rect(30.0, 15.0, 25.0, 20.0)))
+    assert f_multi == Rect(15.0, 22.0, 50.0, 33.0)
 
 
 def test_item_bounds_all_five_types() -> None:

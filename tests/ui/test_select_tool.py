@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import pytest
-from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
-from PySide6.QtGui import QMouseEvent
+from PySide6.QtCore import QBuffer, QEvent, QIODevice, QPoint, QPointF, Qt
+from PySide6.QtGui import QColor, QImage, QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from folica.model.document import Arrow, Box, Document, Graph, Page, Project
-from folica.model.geometry import graph_frame, item_bounds
+from folica.model.geometry import Rect, graph_frame, item_bounds
+from folica.render.base import GraphRenderer, RenderRequest, RenderResult
 from folica.ui.main_window import MainWindow
 
 
@@ -17,10 +18,15 @@ def _vp_point(window: MainWindow, x_mm: float, y_mm: float) -> QPoint:
     return window.canvas_view.viewportTransform().map(QPointF(x_mm, y_mm)).toPoint()
 
 
-def _make_window_with_items(items: tuple, *, projects: dict | None = None) -> MainWindow:
+def _make_window_with_items(
+    items: tuple,
+    *,
+    projects: dict | None = None,
+    renderer: GraphRenderer | None = None,
+) -> MainWindow:
     page = Page(id="p1", name="論文用", width=180.0, height=100.0, kind="paper", items=items)
     doc = Document(pages=(page,), projects=projects or {})
-    window = MainWindow(theme="light")
+    window = MainWindow(theme="light", renderer=renderer)
     window.resize(1280, 720)
     window._replace_document(doc, None)
     window.show()
@@ -272,12 +278,30 @@ def test_screen_snap_6px_and_alt_disable_and_graph_frame_snap(qapp, zoom: float)
     assert item_bounds(window.current_page.items[1]).right < 120.0 - 1.0 / px_per_mm
 
 
+def _tiny_png_bytes() -> bytes:
+    img = QImage(4, 4, QImage.Format.Format_ARGB32)
+    img.fill(QColor("#FFFFFF"))
+    buf = QBuffer()
+    buf.open(QIODevice.OpenModeFlag.WriteOnly)
+    img.save(buf, "PNG")
+    buf.close()
+    return bytes(buf.data())
+
+
 def test_graph_frame_snap_on_canvas_drag(qapp) -> None:
+    rel_frame = (14.0, 3.0, 60.0, 45.0)
+    png = _tiny_png_bytes()
+
+    class _ImmediateFrameRenderer(GraphRenderer):
+        def request(self, request: RenderRequest) -> None:
+            self.rendered.emit(RenderResult(request=request, image=png, pdf=None, frames=(rel_frame,)))
+
     proj = Project(id="j1", file_name="a.gra", data=b"g")
     graph = Graph(id="g1", name="グラフ", x=10.0, y=10.0, w=80.0, h=60.0, project="j1")
     moving = Box(id="m1", name="移動", kind="rect", x=120.0, y=20.0, w=20.0, h=20.0)
-    window = _make_window_with_items((graph, moving), projects={"j1": proj})
-    g_frame = graph_frame(graph)
+    window = _make_window_with_items((graph, moving), projects={"j1": proj}, renderer=_ImmediateFrameRenderer())
+    g_frame = graph_frame(graph, (Rect(*rel_frame),))
+    assert g_frame is not None
     px_per_mm = window.canvas_view.px_per_mm
     vp = window.canvas_view.viewport()
     start_px = _vp_point(window, 130.0, 30.0)

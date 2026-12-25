@@ -214,7 +214,6 @@ def test_inspector_tabs_switch_by_click(qapp) -> None:
         ("push", "copyPptButton"),
         ("push", "swapButton"),
         ("push", "numberButton"),
-        ("tool_text", "グラフ"),
         ("tool_text", "画像"),
         ("tool_text", "部品集"),
         ("tool_tip", "コピーのしかたを選ぶ"),

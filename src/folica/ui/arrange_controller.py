@@ -77,6 +77,11 @@ class ArrangeController(QObject):
         )
         self._sync_basis(page)
 
+    def refresh_basis(self) -> None:
+        """グラフの軸枠が届いたときに、基準の印だけを更新する(予告や編集は触らない)。"""
+        if self._view.page is not None:
+            self._sync_basis(self._view.page)
+
     def _sync_basis(self, page: Page) -> None:
         """page での基準の範囲に印を出す。引いている途中は、仮のページを受け取る。"""
         ungrouped = self._ungrouped

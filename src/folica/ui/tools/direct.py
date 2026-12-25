@@ -235,7 +235,7 @@ class DirectTool(SelectTool):
                         self._view.commit_document(new_doc)
                         self._view.overlay_layer.set_selected_curve_point(insert_idx)
                     return True
-        return self._view.text_editor.start_at(event.position())
+        return self._view.text_editor.start_at(event.position()) or self._view.try_open_graph_at(event.position())
 
     def key_press(self, event: QKeyEvent) -> bool:
         key = event.key()

@@ -235,7 +235,9 @@ class SelectTool(CanvasTool):
         return True
 
     def mouse_double_click(self, event: QMouseEvent) -> bool:
-        return event.button() == Qt.MouseButton.LeftButton and self._view.text_editor.start_at(event.position())
+        if event.button() != Qt.MouseButton.LeftButton:
+            return False
+        return self._view.text_editor.start_at(event.position()) or self._view.try_open_graph_at(event.position())
 
     def mouse_move(self, event: QMouseEvent) -> bool:
         vp_pos = event.position()
