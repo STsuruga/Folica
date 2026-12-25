@@ -78,7 +78,7 @@ def _split_by_font(span: Span, book: FontBook, changes: dict[str, None]) -> list
     wanted = span.fonts
     for char in span.text:
         # 空白だけで書体が変わらないように、空白は直前の書体のままにする
-        font = pieces[-1][1] if char.isspace() and pieces else book.choose(wanted, char)
+        font = pieces[-1][1] if char.isspace() and pieces else book.choose(wanted, char, span.italic)
         if wanted and font.casefold() != wanted[0].casefold() and not char.isspace():
             face = book.face(wanted[0])
             if face is None:

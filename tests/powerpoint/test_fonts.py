@@ -26,6 +26,16 @@ def test_substitute_and_letters():
     assert book.face("無い書体") is None
 
 
+def test_greek_that_looks_like_another_letter_gets_a_clear_font():
+    book = FontBook.of_this_pc()
+    for char in "ανυιπ":
+        assert book.choose(("DejaVu Sans",), char, italic=True) == "Segoe UI"
+    assert book.choose(("DejaVu Sans",), "π") == "Segoe UI"
+    assert book.choose(("DejaVu Sans",), "α") == "Verdana"
+    assert book.choose(("DejaVu Sans",), "β", italic=True) == "Verdana"
+    assert book.choose(("Verdana",), "α", italic=True) == "Verdana"  # ユーザーが選んだ書体は替えない
+
+
 def test_broken_font_file_is_skipped(tmp_path):
     for i, data in enumerate((b"", b"ttcf", b"\0\1\0\0\0\xff" + b"x" * 40)):
         path = tmp_path / f"{i}.ttf"

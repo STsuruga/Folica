@@ -33,6 +33,10 @@ SUBSTITUTES: Mapping[str, tuple[str, ...]] = {
     "Noto Sans CJK JP": ("Yu Gothic", "Meiryo"),
     "Hiragino Mincho ProN": ("Yu Mincho", "MS Mincho"),
 }
+# Verdana では、ギリシャ文字のいくつかが別の文字に見える(斜体の α と a、ν と v、υ と u、ι と i。π は斜体でなくても角ばる)。
+# Segoe UI は見分けられ、DejaVu Sans に形も近い(2026-12-26 に、10 種類の書体を並べて見た)
+_LOOKALIKES = {True: frozenset("αινπυ"), False: frozenset("ιπ")}  # 斜体のとき、斜体でないとき
+_CLEAR_GREEK = "Segoe UI"
 _LAST = ("Arial", "Yu Gothic", "Meiryo", "MS Gothic", "Segoe UI Symbol", "Cambria Math")
 
 
@@ -106,11 +110,14 @@ class FontBook:
         file = next(styles[key] for key in ((bold, italic), (bold, False), (False, italic), *styles) if key in styles)
         return self._faces.setdefault((file.path, file.index), Face(file))
 
-    def choose(self, wanted: tuple[str, ...], char: str) -> str:
+    def choose(self, wanted: tuple[str, ...], char: str, italic: bool = False) -> str:
         """SVG の書体の並びから、この PC にあり、その文字を持つ書体を選ぶ。"""
         candidates: list[str] = []
         for family in wanted:
-            candidates += (family, *SUBSTITUTES.get(family, ()))
+            instead = SUBSTITUTES.get(family, ())
+            if instead[:1] == ("Verdana",) and char in _LOOKALIKES[italic]:
+                instead = (_CLEAR_GREEK, *instead)
+            candidates += (family, *instead)
         candidates += _LAST
         there = [family for family in candidates if family.casefold() in self._families]
         for family in there:

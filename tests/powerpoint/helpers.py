@@ -57,6 +57,6 @@ class FakeBook:
     def face(self, family: str, _bold: bool = False, _italic: bool = False) -> FakeFace | None:
         return self.faces.get(family)
 
-    def choose(self, wanted: tuple[str, ...], char: str) -> str:
+    def choose(self, wanted: tuple[str, ...], char: str, _italic: bool = False) -> str:
         there = [name for name in (*wanted, *self.faces) if name in self.faces]
         return next((name for name in there if self.faces[name].has(char)), there[0])
