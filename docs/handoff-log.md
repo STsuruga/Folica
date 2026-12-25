@@ -17,6 +17,20 @@
 
 ## 記録
 
+### T4 選ぶ・動かす・大きさを変える — 2026-12-25 — Antigravity
+- コミット: e2f6fee
+- 作ったもの: 幾何計算・軸枠・8点リサイズ(`src/folica/model/geometry.py`)、6px基準吸い付き計算(`src/folica/model/align.py`)、全5種アイテム描画とヒットテスト(`ui/canvas/items.py`)、選択枠・軸枠点線・8ハンドル・囲み矩形・桃色ガイド・移動/リサイズ寸法表示(`ui/canvas/overlay.py`)、選択道具・3px移動閾値・Alt吸い付き無効・Escキャンセル(`ui/tools/select.py`)、ツールバー選択状態(`tool_rail.py`)、ファイル操作分離(`file_ops.py`)、基本ショートカット(`V`/`Ctrl+A`/`Delete`/`Ctrl+D`/矢印/`Shift+矢印`/`Esc`)、引数付き `.folica` 起動(`__main__.py`)、T4テスト一式(`tests/model/test_geometry.py`, `test_snap.py`, `tests/ui/test_select_tool.py`)
+- check.py の結果: `301 passed in 57.49s` / `check.py: OK (ruff + pytest passed)`
+- 手で確かめたこと: 自動テスト（`windows` プラットフォーム）により、吸い付き計算（付く・付かない・近い方・グラフ軸枠・複数倍率で6px維持）、3px閾値、1ドラッグ=1Undo、Shift/`keep_ratio`リサイズ、Alt無効化、移動中`xy`/リサイズ中`wh`寸法表示、入力欄フォーカス保護、非Qt維持を確認（実機目視確認はこれからユーザーと実施）
+- できていないこと・分かっている不具合:
+  - T5 以降の機能（そろえる、詳細設定欄、文字その場編集、図形・矢印・曲線描画、仮のグラフ配置、重ね順一覧）は未実装。
+  - `main_window.py` が 400 行ちょうどのため、T5 の機能追加前にヘッダーやショートカット処理の分離が必要。
+  - `SelectTool.cancel()` で囲み選択を Esc キャンセルした際、ドラッグ中に更新された選択状態は元に戻さない（軽微）。
+  - 角ハンドル＋縦横比維持(`keep_ratio=True`)時のリサイズ吸い付きは X/Y 吸着後に比率補正を行うため、ガイド線と実際の辺がわずかにずれる場合がある（軽微）。
+  - グラフの軸枠は現在推定式を使用（T10 の `FakeRenderer` 導入時に `RenderResult.frames` を接続予定）。
+- 計画と変えた所と、その理由: `main_window.py` を 400 行以内に保つためファイルダイアログ周りを `src/folica/ui/file_ops.py` に分離。また T4 の動作確認がしやすいよう、`python -m folica <file.folica>` で起動時にファイルを開けるようにした（引数なし時は従来通り空ページ）。
+- 足した部品(あれば、ライセンスも): なし
+
 ### T3 ページの画面 — 2026-12-25 — Antigravity
 - コミット: 8f7462b
 - 作ったもの: mm 座標の `QGraphicsScene` / `PageCanvasView`(`src/folica/ui/canvas/view.py`)、マウス位置中心ズーム(`Ctrl+ホイール`)、ページ全体表示(`Ctrl+0`)、Space ドラッグパン、スライド題名目安(表示専用・100px+`PreferNoHinting`縮小描画)、ページタブと 4 種プリセット追加ダイアログ(`page_tabs.py`)、右パネルのページ幅・高さ数値編集と異常値ガード(`inspector.py`)、T3 テスト(`tests/ui/test_canvas_view.py`, `test_pages.py`)
