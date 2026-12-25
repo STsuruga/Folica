@@ -17,6 +17,15 @@
 
 ## 記録
 
+### T3 ページの画面 — 2026-12-25 — Antigravity
+- コミット: 8f7462b
+- 作ったもの: mm 座標の `QGraphicsScene` / `PageCanvasView`(`src/folica/ui/canvas/view.py`)、マウス位置中心ズーム(`Ctrl+ホイール`)、ページ全体表示(`Ctrl+0`)、Space ドラッグパン、スライド題名目安(表示専用・100px+`PreferNoHinting`縮小描画)、ページタブと 4 種プリセット追加ダイアログ(`page_tabs.py`)、右パネルのページ幅・高さ数値編集と異常値ガード(`inspector.py`)、T3 テスト(`tests/ui/test_canvas_view.py`, `test_pages.py`)
+- check.py の結果: `266 passed in 35.82s` / `check.py: OK (ruff + pytest passed)`
+- 手で確かめたこと: 自動テストによる `windows` プラットフォーム実ピクセル確認（暗色でもページ白・背景 `surface2`）、マウス中心ズーム精度(1px以内)、全体表示、スライド目安非保存、ページ幅高さ変更と Undo、異常値拒否（目視確認は T4 完了後に予定）
+- できていないこと・分かっている不具合: アイテム描画・選択・移動・リサイズは T4 以降。`inspector.py` で不正値入力後の赤枠表示中に値を変えずそのまま Enter を再押下すると赤枠が残る軽微な挙動あり（文字編集で解消）。`page_tabs.py` は多数ページ時の横スクロール未対応。`main_window.py` が 398 行のため T4 で整理予定。
+- 計画と変えた所と、その理由: なし（`docs/dev-plan.md` の T3 仕様通りに実装）
+- 足した部品(あれば、ライセンスも): なし
+
 ### T2 データと保存 — 2026-12-25 — Antigravity
 - コミット: 25d9d1a
 - 作ったもの: 不変データモデル(`document.py`)、不変編集操作(`edit.py`)、元に戻す・やり直す履歴(`history.py`)、安全な `.folica` zip 保存・検証付き読込(`storage.py`)、`tool_rail.py`/`align_bar.py`/`inspector.py` 分割、新規・開く・保存・名前を付けて保存・未保存確認(`closeEvent`)・Undo/Redo UI 接続(`main_window.py`)、T2 テスト一式(`tests/model/test_*.py`, `tests/ui/test_file_actions.py`)
