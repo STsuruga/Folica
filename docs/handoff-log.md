@@ -17,6 +17,18 @@
 
 ## 記録
 
+### T5 そろえる — 2026-12-26 — Antigravity
+- コミット: 8f1f91d
+- 作ったもの: そろえる・間隔・幅/高さ合わせ計算(`src/folica/model/arrange.py`)、枠辞書未登録グラフの外側扱い統一(`model/align.py`)、`duplicate_items` の返却 ID 順を選択順へ修正(`model/edit.py`)、`view.graph_frames(page)` と `Ctrl+A` の左→上順化(`ui/canvas/view.py`)、基準の橙枠(2.6 px, `#B45309`)・基準札とホバー予告の桃色点線・実線(`ui/canvas/overlay.py`)、選択済み要素クリックでの基準切替(`ui/tools/select.py`)、そろえる帯 UI・基準表示・2つのチェックボックス・ホバー予告(`ui/align_bar.py`, `theme.py`)、`finish_editing()` 先頭呼び出しを含む本体接続(`main_window.py`)、テスト一式(`tests/model/test_arrange.py`, `tests/ui/test_align_bar.py`, `tests/ui/test_main_window.py`)
+- check.py の結果: `342 passed in 28.31s` / `check.py: OK (ruff + pytest passed)`
+- 手で確かめたこと: 自動テスト（`windows` プラットフォーム）により、`dev-plan.md`・`tasks-t5-t10.md` の規定数値全件(`abs=1e-9`)、クリック基準切替、`Ctrl+A`/`Ctrl+D` 順序、ホバー予告のデータ不変、打ちかけ欄からの確定、チェック状態保持、1280×720 収まり、`TabFocus`、非 Qt 維持を確認（本物のマウス操作と 150%/200% 実機 DPI での目視確認は未実施）
+- できていないこと・分かっている不具合:
+  - T6 以降の機能は未実装。`view.graph_frames()` は T5 仕様どおり推定式から相対枠を返しており、T10 で `RenderResult.frames` に差し替え予定。
+  - `ui/canvas/view.py`（434 行）・`main_window.py`（398 行）など 400 行目安の上限付近のファイルがあるため、T6 以降で追加時は分割が必要。
+  - ほかに気づいた点（T5 範囲外のため記録のみ）: `inspector.py` の `commit_pending()` は短絡評価のため幅・高さ同時不正時に高さ側の検証が次回に回る。`delete_selected`/`duplicate_selected`/`nudge_selected` を将来メニュー等から呼ぶ際は先頭で `finish_editing()` が必要。
+- 計画と変えた所と、その理由: ユーザー方針に従い、(1)「グラフは軸の枠でそろえる」は `selection_units` 上でグラフ 1 つだけの単位があるときのみ表示し非表示時も印を保持、(2)文字の基準名は改行・連続空白を半角スペース 1 つに集約・前後空白除去・12 字超で末尾に `…` を付与、(3)既存未実装テストのそろえる 2 件を `("tool_text", "文字")`・`("tool_text", "四角")` へ差し替え。
+- 足した部品(あれば、ライセンスも): なし
+
 ### T1〜T4 の点検 — 2026-12-26 — Claude
 - コミット: d8c9aa0、c3d1771、eaf3f3c と、この記録のコミット
 - 結果: 作りは計画どおりで、そのまま使える。テストの報告(301 件)も、動かし直して同じだった。作り直した所は無い。
