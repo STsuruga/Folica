@@ -1,5 +1,8 @@
 # 引き継ぎのしかた
 
+**2026-12-26 から、T7〜T10 も Claude が作る(ユーザーの決定)。** 統括のチャットが、T ごとに下のチャットへ頼み、点検して `main` に入れる。
+下のチャットは、自分の作業場所と枝(`claude/…`)で作り、その枝だけを push する。下の「1. Antigravity に渡す」は、また Antigravity に頼むときのために残す。
+
 Claude(計画)→ Antigravity(たたき台)→ Claude(引き取り、Graphica と PowerPoint につなぐ)の順に渡す。
 渡すものは、このフォルダと手元の git。区切りごとに GitHub にも送る(決まりは `AGENTS.md` の「GitHub」)。
 

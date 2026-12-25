@@ -46,7 +46,7 @@ T1〜T4 は作って点検も済んだ(2026-12-26)。続きを作る人は、こ
 
 ### 終わり方
 
-`scripts\check.py` を通す → `docs/handoff-log.md` のいちばん上に書く → コミット。`git push origin draft/antigravity`。**次の T には進まない。**
+`scripts\check.py` を通す → `docs/handoff-log.md` のいちばん上に書く → コミット。自分の作業の枝を push する。**次の T には進まない。**
 
 ---
 
