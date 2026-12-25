@@ -22,6 +22,7 @@ Folica は、Graphica で作ったグラフを並べ、図形や文字を足し�
 ## してはいけない
 
 - このフォルダの外を書き換えない。**隣の `../Graphica` と `../Graphica-*` には、書き込み・コミット・枝の切り替えをしない。**
+- `.claude/` の中は、別の AI の作業場所。読まない・変えない・コミットしない。
 - push しない。GitHub にリポジトリを作らない。何も公開しない。
 - `main` に直接コミットしない。たたき台は `draft/antigravity` で作る。`git reset --hard`、`git clean`、履歴の書き換えをしない。
 - `docs/dev-plan.md` の3章に無い部品を、聞かずに入れない。AGPL のコードを使わない(Tavotto のコードも見ない)。

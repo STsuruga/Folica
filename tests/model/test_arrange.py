@@ -224,3 +224,23 @@ def test_labels_graph_unit_keep_ratio_unresizable_promote_and_duplicate_order() 
     by_id = {i.id: i for i in dup_doc.pages[0].items}
     assert by_id[new_ids[0]].x == pytest.approx(24.0, abs=TOL)  # type: ignore[attr-defined]
     assert by_id[new_ids[1]].x == pytest.approx(4.0, abs=TOL)  # type: ignore[attr-defined]
+
+
+def test_group_moves_with_arrow_connected_inside_the_group() -> None:
+    ref = _box("R", 10.0, 5.0, 20.0, 10.0)
+    member = _box("M", 60.0, 40.0, 20.0, 10.0, group="g")
+    inner = Arrow(id="AR", name="矢印", x1=0.0, y1=0.0, x2=120.0, y2=80.0, from_id="M", group="g")
+    doc = _doc((ref, member, inner))
+    assert selection_units(doc.pages[0], ("R", "M", "AR")) == (("R",), ("M", "AR"))
+    before = arrow_endpoints(inner, {i.id: i for i in doc.pages[0].items})
+    after, _ = _run(doc, ("R", "M", "AR"), "t")
+    items = {i.id: i for i in after.pages[0].items}
+    dy = items["M"].y - member.y  # type: ignore[attr-defined]
+    assert dy != 0.0
+    moved = arrow_endpoints(items["AR"], items)  # type: ignore[arg-type]
+    for (x0, y0), (x1, y1) in zip(before, moved, strict=True):
+        assert (x1, y1) == (pytest.approx(x0, abs=TOL), pytest.approx(y0 + dy, abs=TOL))
+
+    # 相手がまとまりの外なら、これまでどおり単位に入れない
+    outer = Arrow(id="AR", name="矢印", x1=0.0, y1=0.0, x2=120.0, y2=80.0, from_id="R", group="g")
+    assert selection_units(_page((ref, member, outer)), ("R", "M", "AR")) == (("R",), ("M",))

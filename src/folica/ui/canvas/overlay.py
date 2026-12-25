@@ -121,20 +121,28 @@ class CanvasOverlay:
 
     @property
     def marquee_rect(self) -> Rect | None: return self._marquee_rect
+
     @property
     def guides(self) -> tuple[SnapGuide, ...]: return self._guides
+
     @property
     def dimension_mode(self) -> DimensionMode: return self._dimension_mode
+
     @property
     def dimension_rect(self) -> Rect | None: return self._dimension_rect
+
     @property
     def dimension_labels(self) -> dict[str, str]: return dict(self._dimension_labels)
+
     @property
     def handle_positions(self) -> dict[HandleName, tuple[float, float]]: return dict(self._handle_positions)
+
     @property
     def basis_rect(self) -> Rect | None: return self._basis_rect
+
     @property
     def preview_targets(self) -> tuple[Rect, ...]: return self._preview_targets
+
     @property
     def preview_line(self) -> SnapGuide | None: return self._preview_line
 

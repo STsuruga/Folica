@@ -19,7 +19,7 @@ package-dir = {"" = "src"}
 where = ["src"]
 
 [tool.setuptools.package-data]
-folica = ["assets/icons/*.svg", "assets/icons/LICENSE.txt"]
+folica = ["assets/icons/*.svg", "assets/icons/LICENSE.txt", "assets/ui/*.svg"]
 
 [tool.ruff]
 line-length = 140

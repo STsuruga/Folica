@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Literal
 
 from PySide6.QtWidgets import QApplication
@@ -96,10 +97,14 @@ def _adjust_brightness(hex_color: str, factor: float) -> str:
     return f"#{r:02X}{g:02X}{b:02X}"
 
 
+_UI_ASSETS = Path(__file__).resolve().parent.parent / "assets" / "ui"
+
+
 def build_stylesheet(palette: ThemePalette) -> str:
     """パレットからアプリケーション全体の QSS を生成する。"""
     p = palette
     accent_hover = _adjust_brightness(p.accent, 1.12)
+    check_icon = (_UI_ASSETS / f"check-on-{'light' if p.on_accent == '#FFFFFF' else 'dark'}.svg").as_posix()
     accent_pressed = _adjust_brightness(p.accent, 0.92)
     font_family = '"Segoe UI", "Yu Gothic UI", "Meiryo", sans-serif'
 
@@ -176,6 +181,9 @@ QLabel#alignBasisLabel {{
     background-color: {p.surface2}; color: {p.text}; border-radius: 7px; padding: 3px 9px; font-size: 8.5pt;
 }}
 QCheckBox {{ background: transparent; color: {p.sub}; font-size: 8.5pt; spacing: 5px; }}
+QCheckBox::indicator {{ width: 13px; height: 13px; border: 1px solid {p.strong}; border-radius: 4px; background: {p.surface}; }}
+QCheckBox::indicator:checked {{ background: {p.accent}; border-color: {p.accent}; image: url("{check_icon}"); }}
+QCheckBox::indicator:focus {{ border-color: {p.accent}; }}
 QFrame#alignBarRow {{ background-color: {p.surface}; border: none; border-bottom: 1px solid {p.border}; }}
 QFrame#stageArea {{
     background-color: {p.surface2}; border: none;

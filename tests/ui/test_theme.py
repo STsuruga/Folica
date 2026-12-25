@@ -114,3 +114,10 @@ def test_apply_theme_switches_qapp_stylesheet(qapp) -> None:
     assert LIGHT_PALETTE.bg in light_qss
     assert LIGHT_PALETTE.chrome in light_qss
     assert LIGHT_PALETTE.accent in light_qss
+
+
+@pytest.mark.parametrize("name", ["light", "dark"])
+def test_checked_indicator_uses_an_existing_image(name) -> None:
+    match = re.search(r'QCheckBox::indicator:checked \{[^}]*url\("([^"]+)"\)', build_stylesheet(get_palette(name)))
+    assert match is not None
+    assert Path(match[1]).is_file()

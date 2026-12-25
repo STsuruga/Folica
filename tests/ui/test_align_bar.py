@@ -220,3 +220,61 @@ def test_align_click_undo_locked_noop_unresizable_toast_and_finish_editing(qapp)
     QApplication.processEvents()
     assert window.current_page.width == pytest.approx(220.0)
     assert window.current_page.items[1].x == pytest.approx(30.0)  # type: ignore[attr-defined]
+
+
+def test_basis_mark_follows_drag_and_long_or_markup_name_keeps_window_size(qapp) -> None:
+    window = _make_window()
+    long_name = "とても長い測定ファイルの名前_" * 4
+    b1 = Box(id="b1", name=long_name, kind="rect", x=20.0, y=20.0, w=30.0, h=20.0)
+    b2 = Box(id="b2", name="<b>x</b> & y", kind="rect", x=90.0, y=50.0, w=30.0, h=20.0)
+    _load_items(window, (b1, b2))
+    ov = window.canvas_view.overlay_layer
+    vp = window.canvas_view.viewport()
+
+    # 引いている途中も、基準の印が絵に付いてくる。Esc でもとの場所に戻る
+    window.canvas_view.set_selected_ids(("b1", "b2"))
+    start, end = _vp_pt(window, 25.0, 25.0), _vp_pt(window, 38.0, 33.0)
+    QTest.mousePress(vp, Qt.MouseButton.LeftButton, pos=start)
+    QApplication.sendEvent(
+        vp, QMouseEvent(QEvent.Type.MouseMove, QPointF(end), QPointF(vp.mapToGlobal(end)),
+                        Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier),
+    )
+    shown = window.canvas_view._page.items[0]
+    assert shown.x > 25.0
+    assert ov.basis_rect is not None and (ov.basis_rect.x, ov.basis_rect.y) == (shown.x, shown.y)
+    QTest.keyClick(window.canvas_view, Qt.Key.Key_Escape)
+    assert ov.basis_rect is not None and ov.basis_rect.x == pytest.approx(20.0)
+    QTest.mouseRelease(vp, Qt.MouseButton.LeftButton, pos=end)
+
+    # 長い名前でも窓が広がらず、全部の名前は乗せると出る。記号の入った名前はそのまま出る
+    QApplication.processEvents()
+    assert window.minimumSizeHint().width() <= 1024
+    assert window.width() == 1280
+    assert "…" in window.align_bar.basis_label.text()
+    assert long_name in window.align_bar.basis_label.toolTip()
+    window.canvas_view.set_selected_ids(("b2", "b1"))
+    assert window.align_bar.basis_label.textFormat() == Qt.TextFormat.PlainText
+    assert window.align_bar.basis_label.text() == "基準: <b>x</b> & y(動かない)"
+
+
+def test_align_bar_contents_fit_in_smallest_window(qapp) -> None:
+    window = _make_window()
+    bar = window.align_bar
+    graph = Graph(id="g1", name="2026_測定_試料A_300K_長い名前", x=10.0, y=10.0, w=60.0, h=40.0, project="j1")
+    box = Box(id="b1", name="箱1", kind="rect", x=100.0, y=60.0, w=20.0, h=15.0)
+    _load_items(window, (graph, box), projects={"j1": Project(id="j1", file_name="a.gra", data=b"g")})
+    window.canvas_view.set_selected_ids(("g1", "b1"))
+    window.resize(1024, 600)
+    QApplication.processEvents()
+    assert window.width() == 1024
+    for widget in (bar.basis_label, bar.to_page_checkbox, bar.use_frames_checkbox):
+        assert widget.isVisible()
+        assert widget.width() >= widget.minimumSizeHint().width()
+        assert widget.mapTo(bar, QPoint(widget.width(), 0)).x() <= bar.width()
+    assert bar.use_frames_checkbox.toolTip()
+
+    # 広げると、もとの文字に戻る
+    window.resize(1600, 800)
+    QApplication.processEvents()
+    assert bar.to_page_checkbox.text() == "ページに合わせる"
+    assert bar.use_frames_checkbox.text() == "グラフは軸の枠でそろえる"

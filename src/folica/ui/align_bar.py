@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from html import escape
+
 from PySide6.QtCore import QEvent, QObject, QSize, Qt, Signal
+from PySide6.QtGui import QResizeEvent
 from PySide6.QtWidgets import (
     QCheckBox,
     QFrame,
@@ -16,6 +19,15 @@ from folica.model.arrange import AlignOp, can_run_arrange
 
 from .icons import load_icon
 from .theme import ThemePalette
+
+_TO_PAGE_TEXT, _USE_FRAMES_TEXT = "ページに合わせる", "グラフは軸の枠でそろえる"
+_TO_PAGE_TIP, _USE_FRAMES_TIP = "基準ではなく、ページに合わせます", "外すと、目盛りの文字まで含めた外側でそろえます"
+# 帯に入りきらないときに、上から順に試す(名前の幅の上限 px、印の文字)。帯の中身で窓を広げない。
+_FIT_LEVELS = (
+    (150, _TO_PAGE_TEXT, _USE_FRAMES_TEXT),
+    (70, _TO_PAGE_TEXT, _USE_FRAMES_TEXT),
+    (70, "ページ", "軸の枠"),
+)
 
 _ALIGN_GROUPS: tuple[tuple[tuple[AlignOp, str, str], ...], ...] = (
     (
@@ -54,6 +66,7 @@ class AlignBar(QFrame):
         self.align_buttons: dict[str, QToolButton] = {}
         self._btn_ops: dict[QObject, AlignOp] = {}
         self._hovered_op: AlignOp | None = None
+        self._basis_name: str | None = None
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(10, 5, 10, 5)
@@ -87,21 +100,23 @@ class AlignBar(QFrame):
 
         self.basis_label = QLabel("")
         self.basis_label.setObjectName("alignBasisLabel")
+        self.basis_label.setTextFormat(Qt.TextFormat.PlainText)
         layout.addWidget(self.basis_label)
 
-        self.to_page_checkbox = QCheckBox("ページに合わせる")
+        self.to_page_checkbox = QCheckBox(_TO_PAGE_TEXT)
         self.to_page_checkbox.setObjectName("alignToPageCheck")
         self.to_page_checkbox.setChecked(False)
+        self.to_page_checkbox.setToolTip(_TO_PAGE_TIP)
         self.to_page_checkbox.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.to_page_checkbox.setCursor(Qt.CursorShape.PointingHandCursor)
         self.to_page_checkbox.toggled.connect(self.to_page_changed.emit)
         layout.addSpacing(4)
         layout.addWidget(self.to_page_checkbox)
 
-        self.use_frames_checkbox = QCheckBox("グラフは軸の枠でそろえる")
+        self.use_frames_checkbox = QCheckBox(_USE_FRAMES_TEXT)
         self.use_frames_checkbox.setObjectName("alignUseFramesCheck")
         self.use_frames_checkbox.setChecked(True)
-        self.use_frames_checkbox.setToolTip("外すと、目盛りの文字まで含めた外側でそろえます")
+        self.use_frames_checkbox.setToolTip(_USE_FRAMES_TIP)
         self.use_frames_checkbox.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.use_frames_checkbox.setCursor(Qt.CursorShape.PointingHandCursor)
         self.use_frames_checkbox.toggled.connect(self.use_frames_changed.emit)
@@ -157,12 +172,37 @@ class AlignBar(QFrame):
 
         self.hint_label.setVisible(False)
         self.basis_label.setVisible(True)
-        if unit_count == 1 or self.to_page:
-            self.basis_label.setText("基準: ページ")
-        else:
-            self.basis_label.setText(f"基準: {basis_name}(動かない)")
+        self._basis_name = None if unit_count == 1 or self.to_page else (basis_name or "")
         self.to_page_checkbox.setVisible(unit_count >= 2)
         self.use_frames_checkbox.setVisible(has_graph)
+        self._fit_contents()
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(0, super().minimumSizeHint().height())
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self._fit_contents()
+
+    def _fit_contents(self) -> None:
+        """今の幅に入るように、名前と印の文字を縮める。縮めた名前は、マウスを乗せると全部出す。"""
+        layout = self.layout()
+        if layout is None:
+            return
+        for name_px, page_text, frames_text in _FIT_LEVELS:
+            self.to_page_checkbox.setText(page_text)
+            self.use_frames_checkbox.setText(frames_text)
+            if self._basis_name is None:
+                self.basis_label.setText("基準: ページ")
+                self.basis_label.setToolTip("")
+            else:
+                metrics = self.basis_label.fontMetrics()
+                shown = metrics.elidedText(self._basis_name, Qt.TextElideMode.ElideMiddle, name_px)
+                self.basis_label.setText(f"基準: {shown}(動かない)")
+                self.basis_label.setToolTip(f"<qt>{escape(self._basis_name)}</qt>" if shown != self._basis_name else "")
+            layout.invalidate()
+            if layout.minimumSize().width() <= self.width():
+                return
 
     def update_icons(self, palette: ThemePalette) -> None:
         """現在の配色に合わせて整列アイコンを再生成する。"""

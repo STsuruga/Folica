@@ -36,6 +36,18 @@ def _is_connected_arrow(item: Item) -> bool:
     return isinstance(item, Arrow) and (item.from_id is not None or item.to_id is not None)
 
 
+def _can_join_unit(item: Item, by_id: Mapping[Id, Item], *, ungrouped: bool) -> bool:
+    """単位に入れてよいか。つながった矢印は相手に付いて動くので、相手も同じまとまりにあるときだけ入れる。"""
+    if item.hidden:
+        return False
+    if not _is_connected_arrow(item):
+        return True
+    if ungrouped or item.group is None:
+        return False
+    targets = [by_id.get(end) for end in (item.from_id, item.to_id) if end is not None]
+    return all(target is not None and not target.hidden and target.group == item.group for target in targets)
+
+
 def _find_page_index(doc: Document, page_id: Id) -> int:
     for idx, page in enumerate(doc.pages):
         if page.id == page_id:
@@ -59,14 +71,14 @@ def selection_units(
     *,
     ungrouped: bool = False,
 ) -> tuple[tuple[Id, ...], ...]:
-    """選択 ID を、非表示とつながった矢印を除いた操作単位の並びへまとめる。"""
+    """選択 ID を操作単位の並びへまとめる。非表示と、単位に入れない矢印は除く。"""
     by_id = {item.id: item for item in page.items}
     if ungrouped:
         seen: set[Id] = set()
         units: list[tuple[Id, ...]] = []
         for item_id in item_ids:
             item = by_id.get(item_id)
-            if item is None or item.hidden or _is_connected_arrow(item) or item_id in seen:
+            if item is None or item_id in seen or not _can_join_unit(item, by_id, ungrouped=True):
                 continue
             seen.add(item_id)
             units.append((item_id,))
@@ -77,7 +89,7 @@ def selection_units(
     seen_ids: set[Id] = set()
     for item_id in item_ids:
         item = by_id.get(item_id)
-        if item is None or item.hidden or _is_connected_arrow(item) or item_id in seen_ids:
+        if item is None or item_id in seen_ids or not _can_join_unit(item, by_id, ungrouped=False):
             continue
         seen_ids.add(item_id)
         if item.group is None:
@@ -89,7 +101,7 @@ def selection_units(
             grouped_units.append([item_id])
     if group_index:
         for item in page.items:
-            if item.hidden or _is_connected_arrow(item) or item.id in seen_ids:
+            if item.id in seen_ids or not _can_join_unit(item, by_id, ungrouped=False):
                 continue
             if item.group is not None and item.group in group_index:
                 seen_ids.add(item.id)

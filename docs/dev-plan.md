@@ -9,7 +9,7 @@
 
 | 区切り | 作るもの | 作る人 | 進む条件 |
 |---|---|---|---|
-| A たたき台 | 画面、置く、そろえる、文字、図形、曲線、保存。**グラフは仮の絵** | Antigravity | 5章の T1〜T10。**T1〜T4 は作って点検も済んだ(2026-12-26)** |
+| A たたき台 | 画面、置く、そろえる、文字、図形、曲線、保存。**グラフは仮の絵** | Antigravity | 5章の T1〜T10。**T1〜T5 は作って点検も済んだ(2026-12-26)** |
 | B 引き取り | 中身とテストの点検、直し | Claude | 全部のテスト、手で触る確認 |
 | C Graphica とつなぐ | 描く役、`.gra` を置く、大きさを変えて描き直す、ダブルクリックで編集、PDF 書き出し | Claude(G1〜G3 は Graphica の計画チャット) | 直して保存すると差し替わり、PDF になる |
 | D PowerPoint | SVG を部品として読む、貼る、ファイルに書き出す、グラフだけ入れ替える | Claude | 本物の PowerPoint で、試しと同じ確認が通る |
@@ -63,11 +63,12 @@ src/folica/
     base.py            グラフを描く人の口(GraphRenderer)
     fake.py            仮の絵を描く人
   ui/
-    main_window.py  header.py  tool_rail.py  align_bar.py  page_tabs.py  shortcuts.py  file_ops.py  theme.py  icons.py
+    main_window.py  header.py  tool_rail.py  align_bar.py  arrange_controller.py  page_tabs.py  shortcuts.py  file_ops.py  theme.py  icons.py
     inspector.py(T6 で inspector/ に分ける)  layers.py(T10)
     canvas/  view.py  items.py  overlay.py  text_layout.py(T7)  text_edit.py(T7)
     tools/   base.py(道具の共通の形)  select.py  shape.py  arrow.py  curve.py  text.py  direct.py  graph.py
   assets/icons/        Tabler Icons(MIT)
+  assets/ui/           チェックの印など、画面の部品の絵
 tests/                 src と同じ並び
 ```
 
