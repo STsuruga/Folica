@@ -67,7 +67,8 @@ src/folica/
   ui/
     main_window.py  header.py  tool_rail.py  align_bar.py  arrange_controller.py  page_tabs.py  shortcuts.py  file_ops.py  theme.py  icons.py
     inspector/(panel.py  fields.py  sections.py)  inspector_controller.py  layers.py(T10)
-    canvas/  view.py  items.py  overlay.py  text_layout.py(T7)  text_edit.py(T7)
+    canvas/  view.py  items.py  overlay.py  text_layout.py  text_edit.py  text_buffer.py  text_input.py  text_marks.py  text_breaks.py
+    text_bar.py  text_bar_controller.py  symbols.py      文字を打つときの小さな帯と、特殊文字
     tools/   base.py(道具の共通の形)  select.py  shape.py  arrow.py  curve.py  text.py  direct.py  graph.py
   assets/icons/        Tabler Icons(MIT)
   assets/ui/           チェックの印など、画面の部品の絵
