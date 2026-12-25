@@ -365,8 +365,10 @@ def duplicate_items(
     """指定要素を (dx, dy) mm ずらして複製し、(新 Document, 新 ID 群) を返す。"""
     dx_val, dy_val = _require_finite(dx, "複製の横のずらし量"), _require_finite(dy, "複製の縦のずらし量")
     idx = _find_page_index(doc, page_id)
-    target_ids = set(item_ids)
     page = doc.pages[idx]
+    by_id = {item.id: item for item in page.items}
+    requested_order = tuple(dict.fromkeys(item_id for item_id in item_ids if item_id in by_id))
+    target_ids = set(requested_order)
     sources = [item for item in page.items if item.id in target_ids]
     if not sources:
         return doc, ()
@@ -376,7 +378,6 @@ def duplicate_items(
     for item in sources:
         if item.group is not None and item.group not in group_map:
             group_map[item.group] = _unique_new_id(used_groups)
-    by_id = {item.id: item for item in page.items}
     copies: list[Item] = []
     for item in sources:
         visible = _freeze_arrow_ends(item, by_id) if isinstance(item, Arrow) else item
@@ -388,4 +389,5 @@ def duplicate_items(
             copies.append(replace(shifted, id=id_map[item.id], group=new_group, from_id=new_from, to_id=new_to))
         else:
             copies.append(replace(shifted, id=id_map[item.id], group=new_group))
-    return _replace_page_at(doc, idx, replace(page, items=page.items + tuple(copies))), tuple(id_map[item.id] for item in sources)
+    new_ids = tuple(id_map[item_id] for item_id in requested_order)
+    return _replace_page_at(doc, idx, replace(page, items=page.items + tuple(copies))), new_ids

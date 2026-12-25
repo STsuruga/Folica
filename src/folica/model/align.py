@@ -55,6 +55,15 @@ def snap_threshold_mm(px_per_mm: float, threshold_px: float = SNAP_THRESHOLD_PX)
     return threshold_px / px_per_mm
 
 
+def _resolve_graph_frame(graph: Graph, graph_frames: Mapping[Id, tuple[Rect, ...]] | None) -> Rect | None:
+    if graph_frames is None:
+        return graph_frame(graph, None)
+    rendered = graph_frames.get(graph.id)
+    if not rendered:
+        return None
+    return graph_frame(graph, rendered)
+
+
 def collect_snap_targets(
     page: Page,
     exclude_ids: Iterable[Id] = (),
@@ -77,10 +86,10 @@ def collect_snap_targets(
         xs.extend((bounds.left, bounds.cx, bounds.right))
         ys.extend((bounds.top, bounds.cy, bounds.bottom))
         if isinstance(item, Graph):
-            rendered = graph_frames.get(item.id) if graph_frames is not None else None
-            frame = graph_frame(item, rendered)
-            xs.extend((frame.left, frame.cx, frame.right))
-            ys.extend((frame.top, frame.cy, frame.bottom))
+            frame = _resolve_graph_frame(item, graph_frames)
+            if frame is not None:
+                xs.extend((frame.left, frame.cx, frame.right))
+                ys.extend((frame.top, frame.cy, frame.bottom))
     return SnapTargets(xs=tuple(dict.fromkeys(xs)), ys=tuple(dict.fromkeys(ys)))
 
 
@@ -127,10 +136,11 @@ def compute_move_snap(
     move_ys = [union.top, union.cy, union.bottom]
     for item in moving_items:
         if isinstance(item, Graph):
-            rendered = graph_frames.get(item.id) if graph_frames is not None else None
-            frame = graph_frame(item, rendered).translated(raw_dx, raw_dy)
-            move_xs.extend((frame.left, frame.cx, frame.right))
-            move_ys.extend((frame.top, frame.cy, frame.bottom))
+            frame = _resolve_graph_frame(item, graph_frames)
+            if frame is not None:
+                moved_frame = frame.translated(raw_dx, raw_dy)
+                move_xs.extend((moved_frame.left, moved_frame.cx, moved_frame.right))
+                move_ys.extend((moved_frame.top, moved_frame.cy, moved_frame.bottom))
 
     targets = collect_snap_targets(page, exclude_ids=moving_set, graph_frames=graph_frames, text_sizes=text_sizes)
     guides: list[SnapGuide] = []
@@ -162,10 +172,7 @@ def compute_resize_snap(
 ) -> tuple[Rect, tuple[SnapGuide, ...]]:
     """大きさ変更時のハンドル座標を候補(グラフは軸枠の差も含む)に吸着させて新矩形を返す。"""
     orig = item_bounds(item)
-    frame: Rect | None = None
-    if isinstance(item, Graph):
-        rendered = graph_frames.get(item.id) if graph_frames is not None else None
-        frame = graph_frame(item, rendered)
+    frame = _resolve_graph_frame(item, graph_frames) if isinstance(item, Graph) else None
     targets = collect_snap_targets(page, exclude_ids=(item.id,), graph_frames=graph_frames, text_sizes=text_sizes)
 
     # 外側の辺と、グラフなら軸の枠の辺。pt が変わらない限り、両者の差は大きさを変えても一定。

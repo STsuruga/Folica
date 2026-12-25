@@ -172,6 +172,10 @@ QLabel#pageTabTitle {{ background: transparent; color: {p.text}; font-size: 9pt;
 QLabel#pageSizeHint, QLabel#alignHint, QLabel[role="status"] {{
     background: transparent; color: {p.sub}; font-size: 8.5pt;
 }}
+QLabel#alignBasisLabel {{
+    background-color: {p.surface2}; color: {p.text}; border-radius: 7px; padding: 3px 9px; font-size: 8.5pt;
+}}
+QCheckBox {{ background: transparent; color: {p.sub}; font-size: 8.5pt; spacing: 5px; }}
 QFrame#alignBarRow {{ background-color: {p.surface}; border: none; border-bottom: 1px solid {p.border}; }}
 QFrame#stageArea {{
     background-color: {p.surface2}; border: none;

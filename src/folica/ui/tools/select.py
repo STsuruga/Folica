@@ -9,6 +9,7 @@ from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QMouseEvent
 
 from folica.model.align import SnapGuide, compute_move_snap, compute_resize_snap, snap_threshold_mm
+from folica.model.arrange import promote_unit_to_front
 from folica.model.document import Box, Document, Graph, Page
 from folica.model.edit import move_items, replace_item
 from folica.model.geometry import (
@@ -82,6 +83,7 @@ class SelectTool(CanvasTool):
         self._marquee_base_ids: tuple[str, ...] = ()
         self._marquee_shift = False
         self._selection_before: tuple[str, ...] = ()
+        self._clicked_selected_id: str | None = None
         self._changed = False
 
     @property
@@ -99,6 +101,7 @@ class SelectTool(CanvasTool):
         self._resize_orig_rect = None
         self._marquee_base_ids = ()
         self._marquee_shift = False
+        self._clicked_selected_id = None
         self._changed = False
 
     def _update_hover_cursor(self, pt_mm: tuple[float, float], px_per_mm: float) -> None:
@@ -171,11 +174,14 @@ class SelectTool(CanvasTool):
                 self._reset_state()
                 return True
             if hit.id not in current:
+                self._clicked_selected_id = None
                 self._view.set_selected_ids(expanded)
                 current = self._view.selected_ids
+            else:
+                self._clicked_selected_id = hit.id
             by_id = {item.id: item for item in page.items}
             movable = tuple(i for i in current if i in by_id and not by_id[i].locked and not by_id[i].hidden)
-            if movable:
+            if movable or self._clicked_selected_id is not None:
                 self._moving_ids = movable
                 self._mode = "pending_move"
             else:
@@ -206,6 +212,9 @@ class SelectTool(CanvasTool):
             if math.hypot(vp_pos.x() - self._start_vp.x(), vp_pos.y() - self._start_vp.y()) < DRAG_THRESHOLD_PX:
                 return True
             if self._mode == "pending_move":
+                if not self._moving_ids:
+                    self._clicked_selected_id = None
+                    return True
                 self._mode = "moving"
                 self._view.viewport().setCursor(Qt.CursorShape.SizeAllCursor)
             elif self._mode == "pending_resize":
@@ -240,6 +249,7 @@ class SelectTool(CanvasTool):
                 raw_dx,
                 raw_dy,
                 snap_threshold_mm(px_per_mm),
+                graph_frames=self._view.graph_frames(self._orig_page),
                 text_sizes=text_sizes,
             )
             dx, dy, guides = snap.dx, snap.dy, snap.guides
@@ -293,6 +303,7 @@ class SelectTool(CanvasTool):
                 snap_threshold_mm(px_per_mm),
                 keep_ratio=keep_ratio,
                 min_size=MIN_ITEM_SIZE_MM,
+                graph_frames=self._view.graph_frames(self._orig_page),
                 text_sizes=text_sizes,
             )
 
@@ -343,10 +354,16 @@ class SelectTool(CanvasTool):
         prev_mode = self._mode
         preview_doc = self._preview_doc
         changed = self._changed
+        clicked_id = self._clicked_selected_id
+        orig_page = self._orig_page
         self._reset_state()
         self._view.overlay_layer.clear_feedback()
 
-        if prev_mode in ("moving", "resizing") and changed and preview_doc is not None:
+        if prev_mode == "pending_move" and clicked_id is not None and orig_page is not None:
+            promoted = promote_unit_to_front(orig_page, self._view.selected_ids, clicked_id)
+            if promoted != self._view.selected_ids:
+                self._view.set_selected_ids(promoted)
+        elif prev_mode in ("moving", "resizing") and changed and preview_doc is not None:
             self._view.commit_document(preview_doc)
 
         scene_pt = self._view.scene_pos_from_viewport(event.position())

@@ -18,8 +18,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from folica.model.document import Document, Page, Text
+from folica.model.document import Document, Graph, Id, Page, Text
 from folica.model.geometry import PT_TO_MM as PT_TO_MM
+from folica.model.geometry import Rect, graph_frame, item_bounds
 from folica.ui.canvas.items import build_page_item_graphics, measure_text_size_mm
 from folica.ui.canvas.overlay import CanvasOverlay
 from folica.ui.theme import ThemePalette
@@ -149,6 +150,13 @@ class PageCanvasView(QGraphicsView):
         """ページ内の Text 要素の描画サイズ(mm)を Qt の書体計測で求める。"""
         return {item.id: measure_text_size_mm(item.text) for item in page.items if isinstance(item, Text)}
 
+    def graph_frames(self, page: Page) -> dict[Id, tuple[Rect, ...]]:
+        """各グラフの軸の枠をグラフ左上からの相対 Rect で返す(T10 で RenderResult.frames に差し替え)。"""
+        return {
+            item.id: (Rect((f := graph_frame(item)).x - item.x, f.y - item.y, f.w, f.h),)
+            for item in page.items if isinstance(item, Graph)
+        }
+
     def set_document_page(self, doc: Document, page_id: str, *, fit: bool = False) -> None:
         """Document と表示ページ ID を設定し、描画と選択状態を同期する。"""
         target = next((p for p in doc.pages if p.id == page_id), None)
@@ -195,9 +203,14 @@ class PageCanvasView(QGraphicsView):
             self.selection_changed.emit(filtered)
 
     def select_all(self) -> None:
-        """現在ページの非表示でない全要素を選択する。"""
-        if self._page is not None:
-            self.set_selected_ids(item.id for item in self._page.items if not item.hidden)
+        """現在ページの非表示でない全要素を、囲み選択と同じ左→上順で選択する。"""
+        if self._page is None:
+            return
+        by_id, sizes = {item.id: item for item in self._page.items}, self.measure_page_text_sizes(self._page)
+        entries = [(b.left, b.top, item.id) for item in self._page.items if not item.hidden
+                   for b in (item_bounds(item, items_by_id=by_id, text_sizes=sizes),)]
+        entries.sort(key=lambda e: (e[0], e[1]))
+        self.set_selected_ids(e[2] for e in entries)
 
     def clear_selection(self) -> None:
         """選択をすべて解除する。"""
@@ -282,7 +295,9 @@ class PageCanvasView(QGraphicsView):
         sizes = text_sizes if text_sizes is not None else self.measure_page_text_sizes(self._page)
         by_id = {item.id: item for item in self._page.items}
         selected = [by_id[i] for i in self._selected_ids if i in by_id and not by_id[i].hidden]
-        self._overlay.set_selection(self._page, selected, text_sizes=sizes, px_per_mm=self.px_per_mm)
+        self._overlay.set_selection(
+            self._page, selected, text_sizes=sizes, graph_frames=self.graph_frames(self._page), px_per_mm=self.px_per_mm
+        )
 
     def apply_palette(self, palette: ThemePalette) -> None:
         """ステージ背景にテーマ色を適用する。ページ本体は暗い配色でも常に白に保つ。"""

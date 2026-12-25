@@ -25,6 +25,8 @@ DimensionMode = Literal["", "xy", "wh"]
 
 SELECTION_COLOR = "#2563EB"
 ACCENT_GUIDE_COLOR = "#DB2777"
+BASIS_COLOR = "#B45309"
+BASIS_PEN_WIDTH_PX = 2.6
 MARQUEE_FILL_COLOR = QColor(0x25, 0x63, 0xEB, 0x26)
 HANDLE_SIZE_PX = 7.0
 HANDLE_HIT_RADIUS_PX = 7.0
@@ -53,9 +55,15 @@ def _cosmetic_pen(color: str, width_px: float, *, dash: bool = False) -> QPen:
 
 
 class _DimensionBadgeItem(QGraphicsItem):
-    """拡大率にかかわらず画面上で一定の px サイズで描かれる寸法ラベル。"""
+    """拡大率にかかわらず画面上で一定の px サイズで描かれる寸法・基準ラベル。"""
 
-    def __init__(self, text: str, bg_color: str = ACCENT_GUIDE_COLOR) -> None:
+    def __init__(
+        self,
+        text: str,
+        bg_color: str = ACCENT_GUIDE_COLOR,
+        *,
+        anchor: Literal["center", "bottom_left"] = "center",
+    ) -> None:
         super().__init__()
         self._text = text
         self._bg_color = QColor(bg_color)
@@ -63,10 +71,14 @@ class _DimensionBadgeItem(QGraphicsItem):
         self._font.setPixelSize(11)
         self._font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
         fm = QFontMetricsF(self._font)
-        tw = fm.horizontalAdvance(text)
-        th = fm.height()
-        self._rect = QRectF(-(tw / 2.0 + 5.0), -(th / 2.0 + 2.0), tw + 10.0, th + 4.0)
-        self._baseline = fm.ascent() - (fm.ascent() + fm.descent()) / 2.0
+        tw, th = fm.horizontalAdvance(text), fm.height()
+        box_w, box_h = tw + 10.0, th + 4.0
+        if anchor == "bottom_left":
+            self._rect = QRectF(0.0, -box_h, box_w, box_h)
+            self._text_pos = QPointF(5.0, -box_h / 2.0 + fm.ascent() - (fm.ascent() + fm.descent()) / 2.0)
+        else:
+            self._rect = QRectF(-box_w / 2.0, -box_h / 2.0, box_w, box_h)
+            self._text_pos = QPointF(-box_w / 2.0 + 5.0, fm.ascent() - (fm.ascent() + fm.descent()) / 2.0)
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
         self.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
 
@@ -81,7 +93,7 @@ class _DimensionBadgeItem(QGraphicsItem):
         painter.drawRoundedRect(self._rect, 3.0, 3.0)
         painter.setFont(self._font)
         painter.setPen(QColor("#FFFFFF"))
-        painter.drawText(QPointF(-self._rect.width() / 2.0 + 5.0, self._baseline), self._text)
+        painter.drawText(self._text_pos, self._text)
         painter.restore()
 
 
@@ -94,7 +106,11 @@ class CanvasOverlay:
         self._selected_items: tuple[Item, ...] = ()
         self._items_by_id: dict[Id, Item] = {}
         self._text_sizes: dict[Id, tuple[float, float]] = {}
+        self._graph_frames: dict[Id, tuple[Rect, ...]] | None = None
         self._px_per_mm = 96.0 / 25.4
+        self._basis_rect: Rect | None = None
+        self._preview_targets: tuple[Rect, ...] = ()
+        self._preview_line: SnapGuide | None = None
         self._marquee_rect: Rect | None = None
         self._guides: tuple[SnapGuide, ...] = ()
         self._dimension_mode: DimensionMode = ""
@@ -104,46 +120,43 @@ class CanvasOverlay:
         self._gfx_items: list[QGraphicsItem] = []
 
     @property
-    def marquee_rect(self) -> Rect | None:
-        return self._marquee_rect
-
+    def marquee_rect(self) -> Rect | None: return self._marquee_rect
     @property
-    def guides(self) -> tuple[SnapGuide, ...]:
-        return self._guides
-
+    def guides(self) -> tuple[SnapGuide, ...]: return self._guides
     @property
-    def dimension_mode(self) -> DimensionMode:
-        return self._dimension_mode
-
+    def dimension_mode(self) -> DimensionMode: return self._dimension_mode
     @property
-    def dimension_rect(self) -> Rect | None:
-        return self._dimension_rect
-
+    def dimension_rect(self) -> Rect | None: return self._dimension_rect
     @property
-    def dimension_labels(self) -> dict[str, str]:
-        return dict(self._dimension_labels)
-
+    def dimension_labels(self) -> dict[str, str]: return dict(self._dimension_labels)
     @property
-    def handle_positions(self) -> dict[HandleName, tuple[float, float]]:
-        return dict(self._handle_positions)
+    def handle_positions(self) -> dict[HandleName, tuple[float, float]]: return dict(self._handle_positions)
+    @property
+    def basis_rect(self) -> Rect | None: return self._basis_rect
+    @property
+    def preview_targets(self) -> tuple[Rect, ...]: return self._preview_targets
+    @property
+    def preview_line(self) -> SnapGuide | None: return self._preview_line
 
     def clear(self) -> None:
         """全オーバーレイ表示と状態を消去する。"""
         self._selected_items = ()
-        self._marquee_rect = None
+        self._graph_frames = None
+        self._basis_rect = None
+        self._preview_targets = ()
+        self._preview_line = None
+        self._marquee_rect = self._dimension_rect = None
         self._guides = ()
         self._dimension_mode = ""
-        self._dimension_rect = None
         self._dimension_labels = {}
         self._handle_positions = {}
         self._remove_gfx()
 
     def clear_feedback(self) -> None:
         """選択枠・ハンドルを残したまま、ガイド線・寸法線・囲み矩形を消す。"""
-        self._marquee_rect = None
+        self._marquee_rect = self._dimension_rect = None
         self._guides = ()
         self._dimension_mode = ""
-        self._dimension_rect = None
         self._rebuild()
 
     def set_selection(
@@ -152,6 +165,7 @@ class CanvasOverlay:
         selected_items: Iterable[Item],
         *,
         text_sizes: Mapping[Id, tuple[float, float]] | None = None,
+        graph_frames: Mapping[Id, tuple[Rect, ...]] | None = None,
         px_per_mm: float | None = None,
     ) -> None:
         """選択中の要素群を更新してオーバーレイを再構築する。"""
@@ -159,8 +173,30 @@ class CanvasOverlay:
         self._items_by_id = {item.id: item for item in page.items} if page is not None else {}
         self._selected_items = tuple(item for item in selected_items if not item.hidden)
         self._text_sizes = dict(text_sizes) if text_sizes is not None else {}
+        self._graph_frames = {k: tuple(v) for k, v in graph_frames.items()} if graph_frames is not None else None
         if px_per_mm is not None and math.isfinite(px_per_mm) and px_per_mm > 0.0:
             self._px_per_mm = px_per_mm
+        self._rebuild()
+
+    def set_basis_rect(self, rect: Rect | None) -> None:
+        """そろえる基準の太枠と「基準」札を表示する。None で消去する。"""
+        if rect == self._basis_rect:
+            return
+        self._basis_rect = rect
+        self._rebuild()
+
+    def set_arrange_preview(self, targets: Iterable[Rect], line: SnapGuide | None) -> None:
+        """そろえる操作の予告枠(点線)と基準線(実線)を更新する。"""
+        self._preview_targets = tuple(targets)
+        self._preview_line = line
+        self._rebuild()
+
+    def clear_arrange_preview(self) -> None:
+        """そろえる操作の予告表示を消去する。"""
+        if not self._preview_targets and self._preview_line is None:
+            return
+        self._preview_targets = ()
+        self._preview_line = None
         self._rebuild()
 
     def set_marquee(self, rect: Rect | None) -> None:
@@ -260,7 +296,12 @@ class CanvasOverlay:
                 bounds = item_bounds(item, items_by_id=self._items_by_id, text_sizes=self._text_sizes)
                 self._add_rect(bounds, sel_pen, no_brush, OVERLAY_Z_BASE)
             if isinstance(item, Graph):
-                self._add_rect(graph_frame(item), frame_pen, no_brush, OVERLAY_Z_BASE + 1.0)
+                if self._graph_frames is None:
+                    self._add_rect(graph_frame(item), frame_pen, no_brush, OVERLAY_Z_BASE + 1.0)
+                else:
+                    frames = self._graph_frames.get(item.id)
+                    if frames:
+                        self._add_rect(graph_frame(item, frames), frame_pen, no_brush, OVERLAY_Z_BASE + 1.0)
 
         for members in grouped.values():
             u_bounds = selection_bounds(members, items_by_id=self._items_by_id, text_sizes=self._text_sizes)
@@ -280,16 +321,39 @@ class CanvasOverlay:
                     self._handle_positions[handle] = (hx, hy)
                     self._add_rect(Rect(hx - half, hy - half, size_mm, size_mm), h_pen, h_brush, OVERLAY_Z_BASE + 10.0)
 
+    def _add_guide_line(self, guide: SnapGuide, pen: QPen, z_value: float) -> None:
+        if self._page is None:
+            return
+        overshoot = 12.0 / self._px_per_mm
+        if guide.axis == "x":
+            self._add_line(guide.value, -overshoot, guide.value, self._page.height + overshoot, pen, z_value)
+        else:
+            self._add_line(-overshoot, guide.value, self._page.width + overshoot, guide.value, pen, z_value)
+
+    def _build_basis(self) -> None:
+        if self._basis_rect is None:
+            return
+        pen = _cosmetic_pen(BASIS_COLOR, BASIS_PEN_WIDTH_PX)
+        self._add_rect(self._basis_rect, pen, QBrush(Qt.BrushStyle.NoBrush), OVERLAY_Z_BASE + 15.0)
+        badge = _DimensionBadgeItem("基準", bg_color=BASIS_COLOR, anchor="bottom_left")
+        badge.setPos(self._basis_rect.left, self._basis_rect.top)
+        self._add(badge, OVERLAY_Z_BASE + 16.0)
+
+    def _build_arrange_preview(self) -> None:
+        if self._preview_targets:
+            t_pen = _cosmetic_pen(ACCENT_GUIDE_COLOR, 1.4, dash=True)
+            no_brush = QBrush(Qt.BrushStyle.NoBrush)
+            for rect in self._preview_targets:
+                self._add_rect(rect, t_pen, no_brush, OVERLAY_Z_BASE + 25.0)
+        if self._preview_line is not None and self._page is not None:
+            self._add_guide_line(self._preview_line, _cosmetic_pen(ACCENT_GUIDE_COLOR, 1.2), OVERLAY_Z_BASE + 26.0)
+
     def _build_guides(self) -> None:
         if not self._guides or self._page is None:
             return
         pen = _cosmetic_pen(ACCENT_GUIDE_COLOR, 1.2)
-        overshoot = 12.0 / self._px_per_mm
         for guide in self._guides:
-            if guide.axis == "x":
-                self._add_line(guide.value, -overshoot, guide.value, self._page.height + overshoot, pen, OVERLAY_Z_BASE + 30.0)
-            else:
-                self._add_line(-overshoot, guide.value, self._page.width + overshoot, guide.value, pen, OVERLAY_Z_BASE + 30.0)
+            self._add_guide_line(guide, pen, OVERLAY_Z_BASE + 30.0)
 
     def _add_dim_pair(self, key: str, x1: float, y1: float, x2: float, y2: float, value: float, pen: QPen) -> None:
         label = f"{value:.1f} mm"
@@ -317,12 +381,9 @@ class CanvasOverlay:
         self._handle_positions = {}
         self._dimension_labels = {}
         self._build_selection_and_handles()
+        self._build_basis()
         if self._marquee_rect is not None:
-            self._add_rect(
-                self._marquee_rect,
-                _cosmetic_pen(SELECTION_COLOR, 1.2),
-                QBrush(MARQUEE_FILL_COLOR),
-                OVERLAY_Z_BASE + 20.0,
-            )
+            self._add_rect(self._marquee_rect, _cosmetic_pen(SELECTION_COLOR, 1.2), QBrush(MARQUEE_FILL_COLOR), OVERLAY_Z_BASE + 20.0)
+        self._build_arrange_preview()
         self._build_guides()
         self._build_dimensions()

@@ -1,4 +1,4 @@
-"""Folica のメインウィンドウ（T4 選択・移動・拡大縮小接続）。"""
+"""Folica のメインウィンドウ。"""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from PySide6 import QtWidgets as _W
 from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QCloseEvent, QKeyEvent, QKeySequence, QResizeEvent
 
+from folica.model.arrange import AlignOp, apply_arrange, has_graph_unit, plan_arrange, selection_units, unit_bounds, unit_label
 from folica.model.document import Document, Page, PageKind, default_document, new_id
 from folica.model.edit import add_page, delete_items, duplicate_items, move_items, update_page
 from folica.model.history import History
@@ -83,19 +84,14 @@ class MainWindow(_W.QMainWindow):
 
     @property
     def theme_name(self) -> ThemeName: return self._theme_name
-
     @property
     def palette_colors(self) -> ThemePalette: return self._palette
-
     @property
     def document(self) -> Document: return self.history.current
-
     @property
     def current_page_id(self) -> str: return self._current_page_id
-
     @property
     def selected_ids(self) -> tuple[str, ...]: return self.canvas_view.selected_ids
-
     @property
     def current_page(self) -> Page:
         return next((p for p in self.document.pages if p.id == self._current_page_id), self.document.pages[0])
@@ -144,7 +140,14 @@ class MainWindow(_W.QMainWindow):
         self.page_tabs.page_selected.connect(lambda pid: self.select_page(pid, fit=True))
         self.page_tabs.add_page_requested.connect(self.open_add_page_dialog)
         self.page_tabs.number_clicked.connect(lambda: self.show_not_implemented("(a)(b) を付ける"))
-        self.align_bar.align_clicked.connect(lambda _aid, lbl: self.show_not_implemented(lbl))
+        for sig, slot in (
+            (self.align_bar.align_clicked, lambda op, _lbl: self.arrange_selected(op)),
+            (self.align_bar.align_hovered, self._preview_arrange),
+            (self.align_bar.align_hover_ended, self._clear_arrange_preview),
+            (self.align_bar.to_page_changed, lambda _c: self._sync_align_ui()),
+            (self.align_bar.use_frames_changed, lambda _c: self._sync_align_ui()),
+        ):
+            sig.connect(slot)
         self.canvas_view.zoom_changed.connect(self._on_zoom_changed)
         self.canvas_view.document_committed.connect(lambda d: self.apply_document(d, fit=False))
         self.canvas_view.selection_changed.connect(self._on_selection_changed)
@@ -173,38 +176,59 @@ class MainWindow(_W.QMainWindow):
         return bar
 
     def _open_menu(self) -> None: self._menu.exec(self.header.menu_button.mapToGlobal(QPoint(0, self.header.menu_button.height() + 2)))
-
     def _on_zoom_changed(self, z: float) -> None: self.zoom_label.setText(f"{round(z * 100)}%")
-
-    def _on_selection_changed(self, ids: tuple[str, ...]) -> None: self.selection_count_label.setText(f"{len(ids)} 個を選択")
-
     def _ask_unsaved_choice(self) -> file_ops.UnsavedChoice: return file_ops.ask_unsaved_choice(self)
-
     def _show_error(self, title: str, message: str) -> None: file_ops.show_storage_error(self, title, message)
-
     def fit_page(self) -> float: return self.canvas_view.fit_page()
-
     def save_file(self) -> bool: return self.save_file_as(self.current_file)
-
     def undo(self) -> bool: return self._step_history(self.history.undo)
-
     def redo(self) -> bool: return self._step_history(self.history.redo)
-
     def toggle_theme(self) -> None: self.set_theme("light" if self._theme_name == "dark" else "dark")
-
     def update_current_page_size(self, w: float, h: float) -> bool:
         return self.apply_document(update_page(self.document, self._current_page_id, width=w, height=h), fit=False)
-
     def show_not_implemented(self, feature_name: str | None = None) -> None:
         self._show_toast(f"「{feature_name}」はまだ作っていません" if feature_name else "まだ作っていません")
-
     def _on_tool_clicked(self, tid: str, lbl: str) -> None:
         self.set_active_tool(tid) if self.canvas_view.has_tool(tid) else self.show_not_implemented(lbl)
-
     def set_active_tool(self, tool_id: str) -> None:
         self.tool_rail.set_active_tool(tool_id)
         self.canvas_view.set_active_tool(tool_id)
         self.canvas_view.setFocus()
+    def _on_selection_changed(self, ids: tuple[str, ...]) -> None:
+        self.selection_count_label.setText(f"{len(ids)} 個を選択")
+        self._sync_align_ui()
+    def _clear_arrange_preview(self) -> None: self.canvas_view.overlay_layer.clear_arrange_preview()
+    def _arrange_plan(self, op: AlignOp):
+        page = self.current_page
+        return plan_arrange(
+            page, self.selected_ids, op, to_page=self.align_bar.to_page, use_frames=self.align_bar.use_frames,
+            graph_frames=self.canvas_view.graph_frames(page), text_sizes=self.canvas_view.measure_page_text_sizes(page),
+        )
+    def _preview_arrange(self, op: AlignOp) -> None:
+        plan, ov = self._arrange_plan(op), self.canvas_view.overlay_layer
+        ov.set_arrange_preview(plan.targets, plan.line) if plan is not None else ov.clear_arrange_preview()
+    def _sync_align_ui(self) -> None:
+        self._clear_arrange_preview()
+        page = self.current_page
+        units = selection_units(page, self.selected_ids)
+        self.align_bar.update_state(
+            unit_count=len(units), basis_name=unit_label(page, units[0]) if units else None, has_graph=has_graph_unit(page, units),
+        )
+        rect = unit_bounds(
+            page, units[0], use_frames=self.align_bar.use_frames,
+            graph_frames=self.canvas_view.graph_frames(page), text_sizes=self.canvas_view.measure_page_text_sizes(page),
+        ) if len(units) >= 2 and not self.align_bar.to_page else None
+        self.canvas_view.overlay_layer.set_basis_rect(rect)
+    def arrange_selected(self, op: AlignOp) -> bool:
+        if not self.finish_editing():
+            return False
+        self._clear_arrange_preview()
+        plan, page = self._arrange_plan(op), self.current_page
+        if plan is None:
+            if op in ("sw", "sh") and len(selection_units(page, self.selected_ids)) >= 2:
+                self._show_toast(f"{'幅' if op == 'sw' else '高さ'}を変えられるのは、グラフと四角と丸だけです")
+            return False
+        return self.apply_document(apply_arrange(self.document, page.id, plan), fit=False)
 
     def _position_toast(self) -> None:
         if self.toast_label.text():
