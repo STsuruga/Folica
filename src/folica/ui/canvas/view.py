@@ -63,7 +63,6 @@ class PageCanvasView(QGraphicsView):
     selection_changed = Signal(tuple)
     document_committed = Signal(object)
     page_previewed = Signal(object)  # 引いている途中の仮の Page
-    preview_page_changed = Signal(object)
     status_hint_changed = Signal(str)
     tool_finished = Signal()  # 1つ描き終えた。窓が選択の道具に戻す
 
@@ -184,7 +183,6 @@ class PageCanvasView(QGraphicsView):
         text_sizes = self._rebuild_items(preview_page)
         self._sync_overlay_selection(text_sizes)
         self.page_previewed.emit(preview_page)
-        self.preview_page_changed.emit(preview_page)
 
     def commit_document(self, new_doc: Document) -> None:
         """確定した新 Document を反映し、呼び出し元へ通知する(履歴は 1 回だけ積まれる)。"""

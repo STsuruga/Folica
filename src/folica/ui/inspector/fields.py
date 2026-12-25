@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import QEvent, QObject, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFontDatabase
+from PySide6.QtGui import QColor, QFontDatabase, QWheelEvent
 from PySide6.QtWidgets import (
     QCheckBox,
     QColorDialog,
@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 from ..icons import load_icon
 from ..theme import ThemePalette
 
+MIXED_TEXT = "複数"  # 選んだものの値が違うとき、空の欄に薄く出す
 STANDARD_FONTS: tuple[str, ...] = ("Arial", "Times New Roman", "Yu Gothic", "Meiryo")
 
 
@@ -58,6 +59,20 @@ def _row_with_label(parent: QWidget, label: str) -> QHBoxLayout:
     return layout
 
 
+class _ListBox(QComboBox):
+    """一覧から選ぶ欄。設定をホイールで送ったとき、通りすがりに値が変わらないようにする。"""
+
+    def __init__(self, object_name: str) -> None:
+        super().__init__(objectName=object_name)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        # 長い書体の名前で、設定の幅が広がらないようにする
+        self.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.setMinimumContentsLength(4)
+
+    def wheelEvent(self, event: QWheelEvent) -> None:
+        event.ignore()
+
+
 class NumberField(QWidget):
     """ラベル・数値入力欄・単位を 1 つにまとめた共通入力部品。"""
 
@@ -73,6 +88,7 @@ class NumberField(QWidget):
         self._unit, self._min_value, self._max_value = unit, min_value, max_value
         self._exclusive_min, self._allow_empty = exclusive_min, allow_empty
         self._error_label = error_label
+        self._placeholder = placeholder
         self._value: float | None = None
         self._mixed, self._shown_text, self._syncing, self._has_error = False, "", False, False
 
@@ -167,14 +183,12 @@ class NumberField(QWidget):
             self.revert(range_error_message(self._min_value, self._max_value, exclusive_min=self._exclusive_min, unit=self._unit))
             return False
         self.set_error(False)
-        unchanged = not self._mixed and (
-            (parsed is None and self._value is None)
-            or (parsed is not None and self._value is not None and math.isclose(parsed, self._value, rel_tol=0.0, abs_tol=1e-9))
+        # 値が違うときの空の欄に、打って消しただけなら、それぞれの値を残す(set_value が _value を None にしている)
+        unchanged = (parsed is None and self._value is None) or (
+            parsed is not None and self._value is not None and math.isclose(parsed, self._value, rel_tol=0.0, abs_tol=1e-9)
         )
         if unchanged:
-            self._syncing = True
-            self.line_edit.setModified(False)
-            self._syncing = False
+            self._set_text_silent(self._shown_text)
             return True
         self._value, self._mixed = parsed, False
         self._shown_text = "" if parsed is None else format_number(parsed)
@@ -186,6 +200,7 @@ class NumberField(QWidget):
     def set_value(self, value: float | None, *, mixed: bool = False, clear_error: bool = True) -> None:
         self._value = None if mixed else value
         self._mixed = mixed
+        self.line_edit.setPlaceholderText(MIXED_TEXT if mixed else self._placeholder)
         self._shown_text = "" if (mixed or value is None) else format_number(value)
         self._set_text_silent(self._shown_text)
         if clear_error:
@@ -226,7 +241,7 @@ class ColorField(QWidget):
         self._color = None if mixed else color
         if mixed or color is None:
             self.swatch_button.setStyleSheet("")
-            self.code_label.setText("複数" if mixed else "なし")
+            self.code_label.setText(MIXED_TEXT if mixed else "なし")
         else:
             upper = color.upper()
             self.swatch_button.setStyleSheet(f"background-color: {upper};")
@@ -247,9 +262,8 @@ class FontField(QWidget):
         self._installed = {name.lower() for name in QFontDatabase.families()}
         self._syncing = False
         layout = _row_with_label(self, label)
-        self.combo = QComboBox(objectName=object_name)
-        self.combo.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-        self.combo.setPlaceholderText(empty_label if allow_empty else "")
+        self.combo = _ListBox(object_name)
+        self.combo.setPlaceholderText(MIXED_TEXT)
         self.combo.currentIndexChanged.connect(self._on_index_changed)
         layout.addWidget(self.combo, stretch=1)
 
@@ -284,8 +298,8 @@ class ChoiceField(QWidget):
         super().__init__(parent)
         self._syncing = False
         layout = _row_with_label(self, label)
-        self.combo = QComboBox(objectName=object_name)
-        self.combo.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.combo = _ListBox(object_name)
+        self.combo.setPlaceholderText(MIXED_TEXT)
         for value, text in options:
             self.combo.addItem(text, value)
         self.combo.currentIndexChanged.connect(self._on_index_changed)

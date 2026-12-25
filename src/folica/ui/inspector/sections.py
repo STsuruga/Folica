@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import replace
 from typing import Literal
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QFrame, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtCore import Qt, Signal, SignalInstance
+from PySide6.QtWidgets import QFrame, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from folica.model.document import Arrow, Box, Curve, Graph, Id, Item, Page, Project, Stroke, Text
 
@@ -34,6 +35,7 @@ def _flag_state(flags: list[bool]) -> bool | None:
 
 def note_card(text: str, object_name: str = "inspectorNoteCard") -> QFrame:
     card = QFrame(objectName=object_name, frameShape=QFrame.Shape.NoFrame)
+    card.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
     lay = QVBoxLayout(card)
     lay.setContentsMargins(12, 10, 12, 10)
     lbl = QLabel(text, objectName="inspectorHint")
@@ -90,8 +92,32 @@ class BaseSection(QWidget):
         card.body_layout.addWidget(field)
         return field
 
+    def focused_axis(self) -> str:
+        """今いる欄が位置か大きさなら、その名前(x・y・w・h)。"""
+        return ""
+
+    def _connect_choice(self, signal: SignalInstance, apply: Callable[[object], None]) -> None:
+        """印・色・一覧から選ぶ欄をつなぐ。数の欄に打ちかけの値があれば、先に決めてから変える。"""
+
+        def run(value: object) -> None:
+            errors = self._commit_numbers()
+            apply(value)
+            self._show_errors(errors)
+
+        signal.connect(run)
+
     def commit_pending(self) -> bool:
         """表示中の全 NumberField を短絡評価せずに確定する。"""
+        errors = self._commit_numbers()
+        self._show_errors(errors)
+        return not errors
+
+    @staticmethod
+    def _show_errors(errors: list[tuple[NumberField, str]]) -> None:
+        for field, msg in errors:
+            field.set_error(True, msg)
+
+    def _commit_numbers(self) -> list[tuple[NumberField, str]]:
         pending = [(f, f.line_edit.text()) for f in self._number_fields if f.isVisibleTo(self) and f.has_pending()]
         errors: list[tuple[NumberField, str]] = []
         for field, raw in pending:
@@ -100,9 +126,7 @@ class BaseSection(QWidget):
             if not field.commit():
                 msg = field._error_label.text() if field._error_label is not None else ""
                 errors.append((field, msg))
-        for field, msg in errors:
-            field.set_error(True, msg)
-        return not errors
+        return errors
 
     def update_icons(self, palette: ThemePalette) -> None:
         for card in self._cards:
@@ -141,7 +165,7 @@ class ItemSection(BaseSection):
             self._w_field = self._num(self._size_card, "幅", "mm", _SIZE_MIN, _SIZE_MAX, object_name="itemWInput", error_label=size_err)
             self._h_field = self._num(self._size_card, "高さ", "mm", _SIZE_MIN, _SIZE_MAX, object_name="itemHInput", error_label=size_err)
             self._ratio_check = CheckField("縦と横の比を保つ", object_name="keepRatioCheck")
-            self._ratio_check.value_committed.connect(lambda v: self._emit_simple("keep_ratio", v))
+            self._connect_choice(self._ratio_check.value_committed, lambda v: self._emit_simple("keep_ratio", v))
             self._size_card.body_layout.addWidget(self._ratio_check)
             self._size_card.body_layout.addWidget(size_err)
             for axis, field in (("w", self._w_field), ("h", self._h_field)):
@@ -151,11 +175,15 @@ class ItemSection(BaseSection):
         self._layout.addWidget(self._locked_note)
         getattr(self, f"_build_{self._kind}_extra")()
 
+    def focused_axis(self) -> str:
+        fields = (("x", self._x_field), ("y", self._y_field), ("w", self._w_field), ("h", self._h_field))
+        return next((axis for axis, f in fields if f is not None and f.line_edit.hasFocus() and f.isVisibleTo(self)), "")
+
     def _build_stroke(self, card: SectionCard, *, optional: bool) -> None:
         err = error_label()
         if optional:
             self._stroke_check = CheckField("線を描く", object_name="strokeEnabledCheck")
-            self._stroke_check.value_committed.connect(self._emit_stroke_enabled)
+            self._connect_choice(self._stroke_check.value_committed, self._emit_stroke_enabled)
             card.body_layout.addWidget(self._stroke_check)
         self._stroke_color = ColorField("線の色", object_name="strokeColorButton")
         card.body_layout.addWidget(self._stroke_color)
@@ -163,17 +191,19 @@ class ItemSection(BaseSection):
         self._stroke_dash = ChoiceField("種類", DASH_OPTIONS, object_name="strokeDashCombo")
         card.body_layout.addWidget(self._stroke_dash)
         card.body_layout.addWidget(err)
-        self._stroke_color.color_committed.connect(lambda v: self._emit_stroke_attr("color", v))
+        self._connect_choice(self._stroke_color.color_committed, lambda v: self._emit_stroke_attr("color", v))
         self._stroke_width.committed.connect(lambda v: self._emit_stroke_attr("width_pt", v))
-        self._stroke_dash.choice_committed.connect(lambda v: self._emit_stroke_attr("dash", v))
+        self._connect_choice(self._stroke_dash.choice_committed, lambda v: self._emit_stroke_attr("dash", v))
 
     def _build_fill(self, card: SectionCard, default_color: str, *, closed_only: bool) -> None:
         self._fill_check = CheckField("塗る", object_name="fillEnabledCheck")
         self._fill_color = ColorField("塗り", object_name="fillColorButton")
         card.body_layout.addWidget(self._fill_check)
         card.body_layout.addWidget(self._fill_color)
-        self._fill_check.value_committed.connect(lambda on: self._emit_fill_enabled(on, default_color, closed_only=closed_only))
-        self._fill_color.color_committed.connect(lambda v: self._emit_fill_color(v, closed_only=closed_only))
+        self._connect_choice(
+            self._fill_check.value_committed, lambda on: self._emit_fill_enabled(on, default_color, closed_only=closed_only),
+        )
+        self._connect_choice(self._fill_color.color_committed, lambda v: self._emit_fill_color(v, closed_only=closed_only))
 
     def _build_graph_extra(self) -> None:
         card, err = self._card("グラフの文字"), error_label()
@@ -183,7 +213,7 @@ class ItemSection(BaseSection):
         card.body_layout.addWidget(self._graph_font)
         card.body_layout.addWidget(err)
         self._graph_pt.committed.connect(lambda v: self._emit_simple("font_pt", v))
-        self._graph_font.font_committed.connect(lambda v: self._emit_simple("font", v))
+        self._connect_choice(self._graph_font.font_committed, lambda v: self._emit_simple("font", v))
         self._graphica_btn = action_button("Graphica で直す", "openGraphicaButton")
         self._graphica_btn.clicked.connect(lambda _c=False: self.feature_requested.emit("graphica"))
         self._layout.addWidget(self._graphica_btn)
@@ -197,9 +227,9 @@ class ItemSection(BaseSection):
         for w in (self._text_font, self._text_color, self._text_align, err):
             card.body_layout.addWidget(w)
         self._text_pt.committed.connect(lambda v: self._emit_text_attr("size_pt", v))
-        self._text_font.font_committed.connect(lambda v: self._emit_text_attr("font", v))
-        self._text_color.color_committed.connect(lambda v: self._emit_text_attr("color", v))
-        self._text_align.choice_committed.connect(lambda v: self._emit_text_attr("align", v))
+        self._connect_choice(self._text_font.font_committed, lambda v: self._emit_text_attr("font", v))
+        self._connect_choice(self._text_color.color_committed, lambda v: self._emit_text_attr("color", v))
+        self._connect_choice(self._text_align.choice_committed, lambda v: self._emit_text_attr("align", v))
 
     def _build_box_extra(self) -> None:
         card = self._card("見た目")
@@ -220,13 +250,13 @@ class ItemSection(BaseSection):
         self._head_end = CheckField("終わりに矢じり", object_name="arrowHeadEndCheck")
         for attr, w in (("head_start", self._head_start), ("head_end", self._head_end)):
             card.body_layout.addWidget(w)
-            w.value_committed.connect(lambda v, k=attr: self._emit_simple(k, v))
+            self._connect_choice(w.value_committed, lambda v, k=attr: self._emit_simple(k, v))
 
     def _build_curve_extra(self) -> None:
         card = self._card("線と塗り")
         self._build_stroke(card, optional=False)
         self._closed_check = CheckField("閉じる", object_name="curveClosedCheck")
-        self._closed_check.value_committed.connect(lambda v: self._emit_simple("closed", v))
+        self._connect_choice(self._closed_check.value_committed, lambda v: self._emit_simple("closed", v))
         card.body_layout.addWidget(self._closed_check)
         self._build_fill(card, _DEFAULT_CURVE_FILL, closed_only=True)
 

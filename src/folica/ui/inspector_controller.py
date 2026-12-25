@@ -1,0 +1,61 @@
+"""設定の欄・図の上の寸法の線・中身の変更をつなぐ。"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import TYPE_CHECKING
+
+from PySide6.QtCore import QObject
+
+from folica.model.document import Graph, Id
+from folica.model.edit import update_items
+from folica.model.geometry import item_bounds
+
+if TYPE_CHECKING:
+    from .main_window import MainWindow
+
+
+class InspectorController(QObject):
+    """欄からの頼みを受けて中身を変え、選んだものに欄と寸法の線を合わせる。"""
+
+    def __init__(self, window: MainWindow) -> None:
+        super().__init__(window)
+        self._window = window
+        self._panel = window.inspector
+        self._view = window.canvas_view
+        self._panel.page_size_committed.connect(window.update_current_page_size)
+        self._panel.items_update_requested.connect(self._update_items)
+        self._panel.dimension_focus_changed.connect(self._show_dimension)
+        self._panel.select_all_graphs_requested.connect(self.select_all_graphs)
+        self._panel.feature_requested.connect(self._on_feature)
+        self._view.page_previewed.connect(lambda page: self._panel.update_preview(page, self._view.selected_ids))
+        self._view.set_before_selection_change(lambda: window.finish_editing())
+
+    def sync(self) -> None:
+        """今の中身と選んだものに、欄と寸法の線を合わせる。"""
+        window = self._window
+        self._panel.set_state(window.current_page, self._view.selected_ids, projects=window.document.projects)
+        self._show_dimension(self._panel.focused_axis())
+
+    def select_all_graphs(self) -> None:
+        graphs = [i for i in self._window.current_page.items if isinstance(i, Graph) and not i.hidden]
+        self._view.set_selected_ids(tuple(g.id for g in sorted(graphs, key=lambda g: (g.x, g.y))))
+
+    def _update_items(self, changes: Mapping[Id, Mapping[str, object]]) -> None:
+        window = self._window
+        window.apply_document(update_items(window.document, window.current_page.id, changes), fit=False)
+
+    def _show_dimension(self, axis: str) -> None:
+        page, ids = self._window.current_page, self._view.selected_ids
+        by_id = {i.id: i for i in page.items}
+        if not axis or len(ids) != 1 or ids[0] not in by_id:
+            self._view.overlay_layer.set_dimensions("", None)
+            return
+        sizes = self._view.measure_page_text_sizes(page)
+        self._view.overlay_layer.set_dimensions(axis, item_bounds(by_id[ids[0]], items_by_id=by_id, text_sizes=sizes))
+
+    def _on_feature(self, name: str) -> None:
+        if name == "graphica":
+            self._window.show_toast("Graphica とは、まだつながっていません")
+        else:
+            self._window.show_not_implemented(name)

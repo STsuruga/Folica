@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from html import escape
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
@@ -22,6 +23,8 @@ from folica.model.document import MAX_PAGE_SIZE_MM, Arrow, Box, Curve, Graph, Id
 
 from ..theme import ThemePalette
 from .sections import BaseSection, ItemSection, SelectionKind, _common, action_button, error_label, note_card
+
+_MARGIN = 14
 
 
 def classify_selection(items: tuple[Item, ...]) -> SelectionKind:
@@ -115,6 +118,7 @@ class GroupOrMixedSection(BaseSection):
         row.addWidget(self.ungroup_btn)
         self._layout.addLayout(row)
         self._layout.addWidget(note_card("まとめる・ばらすは、まだ作っていません"))
+        self._layout.addStretch(1)
 
 
 def _heading_for(page: Page | None, items: tuple[Item, ...], kind: SelectionKind) -> str:
@@ -210,10 +214,11 @@ class InspectorPanel(QFrame):
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         content = QWidget(objectName="inspectorScrollContent")
         layout = QVBoxLayout(content)
-        layout.setContentsMargins(14, 14, 14, 14)
+        layout.setContentsMargins(_MARGIN, _MARGIN, _MARGIN, _MARGIN)
         layout.setSpacing(10)
 
-        self.props_heading_label = QLabel("設定", objectName="inspectorHeading")
+        # 名前に <b> などが入っていても、そのままの字で出す
+        self.props_heading_label = QLabel("設定", objectName="inspectorHeading", textFormat=Qt.TextFormat.PlainText)
         layout.addWidget(self.props_heading_label)
 
         self._section_stack = QStackedWidget()
@@ -256,7 +261,7 @@ class InspectorPanel(QFrame):
             items = tuple(by_id[iid] for iid in selected_ids if iid in by_id)
         kind = classify_selection(items)
         self._active_kind = kind
-        self.props_heading_label.setText(_heading_for(page, items, kind))
+        self._set_heading(_heading_for(page, items, kind))
         section = self._get_section(kind)
         if isinstance(section, PageSection):
             section.bind(page)
@@ -265,6 +270,17 @@ class InspectorPanel(QFrame):
         self._section_stack.setCurrentWidget(section)
         if self._palette is not None:
             section.update_icons(self._palette)
+
+    def _set_heading(self, text: str) -> None:
+        """長い名前は縮める。そのまま出すと、欄が右へはみ出して数字が見えなくなる。"""
+        label = self.props_heading_label
+        label.ensurePolished()
+        shown = label.fontMetrics().elidedText(text, Qt.TextElideMode.ElideMiddle, self.width() - 2 * _MARGIN)
+        label.setText(shown)
+        label.setToolTip(f"<span>{escape(text)}</span>" if shown != text else "")
+
+    def focused_axis(self) -> str:
+        return self._sections[self._active_kind].focused_axis()
 
     def update_preview(self, preview_page: Page, selected_ids: tuple[Id, ...]) -> None:
         section = self._sections.get(self._active_kind)
