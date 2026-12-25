@@ -1,0 +1,396 @@
+"""Folica 文書(.folica)の安全な読み書き(PySide6 に依存しない)。"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import tempfile
+import zipfile
+import zlib
+from pathlib import Path
+from typing import Any
+
+from folica import __version__
+from folica.model import document as dm
+
+FORMAT_VERSION = 1
+MAX_UNCOMPRESSED_BYTES = 2 * 1024 * 1024 * 1024  # 2 GB
+_READ_CHUNK_SIZE = 1024 * 1024
+_META_ENTRY, _PROJECTS_PREFIX, _PROJECT_SUFFIX = "folica.json", "projects/", ".gra"
+_CORRUPT_HINT = "ファイルが壊れていないか確認してください。"
+
+
+class StorageError(Exception):
+    """保存・読み込みに失敗したときの例外(平易な日本語メッセージを持つ)。"""
+
+
+def _reject_constant(token: str) -> Any:
+    raise StorageError(f"ファイル内に不正な数値（{token}）が含まれています。{_CORRUPT_HINT}")
+
+
+def _require_key(obj: dict[str, Any], key: str, label: str) -> Any:
+    if key not in obj:
+        raise StorageError(f"ファイル内の{label}に必要な項目「{key}」がありません。{_CORRUPT_HINT}")
+    return obj[key]
+
+
+def _as_dict(value: object, label: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise StorageError(f"ファイル内の{label}の形が不正です。{_CORRUPT_HINT}")
+    return value
+
+
+def _as_list(value: object, label: str) -> list[Any]:
+    if not isinstance(value, list):
+        raise StorageError(f"ファイル内の{label}の一覧が不正です。{_CORRUPT_HINT}")
+    return value
+
+
+def _as_str(value: object, label: str) -> str:
+    if not isinstance(value, str):
+        raise StorageError(f"ファイル内の{label}が文字ではありません。{_CORRUPT_HINT}")
+    return value
+
+
+def _as_float(value: object, label: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise StorageError(f"ファイル内の{label}が有効な数値ではありません。{_CORRUPT_HINT}")
+    return float(value)
+
+
+def _as_bool(value: object, label: str) -> bool:
+    if not isinstance(value, bool):
+        raise StorageError(f"ファイル内の{label}がはい・いいえの値ではありません。{_CORRUPT_HINT}")
+    return value
+
+
+def _as_int(value: object, label: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise StorageError(f"ファイル内の{label}が整数ではありません。{_CORRUPT_HINT}")
+    return value
+
+
+def _req_str(obj: dict[str, Any], key: str, label: str, desc: str) -> str:
+    return _as_str(_require_key(obj, key, label), f"{label}の{desc}")
+
+
+def _req_opt_str(obj: dict[str, Any], key: str, label: str, desc: str) -> str | None:
+    raw = _require_key(obj, key, label)
+    return None if raw is None else _as_str(raw, f"{label}の{desc}")
+
+
+def _req_bool(obj: dict[str, Any], key: str, label: str, desc: str) -> bool:
+    return _as_bool(_require_key(obj, key, label), f"{label}の{desc}")
+
+
+def _req_float(obj: dict[str, Any], key: str, label: str, desc: str) -> float:
+    return _as_float(_require_key(obj, key, label), f"{label}の{desc}")
+
+
+def _req_opt_float(obj: dict[str, Any], key: str, label: str, desc: str) -> float | None:
+    raw = _require_key(obj, key, label)
+    return None if raw is None else _as_float(raw, f"{label}の{desc}")
+
+
+def _stroke_to_dict(stroke: dm.Stroke) -> dict[str, Any]:
+    return {"color": stroke.color, "width_pt": stroke.width_pt, "dash": stroke.dash}
+
+
+def _text_to_dict(text: dm.RichText) -> dict[str, Any]:
+    paragraphs = [
+        [{"text": run.text, "script": run.script, "italic": run.italic, "bold": run.bold} for run in para]
+        for para in text.paragraphs
+    ]
+    return {"font": text.font, "size_pt": text.size_pt, "color": text.color, "align": text.align, "paragraphs": paragraphs}
+
+
+def _item_to_dict(item: dm.Item) -> dict[str, Any]:
+    base: dict[str, Any] = {"id": item.id, "name": item.name, "group": item.group, "locked": item.locked, "hidden": item.hidden}
+    if isinstance(item, dm.Graph):
+        base.update(type="graph", x=item.x, y=item.y, w=item.w, h=item.h, project=item.project,
+                    font_pt=item.font_pt, font=item.font, keep_ratio=item.keep_ratio)
+    elif isinstance(item, dm.Text):
+        base.update(type="text", x=item.x, y=item.y, number=item.number, text=_text_to_dict(item.text))
+    elif isinstance(item, dm.Box):
+        base.update(type="box", kind=item.kind, x=item.x, y=item.y, w=item.w, h=item.h, radius=item.radius, fill=item.fill,
+                    stroke=_stroke_to_dict(item.stroke) if item.stroke is not None else None,
+                    text=_text_to_dict(item.text) if item.text is not None else None, keep_ratio=item.keep_ratio)
+    elif isinstance(item, dm.Arrow):
+        base.update(type="arrow", x1=item.x1, y1=item.y1, x2=item.x2, y2=item.y2, from_id=item.from_id, to_id=item.to_id,
+                    stroke=_stroke_to_dict(item.stroke), head_start=item.head_start, head_end=item.head_end)
+    elif isinstance(item, dm.Curve):
+        base.update(type="curve", points=[[px, py] for px, py in item.points], closed=item.closed,
+                    fill=item.fill, stroke=_stroke_to_dict(item.stroke))
+    else:
+        raise StorageError(f"要素「{item.name}」({item.id})は保存に対応していない種類です。")
+    return base
+
+
+def _document_to_dict(doc: dm.Document) -> dict[str, Any]:
+    pages = [
+        {"id": p.id, "name": p.name, "kind": p.kind, "width": p.width, "height": p.height, "items": [_item_to_dict(i) for i in p.items]}
+        for p in doc.pages
+    ]
+    projects = [
+        {"id": pr.id, "file": f"{_PROJECTS_PREFIX}{pr.id}{_PROJECT_SUFFIX}", "file_name": pr.file_name}
+        for pr in doc.projects.values()
+    ]
+    return {"format": FORMAT_VERSION, "app": __version__, "pages": pages, "projects": projects}
+
+
+def _parse_stroke(raw: object, label: str) -> dm.Stroke:
+    s_label = f"{label}の線"
+    obj = _as_dict(raw, s_label)
+    dash = _as_str(obj["dash"], f"{s_label}の種類") if "dash" in obj else "solid"
+    return dm.Stroke(color=_req_str(obj, "color", s_label, "色"), width_pt=_req_float(obj, "width_pt", s_label, "太さ"),
+                     dash=dash)  # type: ignore[arg-type]
+
+
+def _parse_text(raw: object, label: str) -> dm.RichText:
+    t_label = f"{label}の文字"
+    obj = _as_dict(raw, t_label)
+    align = _as_str(obj["align"], f"{t_label}のそろえ方") if "align" in obj else "left"
+    paragraphs: list[tuple[dm.Run, ...]] = []
+    for p_idx, raw_para in enumerate(_as_list(_require_key(obj, "paragraphs", t_label), f"{label}の段落")):
+        runs: list[dm.Run] = []
+        for r_idx, raw_run in enumerate(_as_list(raw_para, f"{label}の段落 {p_idx + 1}")):
+            r_obj = _as_dict(raw_run, f"{label}の文字片({p_idx + 1}-{r_idx + 1})")
+            script = _as_str(r_obj["script"], f"{label}の上付き・下付き") if "script" in r_obj else "normal"
+            italic = _as_bool(r_obj["italic"], f"{label}の斜体") if "italic" in r_obj else False
+            bold = _as_bool(r_obj["bold"], f"{label}の太字") if "bold" in r_obj else False
+            run_text = _req_str(r_obj, "text", f"{label}の文字片", "内容")
+            runs.append(dm.Run(text=run_text, script=script, italic=italic, bold=bold))  # type: ignore[arg-type]
+        paragraphs.append(tuple(runs))
+    return dm.RichText(
+        paragraphs=tuple(paragraphs), font=_req_str(obj, "font", t_label, "書体名"),
+        size_pt=_req_float(obj, "size_pt", t_label, "大きさ"), color=_req_str(obj, "color", t_label, "色"),
+        align=align,  # type: ignore[arg-type]
+    )
+
+
+def _parse_item(raw: object, page_label: str, idx: int) -> dm.Item:
+    label = f"{page_label}の要素 {idx + 1}"
+    obj = _as_dict(raw, label)
+    item_type = _req_str(obj, "type", label, "種類")
+    common = {
+        "id": _req_str(obj, "id", label, "ID"), "name": _req_str(obj, "name", label, "名前"),
+        "group": _req_opt_str(obj, "group", label, "まとまり"),
+        "locked": _req_bool(obj, "locked", label, "ロック"), "hidden": _req_bool(obj, "hidden", label, "非表示"),
+    }
+    if item_type == "graph":
+        return dm.Graph(
+            **common, x=_req_float(obj, "x", label, "左位置"), y=_req_float(obj, "y", label, "上位置"),
+            w=_req_float(obj, "w", label, "幅"), h=_req_float(obj, "h", label, "高さ"),
+            project=_req_str(obj, "project", label, "グラフデータ ID"), font_pt=_req_opt_float(obj, "font_pt", label, "文字の大きさ"),
+            font=_req_opt_str(obj, "font", label, "書体名"), keep_ratio=_req_bool(obj, "keep_ratio", label, "縦横比"),
+        )
+    if item_type == "text":
+        return dm.Text(
+            **common, x=_req_float(obj, "x", label, "左位置"), y=_req_float(obj, "y", label, "上位置"),
+            number=_req_bool(obj, "number", label, "番号"), text=_parse_text(_require_key(obj, "text", label), label),
+        )
+    if item_type == "box":
+        raw_stroke, raw_text = _require_key(obj, "stroke", label), _require_key(obj, "text", label)
+        return dm.Box(
+            **common, kind=_req_str(obj, "kind", label, "図形の種類"),  # type: ignore[arg-type]
+            x=_req_float(obj, "x", label, "左位置"), y=_req_float(obj, "y", label, "上位置"),
+            w=_req_float(obj, "w", label, "幅"), h=_req_float(obj, "h", label, "高さ"),
+            radius=_req_float(obj, "radius", label, "角の丸み"), fill=_req_opt_str(obj, "fill", label, "塗り色"),
+            stroke=None if raw_stroke is None else _parse_stroke(raw_stroke, label),
+            text=None if raw_text is None else _parse_text(raw_text, label), keep_ratio=_req_bool(obj, "keep_ratio", label, "縦横比"),
+        )
+    if item_type == "arrow":
+        return dm.Arrow(
+            **common, x1=_req_float(obj, "x1", label, "始点の横位置"), y1=_req_float(obj, "y1", label, "始点の縦位置"),
+            x2=_req_float(obj, "x2", label, "終点の横位置"), y2=_req_float(obj, "y2", label, "終点の縦位置"),
+            from_id=_req_opt_str(obj, "from_id", label, "接続元"), to_id=_req_opt_str(obj, "to_id", label, "接続先"),
+            stroke=_parse_stroke(_require_key(obj, "stroke", label), label),
+            head_start=_req_bool(obj, "head_start", label, "始点矢じり"), head_end=_req_bool(obj, "head_end", label, "終点矢じり"),
+        )
+    if item_type == "curve":
+        points: list[tuple[float, float]] = []
+        for p_idx, raw_pt in enumerate(_as_list(_require_key(obj, "points", label), f"{label}の点")):
+            pair = _as_list(raw_pt, f"{label}の点 {p_idx + 1}")
+            if len(pair) != 2:
+                raise StorageError(f"ファイル内の{label}の点 {p_idx + 1} の座標が 2 つになっていません。")
+            px = _as_float(pair[0], f"{label}の点 {p_idx + 1} の横位置")
+            py = _as_float(pair[1], f"{label}の点 {p_idx + 1} の縦位置")
+            points.append((px, py))
+        return dm.Curve(
+            **common, points=tuple(points), closed=_req_bool(obj, "closed", label, "閉じる指定"),
+            fill=_req_opt_str(obj, "fill", label, "塗り色"), stroke=_parse_stroke(_require_key(obj, "stroke", label), label),
+        )
+    raise StorageError(f"ファイル内の{label}に未知の種類「{item_type}」が含まれています。新しい版の Folica が必要かもしれません。")
+
+
+def _validate_entry_name(name: str) -> None:
+    if not name or name.startswith("/") or name.endswith("/") or "\\" in name or ":" in name or ".." in name:
+        raise StorageError(f"ファイル内に許可されていないパス（{name}）が含まれています。安全のため開けませんでした。")
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in name):
+        raise StorageError("ファイル内に不正な文字を含む名前があります。安全のため開けませんでした。")
+    if name == _META_ENTRY:
+        return
+    if name.startswith(_PROJECTS_PREFIX) and name.endswith(_PROJECT_SUFFIX):
+        proj_id = name[len(_PROJECTS_PREFIX) : -len(_PROJECT_SUFFIX)]
+        if dm.is_safe_project_id(proj_id):
+            return
+    raise StorageError(f"ファイル内に想定外のデータ（{name}）が含まれています。安全のため開けませんでした。")
+
+
+def _validate_and_index_zip(zf: zipfile.ZipFile) -> tuple[zipfile.ZipInfo, dict[str, zipfile.ZipInfo]]:
+    infos: dict[str, zipfile.ZipInfo] = {}
+    total_declared = 0
+    for info in zf.infolist():
+        _validate_entry_name(info.filename)
+        if info.filename in infos:
+            raise StorageError(f"ファイル内に同じ名前のデータ（{info.filename}）が重複しています。ファイルが壊れている可能性があります。")
+        if info.file_size < 0:
+            raise StorageError("ファイル内のデータサイズが不正です。ファイルが壊れていないか確認してください。")
+        total_declared += info.file_size
+        if total_declared > MAX_UNCOMPRESSED_BYTES:
+            raise StorageError("ファイルの中身が大きすぎるため（2 GB 超）、安全のため開けませんでした。")
+        infos[info.filename] = info
+    meta_info = infos.pop(_META_ENTRY, None)
+    if meta_info is None:
+        raise StorageError(f"ファイル内に必要な情報（{_META_ENTRY}）が見つかりません。Folica のファイルか確認してください。")
+    return meta_info, infos
+
+
+def _read_entry_bytes(zf: zipfile.ZipFile, info: zipfile.ZipInfo, consumed: list[int]) -> bytes:
+    chunks: list[bytes] = []
+    try:
+        with zf.open(info, mode="r") as stream:
+            while True:
+                chunk = stream.read(_READ_CHUNK_SIZE)
+                if not chunk:
+                    break
+                consumed[0] += len(chunk)
+                if consumed[0] > MAX_UNCOMPRESSED_BYTES:
+                    raise StorageError("ファイルの中身が大きすぎるため（2 GB 超）、安全のため開けませんでした。")
+                chunks.append(chunk)
+    except StorageError:
+        raise
+    except (zipfile.BadZipFile, zipfile.LargeZipFile, zlib.error, RuntimeError, EOFError, OSError) as exc:
+        raise StorageError("ファイルの中身を読み取れませんでした。ファイルが壊れていないか確認してください。") from exc
+    return b"".join(chunks)
+
+
+def _cleanup_temp(tmp_file: Any, tmp_path: Path | None) -> None:
+    if tmp_file is not None:
+        try:
+            tmp_file.close()
+        except OSError:
+            pass
+    if tmp_path is not None:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def save_document(doc: dm.Document, path: Path | str) -> None:
+    """Document を一時ファイルへ保存・検証してから対象ファイルと安全に置き換える。"""
+    try:
+        dm.validate_document(doc)
+    except ValueError as exc:
+        raise StorageError(f"保存できない内容があります: {exc}") from exc
+    target = Path(path)
+    if not target.parent.is_dir():
+        raise StorageError("保存先のフォルダが見つかりません。保存先を確認してからやり直してください。")
+    tmp_path: Path | None = None
+    tmp_file = None
+    try:
+        payload = json.dumps(_document_to_dict(doc), ensure_ascii=False, allow_nan=False).encode("utf-8")
+        tmp_file = tempfile.NamedTemporaryFile(mode="wb", dir=target.parent, prefix=".folica-tmp-", suffix=".tmp", delete=False)
+        tmp_path = Path(tmp_file.name)
+        with zipfile.ZipFile(tmp_file, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr(_META_ENTRY, payload)
+            for proj in doc.projects.values():
+                zf.writestr(f"{_PROJECTS_PREFIX}{proj.id}{_PROJECT_SUFFIX}", proj.data)
+        tmp_file.flush()
+        os.fsync(tmp_file.fileno())
+        tmp_file.close()
+        tmp_file = None
+        if load_document(tmp_path) != doc:
+            raise StorageError("保存後の確認で元のデータと一致しませんでした。元のファイルは変更していません。")
+        os.replace(tmp_path, target)
+        tmp_path = None
+    except StorageError:
+        raise
+    except OSError as exc:
+        raise StorageError(f"ファイルを保存できませんでした（{exc}）。保存先の空き容量や権限を確認してください。") from exc
+    except Exception as exc:
+        raise StorageError(f"保存中に予期しない問題が起きました（{exc}）。元のファイルは変更していません。") from exc
+    finally:
+        _cleanup_temp(tmp_file, tmp_path)
+
+
+def load_document(path: Path | str) -> dm.Document:
+    """Folica ファイル(.folica)を検証しながら読み込み、Document を返す。"""
+    target = Path(path)
+    if not target.is_file():
+        raise StorageError("指定されたファイルが見つかりません。ファイルの場所を確認してください。")
+    try:
+        zf = zipfile.ZipFile(target, mode="r")
+    except (zipfile.BadZipFile, zipfile.LargeZipFile, OSError) as exc:
+        raise StorageError("ファイルを開けませんでした。壊れているか、Folica の形式ではない可能性があります。") from exc
+    with zf:
+        meta_info, project_infos = _validate_and_index_zip(zf)
+        consumed = [0]
+        raw_meta = _read_entry_bytes(zf, meta_info, consumed)
+        try:
+            meta_text = raw_meta.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise StorageError("ファイル内の文字の形式が正しくありません。Folica のファイルか確認してください。") from exc
+        try:
+            data = json.loads(meta_text, parse_constant=_reject_constant)
+        except StorageError:
+            raise
+        except (json.JSONDecodeError, ValueError, RecursionError) as exc:
+            raise StorageError(f"ファイル内のデータ形式を読み取れませんでした。{_CORRUPT_HINT}") from exc
+        root = _as_dict(data, "文書データ")
+        fmt = _as_int(_require_key(root, "format", "文書データ"), "形式番号")
+        if fmt > FORMAT_VERSION:
+            raise StorageError(
+                f"このファイルは新しい版の Folica で作られています（形式番号 {fmt}）。Folica を更新してから開いてください。"
+            )
+        if fmt < 1:
+            raise StorageError(f"ファイルの形式番号が不正です。{_CORRUPT_HINT}")
+        projects: dict[dm.Id, dm.Project] = {}
+        referenced_files: set[str] = set()
+        for p_idx, raw_proj in enumerate(_as_list(_require_key(root, "projects", "文書データ"), "グラフデータ")):
+            p_label = f"グラフデータ {p_idx + 1}"
+            p_obj = _as_dict(raw_proj, p_label)
+            proj_id = _req_str(p_obj, "id", p_label, "ID")
+            if not dm.is_safe_project_id(proj_id):
+                raise StorageError(f"ファイル内のグラフデータ ID「{proj_id}」が不正です。安全のため開けませんでした。")
+            if proj_id in projects:
+                raise StorageError(f"ファイル内のグラフデータ ID「{proj_id}」が重複しています。")
+            file_entry = _req_str(p_obj, "file", p_label, "ファイル名")
+            expected_entry = f"{_PROJECTS_PREFIX}{proj_id}{_PROJECT_SUFFIX}"
+            if file_entry != expected_entry or file_entry not in project_infos:
+                raise StorageError(f"グラフデータ「{proj_id}」の本体が見つからないか、場所が不正です。")
+            file_name = _req_str(p_obj, "file_name", p_label, "元ファイル名")
+            referenced_files.add(file_entry)
+            proj_data = _read_entry_bytes(zf, project_infos[file_entry], consumed)
+            projects[proj_id] = dm.Project(id=proj_id, file_name=file_name, data=proj_data)
+        if referenced_files != set(project_infos):
+            raise StorageError("ファイル内に一覧にないグラフデータが含まれています。安全のため開けませんでした。")
+        pages: list[dm.Page] = []
+        for page_idx, raw_page in enumerate(_as_list(_require_key(root, "pages", "文書データ"), "ページ")):
+            pg_label = f"ページ {page_idx + 1}"
+            pg_obj = _as_dict(raw_page, pg_label)
+            raw_items = _as_list(_require_key(pg_obj, "items", pg_label), f"{pg_label}の要素")
+            items = tuple(_parse_item(raw_item, pg_label, i) for i, raw_item in enumerate(raw_items))
+            pages.append(dm.Page(
+                id=_req_str(pg_obj, "id", pg_label, "ID"), name=_req_str(pg_obj, "name", pg_label, "名前"),
+                width=_req_float(pg_obj, "width", pg_label, "幅"), height=_req_float(pg_obj, "height", pg_label, "高さ"),
+                kind=_req_str(pg_obj, "kind", pg_label, "種類"), items=items,  # type: ignore[arg-type]
+            ))
+    doc = dm.Document(pages=tuple(pages), projects=projects)
+    try:
+        dm.validate_document(doc)
+    except ValueError as exc:
+        raise StorageError(f"ファイルの内容に不備があるため開けませんでした: {exc}") from exc
+    return doc

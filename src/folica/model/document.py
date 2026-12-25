@@ -1,0 +1,360 @@
+"""Folica の不変データモデルと検証ロジック(PySide6 に依存しない)。"""
+
+from __future__ import annotations
+
+import math
+import re
+import uuid
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from types import MappingProxyType
+from typing import Literal
+
+Id = str
+DashStyle = Literal["solid", "dash", "dot"]
+ScriptStyle = Literal["normal", "super", "sub"]
+TextAlign = Literal["left", "center", "right"]
+BoxKind = Literal["rect", "ellipse"]
+PageKind = Literal["paper", "slide"]
+
+DASH_STYLES: tuple[DashStyle, ...] = ("solid", "dash", "dot")
+SCRIPT_STYLES: tuple[ScriptStyle, ...] = ("normal", "super", "sub")
+TEXT_ALIGNS: tuple[TextAlign, ...] = ("left", "center", "right")
+BOX_KINDS: tuple[BoxKind, ...] = ("rect", "ellipse")
+PAGE_KINDS: tuple[PageKind, ...] = ("paper", "slide")
+
+_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
+
+
+def new_id() -> Id:
+    """短い一意な識別子を返す。"""
+    return uuid.uuid4().hex[:8]
+
+
+@dataclass(frozen=True)
+class Stroke:
+    color: str
+    width_pt: float
+    dash: DashStyle = "solid"
+
+
+@dataclass(frozen=True)
+class Run:
+    text: str
+    script: ScriptStyle = "normal"
+    italic: bool = False
+    bold: bool = False
+
+
+@dataclass(frozen=True)
+class RichText:
+    paragraphs: tuple[tuple[Run, ...], ...]
+    font: str
+    size_pt: float
+    color: str
+    align: TextAlign = "left"
+
+
+@dataclass(frozen=True)
+class Item:
+    id: Id
+    name: str
+    group: Id | None = field(default=None, kw_only=True)
+    locked: bool = field(default=False, kw_only=True)
+    hidden: bool = field(default=False, kw_only=True)
+
+
+@dataclass(frozen=True)
+class Graph(Item):
+    x: float
+    y: float
+    w: float
+    h: float
+    project: Id
+    font_pt: float | None = None
+    font: str | None = None
+    keep_ratio: bool = False
+
+
+@dataclass(frozen=True)
+class Text(Item):
+    x: float
+    y: float
+    text: RichText
+    number: bool = False
+
+
+@dataclass(frozen=True)
+class Box(Item):
+    kind: BoxKind
+    x: float
+    y: float
+    w: float
+    h: float
+    radius: float = 0.0
+    fill: str | None = None
+    stroke: Stroke | None = None
+    text: RichText | None = None
+    keep_ratio: bool = False
+
+
+@dataclass(frozen=True)
+class Arrow(Item):
+    x1: float
+    y1: float
+    x2: float
+    y2: float
+    from_id: Id | None = None
+    to_id: Id | None = None
+    stroke: Stroke = Stroke(color="#333333", width_pt=1.2)
+    head_start: bool = False
+    head_end: bool = True
+
+
+@dataclass(frozen=True)
+class Curve(Item):
+    points: tuple[tuple[float, float], ...]
+    closed: bool = False
+    fill: str | None = None
+    stroke: Stroke = Stroke(color="#1F77B4", width_pt=1.5)
+
+
+@dataclass(frozen=True)
+class Page:
+    id: Id
+    name: str
+    width: float
+    height: float
+    kind: PageKind = "paper"
+    items: tuple[Item, ...] = ()
+
+
+@dataclass(frozen=True)
+class Project:
+    id: Id
+    file_name: str
+    data: bytes
+
+
+@dataclass(frozen=True)
+class Document:
+    pages: tuple[Page, ...]
+    projects: Mapping[Id, Project] = field(default_factory=lambda: MappingProxyType({}))
+
+    def __post_init__(self) -> None:
+        # 呼び出し元の dict が後で書き換えられても Document が変わらないよう複製して不変化する。
+        object.__setattr__(self, "projects", MappingProxyType(dict(self.projects)))
+
+
+def default_document() -> Document:
+    """論文用 2段幅の空ページを 1 枚持つ新しい Document を返す。"""
+    page = Page(id=new_id(), name="論文用", width=180.0, height=100.0, kind="paper")
+    return Document(pages=(page,))
+
+
+def is_valid_color(value: object) -> bool:
+    """値が #RRGGBB 形式の 16 進カラー文字列か判定する。"""
+    return isinstance(value, str) and bool(_COLOR_RE.fullmatch(value))
+
+
+def is_safe_project_id(value: object) -> bool:
+    """プロジェクト ID が zip 内のファイル名として安全か判定する。"""
+    if not isinstance(value, str) or not value or value == ".":
+        return False
+    if "/" in value or "\\" in value or ".." in value or ":" in value:
+        return False
+    return not any(ord(ch) < 32 or ord(ch) == 127 for ch in value)
+
+
+def _require_finite(value: object, label: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ValueError(f"{label}は有限の数値にしてください。")
+    return float(value)
+
+
+def _require_positive(value: object, label: str) -> None:
+    num = _require_finite(value, label)
+    if num <= 0:
+        raise ValueError(f"{label}は 0 より大きい数値にしてください。")
+
+
+def _require_non_negative(value: object, label: str) -> None:
+    num = _require_finite(value, label)
+    if num < 0:
+        raise ValueError(f"{label}は 0 以上の数値にしてください。")
+
+
+def _require_color(value: object, label: str) -> None:
+    if not is_valid_color(value):
+        raise ValueError(f"{label}は #RRGGBB 形式の色にしてください。")
+
+
+def _validate_stroke(stroke: Stroke, label: str) -> None:
+    if not isinstance(stroke, Stroke):
+        raise ValueError(f"{label}の線の設定が不正です。")
+    _require_color(stroke.color, f"{label}の線の色")
+    _require_positive(stroke.width_pt, f"{label}の線の太さ")
+    if stroke.dash not in DASH_STYLES:
+        raise ValueError(f"{label}の線の種類が不正です。")
+
+
+def _validate_rich_text(text: RichText, label: str) -> None:
+    if not isinstance(text, RichText):
+        raise ValueError(f"{label}の文字の設定が不正です。")
+    if not isinstance(text.font, str):
+        raise ValueError(f"{label}の書体名は文字列にしてください。")
+    _require_positive(text.size_pt, f"{label}の文字の大きさ")
+    _require_color(text.color, f"{label}の文字の色")
+    if text.align not in TEXT_ALIGNS:
+        raise ValueError(f"{label}の文字のそろえ方が不正です。")
+    if not isinstance(text.paragraphs, tuple):
+        raise ValueError(f"{label}の段落データは固定の並び(tuple)にしてください。")
+    for p_idx, paragraph in enumerate(text.paragraphs):
+        if not isinstance(paragraph, tuple):
+            raise ValueError(f"{label}の段落 {p_idx + 1} が不正です。")
+        for run in paragraph:
+            if not isinstance(run, Run) or not isinstance(run.text, str):
+                raise ValueError(f"{label}の段落 {p_idx + 1} に不正な文字データがあります。")
+            if run.script not in SCRIPT_STYLES:
+                raise ValueError(f"{label}の上付き・下付きの指定が不正です。")
+            if not isinstance(run.italic, bool) or not isinstance(run.bold, bool):
+                raise ValueError(f"{label}の太字・斜体の指定が不正です。")
+
+
+def _validate_item(
+    item: Item,
+    label: str,
+    project_ids: set[Id],
+    page_item_ids: set[Id],
+) -> None:
+    if not isinstance(item.name, str):
+        raise ValueError(f"{label}の名前は文字列にしてください。")
+    if item.group is not None and (not isinstance(item.group, str) or not item.group):
+        raise ValueError(f"{label}のまとまり ID が不正です。")
+    if not isinstance(item.locked, bool) or not isinstance(item.hidden, bool):
+        raise ValueError(f"{label}のロック・非表示の指定が不正です。")
+
+    if isinstance(item, Graph):
+        _require_finite(item.x, f"{label}の左位置")
+        _require_finite(item.y, f"{label}の上位置")
+        _require_positive(item.w, f"{label}の幅")
+        _require_positive(item.h, f"{label}の高さ")
+        if item.project not in project_ids:
+            raise ValueError(f"{label}が指すグラフデータが見つかりません。グラフを入れ直してください。")
+        if item.font_pt is not None:
+            _require_positive(item.font_pt, f"{label}の文字の大きさ")
+        if item.font is not None and not isinstance(item.font, str):
+            raise ValueError(f"{label}の書体名は文字列にしてください。")
+        if not isinstance(item.keep_ratio, bool):
+            raise ValueError(f"{label}の縦横比の指定が不正です。")
+    elif isinstance(item, Text):
+        _require_finite(item.x, f"{label}の左位置")
+        _require_finite(item.y, f"{label}の上位置")
+        _validate_rich_text(item.text, label)
+        if not isinstance(item.number, bool):
+            raise ValueError(f"{label}の番号の指定が不正です。")
+    elif isinstance(item, Box):
+        if item.kind not in BOX_KINDS:
+            raise ValueError(f"{label}の図形の種類が不正です。")
+        _require_finite(item.x, f"{label}の左位置")
+        _require_finite(item.y, f"{label}の上位置")
+        _require_positive(item.w, f"{label}の幅")
+        _require_positive(item.h, f"{label}の高さ")
+        _require_non_negative(item.radius, f"{label}の角の丸み")
+        if item.fill is not None:
+            _require_color(item.fill, f"{label}の塗りの色")
+        if item.stroke is not None:
+            _validate_stroke(item.stroke, label)
+        if item.text is not None:
+            _validate_rich_text(item.text, label)
+        if not isinstance(item.keep_ratio, bool):
+            raise ValueError(f"{label}の縦横比の指定が不正です。")
+    elif isinstance(item, Arrow):
+        _require_finite(item.x1, f"{label}の始点の横位置")
+        _require_finite(item.y1, f"{label}の始点の縦位置")
+        _require_finite(item.x2, f"{label}の終点の横位置")
+        _require_finite(item.y2, f"{label}の終点の縦位置")
+        _validate_stroke(item.stroke, label)
+        if not isinstance(item.head_start, bool) or not isinstance(item.head_end, bool):
+            raise ValueError(f"{label}の矢じりの指定が不正です。")
+        for ref_name, ref_id in (("始点", item.from_id), ("終点", item.to_id)):
+            if ref_id is not None:
+                if ref_id == item.id:
+                    raise ValueError(f"{label}の{ref_name}が自分自身につながっています。")
+                if ref_id not in page_item_ids:
+                    raise ValueError(f"{label}の{ref_name}がつながる相手が同じページ内に見つかりません。")
+    elif isinstance(item, Curve):
+        if not isinstance(item.points, tuple) or len(item.points) < 2:
+            raise ValueError(f"{label}は 2 点以上の点が必要です。")
+        for pt_idx, point in enumerate(item.points):
+            if not isinstance(point, tuple) or len(point) != 2:
+                raise ValueError(f"{label}の点 {pt_idx + 1} の形が不正です。")
+            _require_finite(point[0], f"{label}の点 {pt_idx + 1} の横位置")
+            _require_finite(point[1], f"{label}の点 {pt_idx + 1} の縦位置")
+        if not isinstance(item.closed, bool):
+            raise ValueError(f"{label}の閉じる指定が不正です。")
+        if item.fill is not None:
+            _require_color(item.fill, f"{label}の塗りの色")
+        _validate_stroke(item.stroke, label)
+    else:
+        raise ValueError(f"{label}は対応していない種類の要素です。")
+
+
+def validate_document(doc: Document) -> None:
+    """Document の整合性を検証し、不正があれば分かりやすい日本語の ValueError を送出する。"""
+    if not isinstance(doc, Document):
+        raise ValueError("文書データが不正です。")
+    if not isinstance(doc.pages, tuple) or len(doc.pages) == 0:
+        raise ValueError("ページが 1 枚もありません。ページを 1 枚以上用意してください。")
+
+    seen_project_ids: set[Id] = set()
+    for key, project in doc.projects.items():
+        if not isinstance(project, Project):
+            raise ValueError(f"グラフデータ「{key}」の形が不正です。")
+        if not is_safe_project_id(key) or not is_safe_project_id(project.id):
+            raise ValueError(f"グラフデータ ID「{project.id}」にファイル名として使えない文字が含まれています。")
+        if key != project.id:
+            raise ValueError(f"グラフデータの管理キー「{key}」と ID「{project.id}」が一致していません。")
+        if project.id in seen_project_ids:
+            raise ValueError(f"グラフデータ ID「{project.id}」が重複しています。")
+        if not isinstance(project.file_name, str):
+            raise ValueError(f"グラフデータ「{project.id}」のファイル名が不正です。")
+        if not isinstance(project.data, bytes):
+            raise ValueError(f"グラフデータ「{project.id}」のファイルの中身が正しくありません。")
+        seen_project_ids.add(project.id)
+
+    seen_page_ids: set[Id] = set()
+    seen_item_ids: set[Id] = set()
+    for page_idx, page in enumerate(doc.pages):
+        if not isinstance(page, Page):
+            raise ValueError(f"{page_idx + 1} 枚目のページデータが不正です。")
+        if not isinstance(page.id, str) or not page.id:
+            raise ValueError(f"{page_idx + 1} 枚目のページ ID が空です。")
+        if page.id in seen_page_ids:
+            raise ValueError(f"ページ ID「{page.id}」が重複しています。")
+        seen_page_ids.add(page.id)
+
+        page_label = f"ページ「{page.name}」"
+        if not isinstance(page.name, str):
+            raise ValueError(f"{page_idx + 1} 枚目のページ名は文字列にしてください。")
+        _require_positive(page.width, f"{page_label}の幅")
+        _require_positive(page.height, f"{page_label}の高さ")
+        if page.kind not in PAGE_KINDS:
+            raise ValueError(f"{page_label}の種類が不正です。")
+        if not isinstance(page.items, tuple):
+            raise ValueError(f"{page_label}の要素一覧が不正です。")
+
+        page_item_ids: set[Id] = set()
+        for item in page.items:
+            if not isinstance(item, Item):
+                raise ValueError(f"{page_label}に不正な要素が含まれています。")
+            if not isinstance(item.id, str) or not item.id:
+                raise ValueError(f"{page_label}に ID が空の要素があります。")
+            if item.id in seen_item_ids:
+                raise ValueError(f"要素 ID「{item.id}」が重複しています。")
+            seen_item_ids.add(item.id)
+            page_item_ids.add(item.id)
+
+        for item in page.items:
+            label = f"{page_label}の要素「{item.name}」({item.id})"
+            _validate_item(item, label, seen_project_ids, page_item_ids)

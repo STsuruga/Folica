@@ -37,7 +37,7 @@ def _cleanup_top_level_widgets():
     for widget in list(app.topLevelWidgets()):
         if id(widget) in existing:
             continue
-        widget.close()
+        # 未保存変更の確認ダイアログが後処理で開いて止まらないよう、close() せず破棄する
         widget.hide()
         widget.deleteLater()
     app.processEvents()

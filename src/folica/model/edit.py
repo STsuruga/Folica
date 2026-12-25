@@ -1,0 +1,382 @@
+"""Document を書き換えずに新しい Document を返す編集関数(PySide6 に依存しない)。"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Iterable, Mapping
+from dataclasses import replace
+
+from folica.model.document import (
+    PAGE_KINDS,
+    Arrow,
+    Box,
+    Curve,
+    Document,
+    Graph,
+    Id,
+    Item,
+    Page,
+    PageKind,
+    Project,
+    Text,
+    is_safe_project_id,
+    new_id,
+)
+
+
+def _require_finite(value: object, label: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ValueError(f"{label}は有限の数値にしてください。")
+    return float(value)
+
+
+def _require_positive(value: object, label: str) -> float:
+    num = _require_finite(value, label)
+    if num <= 0:
+        raise ValueError(f"{label}は 0 より大きい数値にしてください。")
+    return num
+
+
+def _all_item_ids(doc: Document) -> set[Id]:
+    return {item.id for page in doc.pages for item in page.items}
+
+
+def _all_group_ids(doc: Document) -> set[Id]:
+    return {item.group for page in doc.pages for item in page.items if item.group is not None}
+
+
+def _unique_new_id(used: set[Id]) -> Id:
+    candidate = new_id()
+    while candidate in used:
+        candidate = new_id()
+    used.add(candidate)
+    return candidate
+
+
+def _find_page_index(doc: Document, page_id: Id) -> int:
+    for idx, page in enumerate(doc.pages):
+        if page.id == page_id:
+            return idx
+    raise KeyError(f"ページ ID「{page_id}」が見つかりません。")
+
+
+def _replace_page_at(doc: Document, index: int, page: Page) -> Document:
+    pages = doc.pages[:index] + (page,) + doc.pages[index + 1 :]
+    return Document(pages=pages, projects=doc.projects)
+
+
+def _replace_page_items(doc: Document, idx: int, page: Page, new_items: tuple[Item, ...]) -> Document:
+    if new_items == page.items:
+        return doc
+    return _replace_page_at(doc, idx, replace(page, items=new_items))
+
+
+def _check_unique_item_ids(doc: Document, items: Iterable[Item], *, reject_empty: bool = False) -> None:
+    existing_ids = _all_item_ids(doc)
+    batch_ids: set[Id] = set()
+    for item in items:
+        if reject_empty and (not isinstance(item.id, str) or not item.id):
+            raise ValueError("要素 ID が空のため追加できません。")
+        if item.id in existing_ids or item.id in batch_ids:
+            raise ValueError(f"要素 ID「{item.id}」はすでに使われています。")
+        batch_ids.add(item.id)
+
+
+def _find_item_index(page: Page, item_id: Id) -> int:
+    for item_idx, existing in enumerate(page.items):
+        if existing.id == item_id:
+            return item_idx
+    raise KeyError(f"要素 ID「{item_id}」がページ内に見つかりません。")
+
+
+def _reorder_to_edge(doc: Document, page_id: Id, item_ids: Iterable[Id], *, to_front: bool) -> Document:
+    idx = _find_page_index(doc, page_id)
+    target_ids = set(item_ids)
+    if not target_ids:
+        return doc
+    page = doc.pages[idx]
+    selected = [item for item in page.items if item.id in target_ids]
+    others = [item for item in page.items if item.id not in target_ids]
+    return _replace_page_items(doc, idx, page, tuple(others + selected if to_front else selected + others))
+
+
+def _step_order(doc: Document, page_id: Id, item_ids: Iterable[Id], *, forward: bool) -> Document:
+    idx = _find_page_index(doc, page_id)
+    target_ids = set(item_ids)
+    if not target_ids:
+        return doc
+    page = doc.pages[idx]
+    items = list(page.items)
+    if forward:
+        for i in range(len(items) - 2, -1, -1):
+            if items[i].id in target_ids and items[i + 1].id not in target_ids:
+                items[i], items[i + 1] = items[i + 1], items[i]
+    else:
+        for i in range(1, len(items)):
+            if items[i].id in target_ids and items[i - 1].id not in target_ids:
+                items[i], items[i - 1] = items[i - 1], items[i]
+    return _replace_page_items(doc, idx, page, tuple(items))
+
+
+def _shift_item(item: Item, dx: float, dy: float) -> Item:
+    if isinstance(item, Arrow):
+        return replace(item, x1=item.x1 + dx, y1=item.y1 + dy, x2=item.x2 + dx, y2=item.y2 + dy)
+    if isinstance(item, Curve):
+        return replace(item, points=tuple((px + dx, py + dy) for px, py in item.points))
+    if isinstance(item, (Graph, Text, Box)):
+        return replace(item, x=item.x + dx, y=item.y + dy)
+    raise ValueError(f"要素「{item.name}」({item.id})は移動に対応していない種類です。")
+
+
+def get_page(doc: Document, page_id: Id) -> Page:
+    """指定 ID のページを返す。無ければ KeyError。"""
+    return doc.pages[_find_page_index(doc, page_id)]
+
+
+def replace_page(doc: Document, page: Page) -> Document:
+    """同じ ID のページを差し替えた新しい Document を返す。"""
+    idx = _find_page_index(doc, page.id)
+    return _replace_page_at(doc, idx, page)
+
+
+def add_page(doc: Document, page: Page, *, index: int | None = None) -> Document:
+    """ページを追加した新しい Document を返す。"""
+    if any(existing.id == page.id for existing in doc.pages):
+        raise ValueError(f"ページ ID「{page.id}」はすでに使われています。")
+    _check_unique_item_ids(doc, page.items)
+    if index is None:
+        pages = doc.pages + (page,)
+    else:
+        pos = max(0, min(index, len(doc.pages)))
+        pages = doc.pages[:pos] + (page,) + doc.pages[pos:]
+    return Document(pages=pages, projects=doc.projects)
+
+
+def remove_page(doc: Document, page_id: Id) -> Document:
+    """指定 ID のページを削除した新しい Document を返す。最後の 1 枚は削除しない。"""
+    idx = _find_page_index(doc, page_id)
+    if len(doc.pages) <= 1:
+        raise ValueError("ページは 1 枚以上必要なため、最後のページは削除できません。")
+    return Document(pages=doc.pages[:idx] + doc.pages[idx + 1 :], projects=doc.projects)
+
+
+def update_page(
+    doc: Document, page_id: Id, *, name: str | None = None, width: float | None = None,
+    height: float | None = None, kind: PageKind | None = None,
+) -> Document:
+    """ページの属性を更新した新しい Document を返す。"""
+    idx = _find_page_index(doc, page_id)
+    changes: dict[str, object] = {}
+    if name is not None:
+        if not isinstance(name, str):
+            raise ValueError("ページ名は文字列にしてください。")
+        changes["name"] = name
+    if width is not None:
+        changes["width"] = _require_positive(width, "ページの幅")
+    if height is not None:
+        changes["height"] = _require_positive(height, "ページの高さ")
+    if kind is not None:
+        if kind not in PAGE_KINDS:
+            raise ValueError(f"ページの種類「{kind}」は指定できません。")
+        changes["kind"] = kind
+    return doc if not changes else _replace_page_at(doc, idx, replace(doc.pages[idx], **changes))
+
+
+def add_project(doc: Document, project: Project) -> Document:
+    """グラフデータ(.gra)を追加した新しい Document を返す。"""
+    if not is_safe_project_id(project.id):
+        raise ValueError(f"グラフデータ ID「{project.id}」にファイル名として使えない文字が含まれています。")
+    if project.id in doc.projects:
+        raise ValueError(f"グラフデータ ID「{project.id}」はすでに存在します。")
+    projects = dict(doc.projects)
+    projects[project.id] = project
+    return Document(pages=doc.pages, projects=projects)
+
+
+def add_item(doc: Document, page_id: Id, item: Item) -> Document:
+    """ページ末尾に要素を 1 つ追加した新しい Document を返す。"""
+    return add_items(doc, page_id, (item,))
+
+
+def add_items(doc: Document, page_id: Id, items: Iterable[Item]) -> Document:
+    """ページ末尾に複数要素を追加した新しい Document を返す。"""
+    idx = _find_page_index(doc, page_id)
+    new_items = tuple(items)
+    if not new_items:
+        return doc
+    _check_unique_item_ids(doc, new_items, reject_empty=True)
+    page = doc.pages[idx]
+    return _replace_page_at(doc, idx, replace(page, items=page.items + new_items))
+
+
+def replace_item(doc: Document, page_id: Id, item: Item) -> Document:
+    """ページ内の同じ ID の要素を差し替えた新しい Document を返す。"""
+    idx = _find_page_index(doc, page_id)
+    page = doc.pages[idx]
+    item_idx = _find_item_index(page, item.id)
+    items = page.items[:item_idx] + (item,) + page.items[item_idx + 1 :]
+    return _replace_page_at(doc, idx, replace(page, items=items))
+
+
+def update_item(doc: Document, page_id: Id, item_id: Id, **changes: object) -> Document:
+    """指定要素の一部フィールドを変更した新しい Document を返す。"""
+    if "id" in changes and changes["id"] != item_id:
+        raise ValueError("要素の ID は変更できません。")
+    idx = _find_page_index(doc, page_id)
+    page = doc.pages[idx]
+    item_idx = _find_item_index(page, item_id)
+    if not changes:
+        return doc
+    existing = page.items[item_idx]
+    updated = replace(existing, **changes)
+    if updated == existing:
+        return doc
+    return _replace_page_at(doc, idx, replace(page, items=page.items[:item_idx] + (updated,) + page.items[item_idx + 1 :]))
+
+
+def move_items(
+    doc: Document, page_id: Id, item_ids: Iterable[Id], dx: float, dy: float, *, respect_lock: bool = True,
+) -> Document:
+    """指定した要素を (dx, dy) mm 平行移動した新しい Document を返す。"""
+    dx_val, dy_val = _require_finite(dx, "横の移動量"), _require_finite(dy, "縦の移動量")
+    idx = _find_page_index(doc, page_id)
+    target_ids = set(item_ids)
+    if not target_ids or (dx_val == 0 and dy_val == 0):
+        return doc
+    page = doc.pages[idx]
+    new_items = tuple(
+        _shift_item(item, dx_val, dy_val) if item.id in target_ids and (not respect_lock or not item.locked) else item
+        for item in page.items
+    )
+    return _replace_page_items(doc, idx, page, new_items)
+
+
+def delete_items(
+    doc: Document, page_id: Id, item_ids: Iterable[Id], *,
+    detached_arrows: Mapping[Id, tuple[tuple[float, float], tuple[float, float]]] | None = None,
+) -> Document:
+    """指定要素を削除し、消された要素につながっていた矢印の接続を外す。"""
+    idx = _find_page_index(doc, page_id)
+    removed = set(item_ids)
+    if not removed:
+        return doc
+    page = doc.pages[idx]
+    new_items: list[Item] = []
+    changed = False
+    for item in page.items:
+        if item.id in removed:
+            changed = True
+            continue
+        if isinstance(item, Arrow) and (item.from_id in removed or item.to_id in removed):
+            updates: dict[str, object] = {}
+            if item.from_id in removed:
+                updates["from_id"] = None
+            if item.to_id in removed:
+                updates["to_id"] = None
+            if detached_arrows is not None and item.id in detached_arrows:
+                (x1, y1), (x2, y2) = detached_arrows[item.id]
+                updates["x1"] = _require_finite(x1, f"矢印({item.id})の始点の横位置")
+                updates["y1"] = _require_finite(y1, f"矢印({item.id})の始点の縦位置")
+                updates["x2"] = _require_finite(x2, f"矢印({item.id})の終点の横位置")
+                updates["y2"] = _require_finite(y2, f"矢印({item.id})の終点の縦位置")
+            item = replace(item, **updates)
+            changed = True
+        new_items.append(item)
+    return doc if not changed else _replace_page_at(doc, idx, replace(page, items=tuple(new_items)))
+
+
+def group_items(doc: Document, page_id: Id, item_ids: Iterable[Id], *, group_id: Id | None = None) -> Document:
+    """指定要素(および属していた既存まとまりの全要素)を 1 つのまとまりに統合する。"""
+    idx = _find_page_index(doc, page_id)
+    requested = set(item_ids)
+    if not requested:
+        return doc
+    page = doc.pages[idx]
+    existing_groups = {item.group for item in page.items if item.id in requested and item.group is not None}
+    member_ids = {item.id for item in page.items if item.id in requested or item.group in existing_groups}
+    if len(member_ids) < 2:
+        return doc
+    if group_id is None:
+        gid = _unique_new_id(_all_group_ids(doc))
+    else:
+        if not isinstance(group_id, str) or not group_id:
+            raise ValueError("まとまり ID が空のため指定できません。")
+        gid = group_id
+    new_items = tuple(replace(item, group=gid) if item.id in member_ids and item.group != gid else item for item in page.items)
+    return _replace_page_items(doc, idx, page, new_items)
+
+
+def ungroup_items(doc: Document, page_id: Id, item_ids: Iterable[Id]) -> Document:
+    """指定要素と同じまとまりに属する全要素のまとまりを解除する。"""
+    idx = _find_page_index(doc, page_id)
+    requested = set(item_ids)
+    if not requested:
+        return doc
+    page = doc.pages[idx]
+    target_groups = {item.group for item in page.items if item.id in requested and item.group is not None}
+    if not target_groups:
+        return doc
+    return _replace_page_items(
+        doc, idx, page, tuple(replace(item, group=None) if item.group in target_groups else item for item in page.items),
+    )
+
+
+def bring_to_front(doc: Document, page_id: Id, item_ids: Iterable[Id]) -> Document:
+    """指定要素を相対順を保ったまま最前面(末尾)へ移す。"""
+    return _reorder_to_edge(doc, page_id, item_ids, to_front=True)
+
+
+def send_to_back(doc: Document, page_id: Id, item_ids: Iterable[Id]) -> Document:
+    """指定要素を相対順を保ったまま最背面(先頭)へ移す。"""
+    return _reorder_to_edge(doc, page_id, item_ids, to_front=False)
+
+
+def bring_forward(doc: Document, page_id: Id, item_ids: Iterable[Id]) -> Document:
+    """指定要素を 1 つずつ手前へ移す。"""
+    return _step_order(doc, page_id, item_ids, forward=True)
+
+
+def send_backward(doc: Document, page_id: Id, item_ids: Iterable[Id]) -> Document:
+    """指定要素を 1 つずつ奥へ移す。"""
+    return _step_order(doc, page_id, item_ids, forward=False)
+
+
+def reorder_items(doc: Document, page_id: Id, ordered_ids: Iterable[Id]) -> Document:
+    """ページ内の全要素を指定された ID 順(奥→手前)に並べ替える。"""
+    idx = _find_page_index(doc, page_id)
+    page = doc.pages[idx]
+    order = tuple(ordered_ids)
+    by_id = {item.id: item for item in page.items}
+    if len(order) != len(by_id) or len(set(order)) != len(order) or set(order) != set(by_id):
+        raise ValueError("並べ替えの要素一覧が現在のページの要素と一致していません。")
+    return _replace_page_items(doc, idx, page, tuple(by_id[item_id] for item_id in order))
+
+
+def duplicate_items(
+    doc: Document, page_id: Id, item_ids: Iterable[Id], *, dx: float = 4.0, dy: float = 4.0,
+) -> tuple[Document, tuple[Id, ...]]:
+    """指定要素を (dx, dy) mm ずらして複製し、(新 Document, 新 ID 群) を返す。"""
+    dx_val, dy_val = _require_finite(dx, "複製の横のずらし量"), _require_finite(dy, "複製の縦のずらし量")
+    idx = _find_page_index(doc, page_id)
+    target_ids = set(item_ids)
+    page = doc.pages[idx]
+    sources = [item for item in page.items if item.id in target_ids]
+    if not sources:
+        return doc, ()
+    used_ids, used_groups = _all_item_ids(doc), _all_group_ids(doc)
+    id_map: dict[Id, Id] = {item.id: _unique_new_id(used_ids) for item in sources}
+    group_map: dict[Id, Id] = {}
+    for item in sources:
+        if item.group is not None and item.group not in group_map:
+            group_map[item.group] = _unique_new_id(used_groups)
+    copies: list[Item] = []
+    for item in sources:
+        shifted = _shift_item(item, dx_val, dy_val)
+        new_group = group_map[item.group] if item.group is not None else None
+        if isinstance(shifted, Arrow):
+            new_from = id_map.get(item.from_id) if item.from_id is not None else None
+            new_to = id_map.get(item.to_id) if item.to_id is not None else None
+            copies.append(replace(shifted, id=id_map[item.id], group=new_group, from_id=new_from, to_id=new_to))
+        else:
+            copies.append(replace(shifted, id=id_map[item.id], group=new_group))
+    return _replace_page_at(doc, idx, replace(page, items=page.items + tuple(copies))), tuple(id_map[item.id] for item in sources)
