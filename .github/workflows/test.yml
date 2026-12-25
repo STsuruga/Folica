@@ -44,6 +44,6 @@ jobs:
           Set-DisplayResolution -Width 1920 -Height 1080 -Force
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.ToString()
-          (New-Object System.Drawing.Text.InstalledFontCollection).Families.Name | Where-Object { $_ -match 'Gothic|Meiryo|Segoe UI|Mincho|Noto|ゴシック|明朝|メイリオ' }
+          (New-Object System.Drawing.Text.InstalledFontCollection).Families.Name | Where-Object { $_ -match 'Gothic|Meiryo|Segoe UI|Mincho|Noto' }
       - name: Lint and test
         run: python scripts/check.py
