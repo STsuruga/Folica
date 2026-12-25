@@ -11,6 +11,17 @@ from folica.model.document import Arrow, Box, Curve, Graph, Id, Item, Page, Rich
 
 PT_TO_MM = 25.4 / 72.0
 MIN_ITEM_SIZE_MM = 4.0
+_INV_SQRT2 = math.sqrt(0.5)
+_OCTANT_DIRS: tuple[tuple[float, float], ...] = (
+    (1.0, 0.0),
+    (_INV_SQRT2, _INV_SQRT2),
+    (0.0, 1.0),
+    (-_INV_SQRT2, _INV_SQRT2),
+    (-1.0, 0.0),
+    (-_INV_SQRT2, -_INV_SQRT2),
+    (0.0, -1.0),
+    (_INV_SQRT2, -_INV_SQRT2),
+)
 
 HandleName = Literal["nw", "n", "ne", "e", "se", "s", "sw", "w"]
 HANDLE_NAMES: tuple[HandleName, ...] = ("nw", "n", "ne", "e", "se", "s", "sw", "w")
@@ -299,3 +310,65 @@ def resize_rect(
 def resize_item(item: Graph | Box, new_rect: Rect) -> Graph | Box:
     """Graph または Box の位置と大きさを new_rect に更新した新しい要素を返す。"""
     return replace(item, x=new_rect.x, y=new_rect.y, w=new_rect.w, h=new_rect.h)
+
+
+def box_contains_point(box: Box, px: float, py: float) -> bool:
+    """点 (px, py) が Box(四角または丸)の内側にあるか返す。"""
+    if box.kind == "ellipse":
+        rx, ry = box.w / 2.0, box.h / 2.0
+        if rx <= 1e-9 or ry <= 1e-9:
+            return False
+        return ((px - (box.x + rx)) / rx) ** 2 + ((py - (box.y + ry)) / ry) ** 2 <= 1.0
+    return box.x <= px <= box.x + box.w and box.y <= py <= box.y + box.h
+
+
+def hit_test_box(
+    page: Page,
+    point_mm: tuple[float, float],
+    *,
+    exclude_id: Id | None = None,
+) -> Box | None:
+    """矢印がつながる相手(非表示でない四角・丸)を手前から探す。最前面が exclude_id なら None。"""
+    px, py = point_mm
+    for item in reversed(page.items):
+        if item.hidden or not isinstance(item, Box):
+            continue
+        if box_contains_point(item, px, py):
+            return None if item.id == exclude_id else item
+    return None
+
+
+def drag_box_rect(
+    start: tuple[float, float],
+    end: tuple[float, float],
+    *,
+    square: bool = False,
+    min_size: float = MIN_ITEM_SIZE_MM,
+) -> Rect:
+    """start から end へ引いて描く四角・丸の矩形を返す(最小サイズ・正方形補正あり)。"""
+    if not math.isfinite(min_size) or min_size < 0:
+        raise ValueError("最小サイズは 0 以上の有限の数値にしてください。")
+    dx, dy = end[0] - start[0], end[1] - start[1]
+    if square:
+        side = max(min_size, abs(dx), abs(dy))
+        w = h = side
+    else:
+        w = max(min_size, abs(dx))
+        h = max(min_size, abs(dy))
+    x = start[0] if dx >= 0.0 else start[0] - w
+    y = start[1] if dy >= 0.0 else start[1] - h
+    return Rect(x, y, w, h)
+
+
+def constrain_angle_45(
+    origin: tuple[float, float],
+    target: tuple[float, float],
+) -> tuple[float, float]:
+    """origin から target へ向かう向きを 45 度刻みにそろえた終点座標を返す。"""
+    dx, dy = target[0] - origin[0], target[1] - origin[1]
+    dist = math.hypot(dx, dy)
+    if dist <= 1e-12:
+        return origin
+    octant = round(math.atan2(dy, dx) / (math.pi / 4.0)) % 8
+    ux, uy = _OCTANT_DIRS[octant]
+    return (origin[0] + dist * ux, origin[1] + dist * uy)

@@ -3,19 +3,21 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Mapping
+from collections.abc import Container, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Literal
 
-from folica.model.document import Arrow, Box, Graph, Id, Page
+from folica.model.document import Arrow, Box, Graph, Id, Item, Page
 from folica.model.geometry import (
     MIN_ITEM_SIZE_MM,
     HandleName,
     Rect,
+    constrain_angle_45,
+    drag_box_rect,
     graph_frame,
     item_bounds,
     resize_rect,
-    selection_bounds,
+    union_rects,
 )
 
 SNAP_THRESHOLD_PX = 6.0
@@ -114,6 +116,25 @@ def snap_axis(
     return best
 
 
+def _moving_rect(
+    item: Item,
+    moving_ids: Container[Id],
+    items_by_id: Mapping[Id, Item],
+    text_sizes: Mapping[Id, tuple[float, float]] | None,
+) -> Rect | None:
+    """引いた分だけ本当に動く範囲。動かない相手につながった矢印は、つながっていない端だけ。"""
+    if isinstance(item, Arrow):
+        start_moves = item.from_id is None or item.from_id in moving_ids
+        end_moves = item.to_id is None or item.to_id in moving_ids
+        if not (start_moves and end_moves):
+            if item.from_id is None:
+                return Rect(item.x1, item.y1, 0.0, 0.0)
+            if item.to_id is None:
+                return Rect(item.x2, item.y2, 0.0, 0.0)
+            return None
+    return item_bounds(item, items_by_id=items_by_id, text_sizes=text_sizes)
+
+
 def compute_move_snap(
     page: Page,
     moving_ids: Iterable[Id],
@@ -131,7 +152,14 @@ def compute_move_snap(
     if not moving_items:
         return SnapResult(dx=raw_dx, dy=raw_dy, guides=())
 
-    union = selection_bounds(moving_items, items_by_id=items_by_id, text_sizes=text_sizes).translated(raw_dx, raw_dy)
+    rects = [
+        rect
+        for item in moving_items
+        if (rect := _moving_rect(item, moving_set, items_by_id, text_sizes)) is not None
+    ]
+    if not rects:
+        return SnapResult(dx=0.0, dy=0.0, guides=())
+    union = union_rects(rects).translated(raw_dx, raw_dy)
     move_xs = [union.left, union.cx, union.right]
     move_ys = [union.top, union.cy, union.bottom]
     for item in moving_items:
@@ -214,3 +242,145 @@ def compute_resize_snap(
     if y_hit is not None and any(abs(getattr(new_rect, edge_y) + o - y_hit[1]) < 1e-6 for o in offsets_y):
         guides.append(SnapGuide(axis="y", value=y_hit[1]))
     return new_rect, tuple(guides)
+
+
+def compute_point_snap(
+    page: Page,
+    point_mm: tuple[float, float],
+    threshold_mm: float,
+    *,
+    exclude_ids: Iterable[Id] = (),
+    graph_frames: Mapping[Id, tuple[Rect, ...]] | None = None,
+    text_sizes: Mapping[Id, tuple[float, float]] | None = None,
+) -> tuple[tuple[float, float], tuple[SnapGuide, ...]]:
+    """1 点の座標を吸い付き候補へ吸着させた位置と補助線を返す。"""
+    targets = collect_snap_targets(page, exclude_ids=exclude_ids, graph_frames=graph_frames, text_sizes=text_sizes)
+    px, py = point_mm
+    guides: list[SnapGuide] = []
+    x_hit = snap_axis((px,), targets.xs, threshold_mm)
+    if x_hit is not None:
+        px += x_hit[0]
+        guides.append(SnapGuide(axis="x", value=x_hit[1]))
+    y_hit = snap_axis((py,), targets.ys, threshold_mm)
+    if y_hit is not None:
+        py += y_hit[0]
+        guides.append(SnapGuide(axis="y", value=y_hit[1]))
+    return (px, py), tuple(guides)
+
+
+def compute_box_draw_snap(
+    page: Page,
+    start_mm: tuple[float, float],
+    end_mm: tuple[float, float],
+    threshold_mm: float,
+    *,
+    square: bool = False,
+    min_size: float = MIN_ITEM_SIZE_MM,
+    graph_frames: Mapping[Id, tuple[Rect, ...]] | None = None,
+    text_sizes: Mapping[Id, tuple[float, float]] | None = None,
+) -> tuple[Rect, tuple[SnapGuide, ...]]:
+    """四角・丸を引いて描くときの終点吸い付き(正方形・最小サイズ込み)を計算する。"""
+    targets = collect_snap_targets(page, graph_frames=graph_frames, text_sizes=text_sizes)
+    sx = 1.0 if end_mm[0] >= start_mm[0] else -1.0
+    sy = 1.0 if end_mm[1] >= start_mm[1] else -1.0
+
+    if not square:
+        x_hit = snap_axis((end_mm[0],), targets.xs, threshold_mm)
+        y_hit = snap_axis((end_mm[1],), targets.ys, threshold_mm)
+        snapped = (
+            end_mm[0] + (x_hit[0] if x_hit is not None else 0.0),
+            end_mm[1] + (y_hit[0] if y_hit is not None else 0.0),
+        )
+        rect = drag_box_rect(start_mm, snapped, square=False, min_size=min_size)
+        move_x = rect.right if snapped[0] >= start_mm[0] else rect.left
+        move_y = rect.bottom if snapped[1] >= start_mm[1] else rect.top
+        guides: list[SnapGuide] = []
+        if x_hit is not None and abs(move_x - x_hit[1]) < 1e-6:
+            guides.append(SnapGuide(axis="x", value=x_hit[1]))
+        if y_hit is not None and abs(move_y - y_hit[1]) < 1e-6:
+            guides.append(SnapGuide(axis="y", value=y_hit[1]))
+        return rect, tuple(guides)
+
+    raw_side = max(abs(end_mm[0] - start_mm[0]), abs(end_mm[1] - start_mm[1]))
+    base_x, base_y = start_mm[0] + sx * raw_side, start_mm[1] + sy * raw_side
+    x_hit = snap_axis((base_x,), targets.xs, threshold_mm)
+    y_hit = snap_axis((base_y,), targets.ys, threshold_mm)
+    if x_hit is not None and y_hit is not None:
+        if abs(x_hit[0]) <= abs(y_hit[0]):
+            y_hit = None
+        else:
+            x_hit = None
+    if x_hit is not None:
+        side = max(min_size, sx * ((base_x + x_hit[0]) - start_mm[0]))
+    elif y_hit is not None:
+        side = max(min_size, sy * ((base_y + y_hit[0]) - start_mm[1]))
+    else:
+        side = max(min_size, raw_side)
+    rect = Rect(start_mm[0] if sx > 0 else start_mm[0] - side, start_mm[1] if sy > 0 else start_mm[1] - side, side, side)
+    move_x = rect.right if sx > 0 else rect.left
+    move_y = rect.bottom if sy > 0 else rect.top
+    guides = []
+    if x_hit is not None and abs(move_x - x_hit[1]) < 1e-6:
+        guides.append(SnapGuide(axis="x", value=x_hit[1]))
+    if y_hit is not None and abs(move_y - y_hit[1]) < 1e-6:
+        guides.append(SnapGuide(axis="y", value=y_hit[1]))
+    return rect, tuple(guides)
+
+
+def compute_arrow_end_snap(
+    page: Page,
+    origin_mm: tuple[float, float],
+    raw_target_mm: tuple[float, float],
+    threshold_mm: float,
+    *,
+    constrain_45: bool = False,
+    exclude_ids: Iterable[Id] = (),
+    graph_frames: Mapping[Id, tuple[Rect, ...]] | None = None,
+    text_sizes: Mapping[Id, tuple[float, float]] | None = None,
+) -> tuple[tuple[float, float], tuple[SnapGuide, ...]]:
+    """矢印の終点を吸い付き候補へ吸着させる(45 度制約時は角度を崩さず合致する線だけ出す)。"""
+    if not constrain_45:
+        return compute_point_snap(
+            page, raw_target_mm, threshold_mm, exclude_ids=exclude_ids, graph_frames=graph_frames, text_sizes=text_sizes
+        )
+    base = constrain_angle_45(origin_mm, raw_target_mm)
+    dx, dy = base[0] - origin_mm[0], base[1] - origin_mm[1]
+    targets = collect_snap_targets(page, exclude_ids=exclude_ids, graph_frames=graph_frames, text_sizes=text_sizes)
+
+    if abs(dy) <= 1e-12:
+        x_hit = snap_axis((base[0],), targets.xs, threshold_mm)
+        if x_hit is not None:
+            return (base[0] + x_hit[0], origin_mm[1]), (SnapGuide(axis="x", value=x_hit[1]),)
+        return base, ()
+    if abs(dx) <= 1e-12:
+        y_hit = snap_axis((base[1],), targets.ys, threshold_mm)
+        if y_hit is not None:
+            return (origin_mm[0], base[1] + y_hit[0]), (SnapGuide(axis="y", value=y_hit[1]),)
+        return base, ()
+
+    sx = 1.0 if dx >= 0.0 else -1.0
+    sy = 1.0 if dy >= 0.0 else -1.0
+    x_hit = snap_axis((base[0],), targets.xs, threshold_mm)
+    y_hit = snap_axis((base[1],), targets.ys, threshold_mm)
+    if x_hit is not None and y_hit is not None:
+        if abs(x_hit[0]) <= abs(y_hit[0]):
+            y_hit = None
+        else:
+            x_hit = None
+    pt = base
+    if x_hit is not None:
+        nx = base[0] + x_hit[0]
+        delta = sx * (nx - origin_mm[0])
+        if delta >= 0.0:
+            pt = (nx, origin_mm[1] + sy * delta)
+    elif y_hit is not None:
+        ny = base[1] + y_hit[0]
+        delta = sy * (ny - origin_mm[1])
+        if delta >= 0.0:
+            pt = (origin_mm[0] + sx * delta, ny)
+    guides: list[SnapGuide] = []
+    if x_hit is not None and abs(pt[0] - x_hit[1]) < 1e-6:
+        guides.append(SnapGuide(axis="x", value=x_hit[1]))
+    if y_hit is not None and abs(pt[1] - y_hit[1]) < 1e-6:
+        guides.append(SnapGuide(axis="y", value=y_hit[1]))
+    return pt, tuple(guides)
