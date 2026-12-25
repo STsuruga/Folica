@@ -45,6 +45,16 @@ def test_background_makes_the_hidden_frame_unnecessary():
     assert len(root.findall("p:sp", NS)) == 1
 
 
+def test_marked_part_always_has_the_size_of_the_graph():
+    """スライドのグラフを入れ替えるとき、目印の付いた部品で大きさを測る。"""
+    ground = '<path d="M 0 0 L 100 0 L 100 50 L 0 50 z" style="fill: #ffffff"/>'
+    line = '<path d="M 10 10 L 30 10" style="stroke: #000000"/>'
+    for body in (ground + line, line + ground, line):
+        root, _ = group(body, mark="ABC")
+        parts = [s for s in root.findall("p:sp", NS) if s.find("p:nvSpPr/p:cNvPr", NS).get("name").endswith("[ABC]")]
+        assert len(parts) == 1 and frame_of(parts[0]) == (0, 0, 100, 50)
+
+
 def test_line_style():
     style = "fill: none; stroke: #0000ff; stroke-width: 2; stroke-dasharray: 5 3; stroke-linecap: round"
     root, _ = group(f'<path d="M 0 0 L 9 0" style="{style}"/>')

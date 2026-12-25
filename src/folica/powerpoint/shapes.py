@@ -56,7 +56,8 @@ def build_group(
     drawing = mesh_to_image(drawing)
     writer = ShapeWriter(left, top, first_id, book or FontBook.of_this_pc(), image_prefix, mark)
     frame = (0.0, 0.0, drawing.width, drawing.height)
-    if not any(isinstance(p, PathPart) and _covers(p, frame) for p in drawing.parts):
+    # 目印の付くいちばん奥の部品は、いつもグラフの大きさにする(入れ替えるときに、その部品で大きさを測る)
+    if not drawing.parts or not isinstance(drawing.parts[0], PathPart) or not _covers(drawing.parts[0], frame):
         writer.frame(frame)
     for part in drawing.parts:
         writer.add(part)

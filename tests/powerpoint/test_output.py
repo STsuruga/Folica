@@ -85,9 +85,25 @@ class FakeClipboard(types.ModuleType):
     def __init__(self, busy: int = 0, broken: bool = False):
         super().__init__("win32clipboard")
         self.busy, self.broken, self.calls = busy, broken, []
+        self.names, self.inside, self.count = {}, {}, 0
 
     def RegisterClipboardFormat(self, name):
-        return name
+        if name not in self.names.values():
+            self.names[0xC000 + len(self.names)] = name
+        return next(kind for kind, known in self.names.items() if known == name)
+
+    def GetClipboardFormatName(self, kind):
+        return self.names[kind]
+
+    def EnumClipboardFormats(self, after):
+        kinds = [0, *self.inside, 0]
+        return kinds[kinds.index(after) + 1]
+
+    def GetClipboardData(self, kind):
+        return self.inside.get(kind, self.inside.get(13))
+
+    def GetClipboardSequenceNumber(self):
+        return self.count
 
     def OpenClipboard(self):
         self.busy -= 1
@@ -97,11 +113,15 @@ class FakeClipboard(types.ModuleType):
 
     def EmptyClipboard(self):
         self.calls.append("empty")
+        self.inside = {}
+        self.count += 1
 
     def SetClipboardData(self, kind, data):
         if self.broken:
             raise OSError("broken")
-        self.calls.append((kind, data))
+        self.calls.append((self.names.get(kind, kind), data))
+        self.inside[kind] = data
+        self.count += 1
 
     def CloseClipboard(self):
         self.calls.append("close")
@@ -133,6 +153,37 @@ def test_clipboard_waits_and_always_closes(fake):
     with pytest.raises(ClipboardError, match="置けません"):
         put_shapes(b"zip")
     assert board.calls[-1] == "close"
+
+
+def test_clipboard_is_put_back(fake):
+    board = fake()
+    html = board.RegisterClipboardFormat("HTML Format")
+    before = {1: b"abc", 13: "abc", html: b"<b>abc</b>", 2: 99, 8: b"dib"}
+    board.inside = dict(before)
+    assert clipboard.can_put_back()
+    kept = clipboard.remember()
+    ours = put_shapes(b"zip")
+    assert clipboard.is_still(ours) and clipboard.put_back(kept, ours)
+    # 1 と 2 は、Windows が 13 と 8 から作り直す
+    assert board.inside == {13: "abc", html: b"<b>abc</b>", 8: b"dib"}
+
+
+def test_clipboard_from_office_cannot_be_put_back(fake):
+    board = fake()
+    board.inside = {13: "abc", board.RegisterClipboardFormat("Ole Private Data"): b"?", 3: b"meta"}
+    assert not clipboard.can_put_back()
+    kept = clipboard.remember()
+    assert not kept.complete and dict(kept.data) == {13: "abc"}
+
+
+def test_newer_copy_is_kept(fake):
+    board = fake()
+    kept = clipboard.remember()
+    ours = put_shapes(b"zip")
+    board.EmptyClipboard()
+    board.SetClipboardData(13, "ユーザーが後でコピーしたもの")
+    assert not clipboard.is_still(ours) and not clipboard.put_back(kept, ours)
+    assert board.inside == {13: "ユーザーが後でコピーしたもの"}
 
 
 def test_deck(tmp_path):
