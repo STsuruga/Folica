@@ -20,11 +20,15 @@ from folica.model.edit import (
     update_page,
 )
 from folica.model.history import History
+from folica.render.base import GraphRenderer
+from folica.render.fake import FakeRenderer
 
 from . import file_ops
 from .align_bar import AlignBar
 from .arrange_controller import ArrangeController
 from .canvas import PageCanvasView
+from .graph_controller import GraphController
+from .graph_drop import GraphDropHandler
 from .header import HeaderBar
 from .inspector import InspectorPanel
 from .inspector_controller import InspectorController
@@ -57,9 +61,10 @@ class MainWindow(_W.QMainWindow):
     theme_changed = Signal(str)
     document_changed = Signal(object)
 
-    def __init__(self, theme: ThemeName = "light") -> None:
+    def __init__(self, theme: ThemeName = "light", renderer: GraphRenderer | None = None) -> None:
         super().__init__()
         self._theme_name, self._palette = theme, get_palette(theme)
+        self._graph_renderer: GraphRenderer = renderer if renderer is not None else FakeRenderer(parent=self)
         self.history, self.current_file = History(default_document()), None
         self._current_page_id: str = self.history.current.pages[0].id
         self.resize(1280, 720)
@@ -163,10 +168,14 @@ class MainWindow(_W.QMainWindow):
         self.arrange = ArrangeController(self)
         self.inspector_link = InspectorController(self)
         self.text_bar_link = TextBarController(self.canvas_view)
+        self.graph_controller = GraphController(self._graph_renderer, self.canvas_view, parent=self)
+        self.graph_controller.visuals_updated.connect(self.arrange.refresh_basis)
+        self.graph_drop = GraphDropHandler(self)
         self.canvas_view.zoom_changed.connect(self._on_zoom_changed)
         self.canvas_view.document_committed.connect(lambda d: self.apply_document(d, fit=False))
         self.canvas_view.selection_changed.connect(self._on_selection_changed)
         self.canvas_view.tool_finished.connect(lambda: self.set_active_tool("select"))
+        self.canvas_view.graph_open_requested.connect(lambda _gid: self.show_toast("Graphica とは、まだつながっていません"))
         self.canvas_view.installEventFilter(self)  # 矢印キー等を QGraphicsView より先に捕捉
         _lay(_W.QVBoxLayout, stage).addWidget(self.canvas_view)
         for w, st in ((self.page_tabs, 0), (self.align_bar, 0), (stage, 1)):
@@ -254,6 +263,7 @@ class MainWindow(_W.QMainWindow):
             w.setEnabled(ok)
         page = self.current_page
         self.page_tabs.set_pages(self.document.pages, page.id)
+        self.graph_controller.sync_page(self.document, page.id)
         self.canvas_view.set_document_page(self.document, page.id, fit=fit)
         self._on_zoom_changed(self.canvas_view.zoom_factor)
         self._on_selection_changed(self.canvas_view.selected_ids)
@@ -262,6 +272,7 @@ class MainWindow(_W.QMainWindow):
         self.canvas_view.clear_selection()
         self.history.reset(doc, mark_saved=True)
         self.current_file, self._current_page_id = path, doc.pages[0].id
+        self.graph_controller.reset()
         self._sync_document_ui(fit=True)
         self.document_changed.emit(self.history.current)
 
@@ -395,7 +406,11 @@ class MainWindow(_W.QMainWindow):
             self._position_toast()
 
     def closeEvent(self, event: QCloseEvent) -> None:
-        event.accept() if self.confirm_discard_or_save() else event.ignore()
+        if self.confirm_discard_or_save():
+            self.graph_controller.shutdown()
+            event.accept()
+        else:
+            event.ignore()
 
     def set_theme(self, name: ThemeName) -> None:
         palette = get_palette(name)

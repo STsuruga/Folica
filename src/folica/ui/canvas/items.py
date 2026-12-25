@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-import hashlib
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen, QPolygonF
@@ -18,19 +17,12 @@ from folica.model.geometry import (
     curve_bounds,
     curve_nearest_point,
     curve_segments,
-    graph_frame,
     item_bounds,
 )
-from folica.ui.canvas.text_layout import layout_for_item, make_rich_text_font, measure_text_size_mm
+from folica.ui.canvas.graph_item import GraphVisual, draw_graph
+from folica.ui.canvas.text_layout import layout_for_item, measure_text_size_mm
 
 ITEM_ID_ROLE = int(Qt.ItemDataRole.UserRole)
-
-_FAKE_GRAPH_COLORS = (
-    ("#1F77B4", "#D62728"),
-    ("#0F4C5C", "#E07A5F"),
-    ("#2A9D8F", "#264653"),
-    ("#1F77B4", "#FF7F0E"),
-)
 
 
 def _make_stroke_pen(stroke: Stroke | None) -> QPen:
@@ -47,13 +39,6 @@ def _make_stroke_pen(stroke: Stroke | None) -> QPen:
     return pen
 
 
-def _make_cosmetic_pen(color: str, width_px: float = 1.0) -> QPen:
-    pen = QPen(QColor(color))
-    pen.setWidthF(width_px)
-    pen.setCosmetic(True)
-    return pen
-
-
 def make_catmull_rom_path(points: Sequence[tuple[float, float]], closed: bool) -> QPainterPath:
     """点列から Catmull-Rom 相当の 3次ベジェ曲線の QPainterPath を構築する。"""
     path = QPainterPath()
@@ -65,64 +50,6 @@ def make_catmull_rom_path(points: Sequence[tuple[float, float]], closed: bool) -
     if closed and len(points) >= 2:
         path.closeSubpath()
     return path
-
-
-def _draw_fake_graph(painter: QPainter, item: Graph) -> None:
-    outer = QRectF(item.x, item.y, item.w, item.h)
-    painter.fillRect(outer, QColor("#FFFFFF"))
-    painter.setPen(_make_cosmetic_pen("#D0D7DE", 1.0))
-    painter.setBrush(Qt.BrushStyle.NoBrush)
-    painter.drawRect(outer)
-
-    frame = graph_frame(item)
-    f_rect = QRectF(frame.x, frame.y, frame.w, frame.h)
-    digest = hashlib.sha256(item.project.encode("utf-8")).digest()
-    c1, c2 = _FAKE_GRAPH_COLORS[digest[0] % len(_FAKE_GRAPH_COLORS)]
-    spec_mode = (digest[1] % 2) == 0
-
-    painter.save()
-    painter.setClipRect(f_rect)
-    for color, second in ((c1, False), (c2, True)):
-        path = QPainterPath()
-        for idx in range(81):
-            t = idx / 80.0
-            if spec_mode:
-                mu, sigma, amp = (0.62, 0.14, 0.66) if second else (0.38, 0.11, 0.84)
-                val = 0.08 + amp * math.exp(-(((t - mu) / sigma) ** 2)) + 0.01 * math.sin(t * 28.0)
-            else:
-                val = 0.5 + (0.30 if second else 0.42) * math.tanh((t - 0.5) * (3.2 if second else 5.2))
-            pt = QPointF(frame.x + t * frame.w, frame.y + (1.0 - max(0.02, min(0.98, val))) * frame.h)
-            path.moveTo(pt) if idx == 0 else path.lineTo(pt)
-        pen = QPen(QColor(color))
-        pen.setWidthF(1.3 * PT_TO_MM)
-        painter.setPen(pen)
-        painter.drawPath(path)
-    painter.restore()
-
-    axis_pen = QPen(QColor("#111111"))
-    axis_pen.setWidthF(0.8 * PT_TO_MM)
-    painter.setPen(axis_pen)
-    painter.setBrush(Qt.BrushStyle.NoBrush)
-    painter.drawRect(f_rect)
-
-    label_mm = (item.font_pt if item.font_pt is not None else 8.0) * PT_TO_MM
-    tick_len = min(max(0.8, label_mm * 0.35), max(0.8, min(frame.w, frame.h) * 0.08))
-    for i in range(4):
-        tx = frame.x + frame.w * (i / 3.0)
-        painter.drawLine(QPointF(tx, f_rect.bottom()), QPointF(tx, f_rect.bottom() + tick_len))
-    for i in range(3):
-        ty = f_rect.bottom() - frame.h * (0.08 + 0.84 * (i / 2.0))
-        painter.drawLine(QPointF(frame.x, ty), QPointF(frame.x - tick_len, ty))
-
-    label_font = make_rich_text_font(item.font or "Arial")
-    label_scale = label_mm / label_font.pixelSize()
-    painter.save()
-    painter.setFont(label_font)
-    painter.setPen(QColor("#56606A"))
-    painter.translate(frame.x + 1.5, frame.y + label_mm * 1.2)
-    painter.scale(label_scale, label_scale)
-    painter.drawText(QPointF(0.0, 0.0), item.name)
-    painter.restore()
 
 
 def _draw_box(painter: QPainter, item: Box) -> None:
@@ -180,19 +107,34 @@ def _draw_curve(painter: QPainter, item: Curve) -> None:
 class _FolicaShapeItem(QGraphicsItem):
     """モデル要素 1 つを表示専用で描く QGraphicsItem。"""
 
-    def __init__(self, item: Item, items_by_id: Mapping[Id, Item], text_size: tuple[float, float] | None) -> None:
+    def __init__(
+        self,
+        item: Item,
+        items_by_id: Mapping[Id, Item],
+        text_size: tuple[float, float] | None,
+        graph_visual: GraphVisual | None = None,
+    ) -> None:
         super().__init__()
         self._item = item
         self._items_by_id = items_by_id
         self._text_size = text_size
+        self._graph_visual = graph_visual
         self.setData(ITEM_ID_ROLE, item.id)
         self.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+        if isinstance(item, Graph) and graph_visual is not None and graph_visual.error:
+            self.setToolTip(graph_visual.error)
         self._bounds = self._compute_bounding_rect()
 
-    def shows(self, item: Item) -> bool:
-        """この絵が item をそのまま表しているか。つながった矢印は相手しだいで変わるので使い回さない。"""
+    def shows(self, item: Item, graph_visual: GraphVisual | None = None) -> bool:
+        """この絵が item と表示状態をそのまま表しているか。つながった矢印は相手しだいで変わるので使い回さない。"""
         connected = isinstance(item, Arrow) and (item.from_id is not None or item.to_id is not None)
-        return self._item is item and not connected
+        if self._item is not item or connected:
+            return False
+        if isinstance(item, Graph):
+            if self._graph_visual is None:
+                return graph_visual is None or graph_visual.same_appearance(None)
+            return self._graph_visual.same_appearance(graph_visual)
+        return True
 
     def _compute_bounding_rect(self) -> QRectF:
         item = self._item
@@ -229,7 +171,7 @@ class _FolicaShapeItem(QGraphicsItem):
     def paint(self, painter: QPainter, option: QStyleOptionGraphicsItem, widget: QWidget | None = None) -> None:
         item = self._item
         if isinstance(item, Graph):
-            _draw_fake_graph(painter, item)
+            draw_graph(painter, item, self._graph_visual)
         elif isinstance(item, Box):
             _draw_box(painter, item)
         elif isinstance(item, Text):
@@ -240,9 +182,15 @@ class _FolicaShapeItem(QGraphicsItem):
             _draw_curve(painter, item)
 
 
-def create_item_graphics(item: Item, page: Page, *, text_size: tuple[float, float] | None = None) -> QGraphicsItem:
+def create_item_graphics(
+    item: Item,
+    page: Page,
+    *,
+    text_size: tuple[float, float] | None = None,
+    graph_visual: GraphVisual | None = None,
+) -> QGraphicsItem:
     """単一要素に対応する QGraphicsItem を生成する。"""
-    return _FolicaShapeItem(item, {existing.id: existing for existing in page.items}, text_size)
+    return _FolicaShapeItem(item, {existing.id: existing for existing in page.items}, text_size, graph_visual)
 
 
 def build_page_item_graphics(
@@ -250,6 +198,7 @@ def build_page_item_graphics(
     *,
     text_sizes: Mapping[Id, tuple[float, float]] | None = None,
     previous: Mapping[Id, QGraphicsItem] | None = None,
+    graph_visual_for: Callable[[Id], GraphVisual | None] | None = None,
 ) -> dict[Id, QGraphicsItem]:
     """ページ内の表示対象(hidden=False)要素を QGraphicsItem の辞書に変換する。
 
@@ -263,8 +212,12 @@ def build_page_item_graphics(
         size = text_sizes.get(item.id) if text_sizes is not None else None
         if size is None and isinstance(item, Text):
             size = measure_text_size_mm(item.text)
+        g_visual = graph_visual_for(item.id) if graph_visual_for is not None and isinstance(item, Graph) else None
         old = previous.get(item.id) if previous is not None else None
-        gfx = old if isinstance(old, _FolicaShapeItem) and old.shows(item) else _FolicaShapeItem(item, items_by_id, size)
+        if isinstance(old, _FolicaShapeItem) and old.shows(item, g_visual):
+            gfx = old
+        else:
+            gfx = _FolicaShapeItem(item, items_by_id, size, g_visual)
         gfx.setZValue(float(z_idx))
         result[item.id] = gfx
     return result

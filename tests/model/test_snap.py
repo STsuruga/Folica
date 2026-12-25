@@ -54,6 +54,7 @@ def test_collect_targets_page_items_hidden_excluded_and_graph_frame() -> None:
     assert {0.0, 50.0, 100.0} <= set(targets.ys)
     # グラフの外側と軸枠の両方
     frame = graph_frame(graph, rendered)
+    assert frame is not None
     assert {50.0, 90.0, 130.0, frame.left, frame.cx, frame.right} <= set(targets.xs)
     assert {20.0, 50.0, 80.0, frame.top, frame.cy, frame.bottom} <= set(targets.ys)
     # 除外対象と非表示アイテムは含まれない
@@ -142,3 +143,31 @@ def test_arrow_connected_to_moving_item_is_not_a_target() -> None:
     page = Page(id="p1", name="論文", width=180.0, height=100.0, items=(b1, b2, arrow))
     without_arrow = Page(id="p1", name="論文", width=180.0, height=100.0, items=(b1, b2))
     assert collect_snap_targets(page, exclude_ids=("b1",)) == collect_snap_targets(without_arrow, exclude_ids=("b1",))
+
+
+def test_graph_without_rendered_frames_snaps_only_to_outer_box() -> None:
+    graph = Graph(id="g1", name="G", x=50.0, y=20.0, w=80.0, h=60.0, project="j1")
+    anchor = Box(id="a1", name="A", kind="rect", x=20.0, y=10.0, w=20.0, h=20.0)
+    page = Page(id="p1", name="論文", width=180.0, height=100.0, items=(anchor, graph))
+
+    for frames_arg in (None, {}):
+        targets = collect_snap_targets(page, exclude_ids=("a1",), graph_frames=frames_arg)
+        # ページ端/中心とグラフ外側(50, 90, 130 / 20, 50, 80)だけで、推定の軸枠は入らない
+        assert set(targets.xs) == {0.0, 50.0, 90.0, 130.0, 180.0}
+        assert set(targets.ys) == {0.0, 20.0, 50.0, 80.0, 100.0}
+
+    # 枠が無いグラフを動かしても、外側だけで吸い付く
+    res_outer = compute_move_snap(page, ("g1",), -9.5, 0.0, threshold_mm=2.0, graph_frames={})
+    assert res_outer.dx == pytest.approx(-10.0)
+    assert any(g.axis == "x" and g.value == pytest.approx(40.0) for g in res_outer.guides)
+
+    # 余白より小さく縮んで枠が消えるときは、存在しない枠の辺に吸い付かず線も出さない
+    tiny_target = Box(id="t1", name="T", kind="rect", x=18.0, y=10.0, w=1.0, h=10.0)
+    g_small = Graph(id="g2", name="G2", x=10.0, y=10.0, w=60.0, h=50.0, project="j1")
+    page_collapse = Page(id="p1", name="論文", width=180.0, height=100.0, items=(tiny_target, g_small))
+    # 左余白 14 + 右余白 6 = 20 mm。幅 14 mm(右端 24)では枠が消えるため、24-6=18 の枠線へは吸い付かない
+    rect_c, guides_c = compute_resize_snap(
+        page_collapse, g_small, "e", 24.5, 30.0, threshold_mm=1.5, graph_frames={"g2": (Rect(14.0, 3.0, 40.0, 35.0),)},
+    )
+    assert not any(gd.axis == "x" and gd.value == pytest.approx(18.0) for gd in guides_c)
+    assert rect_c.right == pytest.approx(24.5)

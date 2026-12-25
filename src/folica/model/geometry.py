@@ -96,17 +96,11 @@ def union_rects(rects: Iterable[Rect]) -> Rect:
     return Rect(min_x, min_y, max_x - min_x, max_y - min_y)
 
 
-def graph_frame(graph: Graph, rendered_frames: tuple[Rect, ...] | None = None) -> Rect:
-    """グラフの軸の枠(ページ座標 mm)を返す。描画結果が無ければ余白式で推定する。"""
-    if rendered_frames:
-        return union_rects(frame.translated(graph.x, graph.y) for frame in rendered_frames)
-    u = (graph.font_pt if graph.font_pt is not None else 8.0) * PT_TO_MM
-    return Rect(
-        graph.x + 4.3 * u,
-        graph.y + 0.8 * u,
-        max(5.0, graph.w - 5.1 * u),
-        max(5.0, graph.h - 4.2 * u),
-    )
+def graph_frame(graph: Graph, rendered_frames: tuple[Rect, ...] | None = None) -> Rect | None:
+    """描画結果の軸の枠(グラフ左上からの mm)をページ座標(mm)へ変換する。枠が無ければ None。"""
+    if not rendered_frames:
+        return None
+    return union_rects(frame.translated(graph.x, graph.y) for frame in rendered_frames)
 
 
 def estimate_text_size(rich: RichText) -> tuple[float, float]:

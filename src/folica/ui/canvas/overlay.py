@@ -402,13 +402,10 @@ class CanvasOverlay:
             else:
                 bounds = item_bounds(item, items_by_id=self._items_by_id, text_sizes=self._text_sizes)
                 self._add_rect(bounds, sel_pen, no_brush, OVERLAY_Z_BASE)
-            if isinstance(item, Graph):
-                if self._graph_frames is None:
-                    self._add_rect(graph_frame(item), frame_pen, no_brush, OVERLAY_Z_BASE + 1.0)
-                else:
-                    frames = self._graph_frames.get(item.id)
-                    if frames:
-                        self._add_rect(graph_frame(item, frames), frame_pen, no_brush, OVERLAY_Z_BASE + 1.0)
+            if isinstance(item, Graph) and self._graph_frames:
+                frame = graph_frame(item, self._graph_frames.get(item.id))
+                if frame is not None:
+                    self._add_rect(frame, frame_pen, no_brush, OVERLAY_Z_BASE + 1.0)
 
         for members in grouped.values():
             u_bounds = selection_bounds(members, items_by_id=self._items_by_id, text_sizes=self._text_sizes)
