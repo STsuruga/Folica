@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QSizePolicy, QToolButton, QVBoxLayout, QWidget
 
 from folica.model.document import Run
 
 from .symbols import MAX_RECENT, SYMBOL_GROUPS, recent_symbols, remember_symbol
 
-_COLUMNS = 14
+_COLUMNS = 10  # 横に長いと、小さい窓で、文字の左右の空きに入らない
 _GAP_PX = 10.0
 _EDGE_PX = 4.0
 _BUTTONS = (
@@ -154,11 +154,3 @@ class TextBar(QFrame):
         for name, checked in (("super", style.script == "super"), ("sub", style.script == "sub"),
                               ("bold", style.bold), ("italic", style.italic)):
             self.style_buttons[name].setChecked(checked)
-
-    def event(self, event: QEvent) -> bool:
-        # ボタンの間を押したとき、下の図に渡ると「外を押した」ことになり、編集が終わってしまう
-        if event.type() in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease, QEvent.Type.MouseButtonDblClick,
-                            QEvent.Type.MouseMove, QEvent.Type.Wheel):
-            event.accept()
-            return True
-        return super().event(event)
