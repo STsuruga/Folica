@@ -37,5 +37,13 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev]"
+      # 最初の画面は 1024×768 で、窓が 1280 の幅で開けない。画面の大きさに関わるテストが落ちるので広げる
+      - name: Set screen size
+        shell: powershell
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          [System.Windows.Forms.Screen]::PrimaryScreen.Bounds.ToString()
+          (New-Object System.Drawing.Text.InstalledFontCollection).Families.Name | Where-Object { $_ -match 'Gothic|Meiryo|Segoe UI|Mincho|Noto|ゴシック|明朝|メイリオ' }
       - name: Lint and test
         run: python scripts/check.py
