@@ -150,3 +150,14 @@ def test_long_or_markup_name_does_not_push_fields_out(qapp, name) -> None:
     heading = panel.props_heading_label
     assert heading.textFormat() == Qt.TextFormat.PlainText
     assert heading.text() == name if len(name) < 20 else heading.text() != name and heading.toolTip()
+
+
+def test_cards_do_not_stretch_after_a_taller_section(qapp) -> None:
+    window = _open(BOX, TEXT, selected=("t",))
+    card = next(c for c in window.inspector._sections["text"]._cards if c.isVisible())
+    before = card.height()
+    window.canvas_view.set_selected_ids(("b",))
+    QApplication.processEvents()
+    window.canvas_view.set_selected_ids(("t",))
+    QApplication.processEvents()
+    assert card.height() == before
