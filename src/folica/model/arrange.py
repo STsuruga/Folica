@@ -129,10 +129,28 @@ def has_graph_unit(
     return any(is_single_graph_unit(page, unit, ungrouped=ungrouped) for unit in units)
 
 
-def unit_is_locked(page: Page, unit: tuple[Id, ...]) -> bool:
-    """単位内にロックされた要素が 1 つでも含まれるか判定する。"""
+def unit_is_locked(page: Page, unit: tuple[Id, ...], *, ungrouped: bool = False) -> bool:
+    """単位内にロックされた要素が 1 つでも含まれるか判定する(通常選択時はまとまり内の非表示も見る)。"""
     by_id = {item.id: item for item in page.items}
-    return any(by_id[item_id].locked for item_id in unit if item_id in by_id)
+    if any(by_id[item_id].locked for item_id in unit if item_id in by_id):
+        return True
+    if not ungrouped:
+        groups = {by_id[item_id].group for item_id in unit if item_id in by_id and by_id[item_id].group is not None}
+        if groups and any(item.group in groups and item.locked for item in page.items):
+            return True
+    return False
+
+
+def _unit_move_ids(page: Page, unit: tuple[Id, ...], *, ungrouped: bool) -> tuple[Id, ...]:
+    """単位と一緒に動かす全 ID を返す(通常選択時は同じまとまりの隠したものも含める)。"""
+    if ungrouped:
+        return unit
+    by_id = {item.id: item for item in page.items}
+    groups = {by_id[item_id].group for item_id in unit if item_id in by_id and by_id[item_id].group is not None}
+    if not groups:
+        return unit
+    extra = tuple(item.id for item in page.items if item.hidden and item.group in groups and item.id not in unit)
+    return unit + extra
 
 
 def unit_label(page: Page, unit: tuple[Id, ...], *, ungrouped: bool = False) -> str:
@@ -237,6 +255,7 @@ def _plan_edge_align(
     op: AlignOp,
     *,
     use_page: bool,
+    ungrouped: bool,
 ) -> ArrangePlan:
     moves: dict[Id, tuple[float, float]] = {}
     targets: list[Rect] = []
@@ -248,7 +267,7 @@ def _plan_edge_align(
     }[op]
     for idx in range(start_idx, len(units)):
         unit = units[idx]
-        if unit_is_locked(page, unit):
+        if unit_is_locked(page, unit, ungrouped=ungrouped):
             continue
         urect = unit_rects[idx]
         if line_axis == "x":
@@ -258,7 +277,7 @@ def _plan_edge_align(
             cur = {"t": urect.top, "m": urect.cy, "b": urect.bottom}[op]
             dx, dy = 0.0, line_val - cur
         if abs(dx) > _EPS or abs(dy) > _EPS:
-            for item_id in unit:
+            for item_id in _unit_move_ids(page, unit, ungrouped=ungrouped):
                 moves[item_id] = (dx, dy)
             targets.append(urect.translated(dx, dy))
     line = SnapGuide(axis=line_axis, value=line_val) if moves else None
@@ -271,6 +290,7 @@ def _plan_distribute(
     unit_rects: list[Rect],
     *,
     horizontal: bool,
+    ungrouped: bool,
 ) -> ArrangePlan:
     ordered = sorted(
         range(len(units)),
@@ -289,10 +309,10 @@ def _plan_distribute(
         cur = urect.left if horizontal else urect.top
         delta = cursor - cur
         cursor += (urect.w if horizontal else urect.h) + gap
-        if unit_is_locked(page, unit) or abs(delta) <= _EPS:
+        if unit_is_locked(page, unit, ungrouped=ungrouped) or abs(delta) <= _EPS:
             continue
         dx, dy = (delta, 0.0) if horizontal else (0.0, delta)
-        for item_id in unit:
+        for item_id in _unit_move_ids(page, unit, ungrouped=ungrouped):
             moves[item_id] = (dx, dy)
         targets.append(urect.translated(dx, dy))
     return ArrangePlan(moves=moves, sizes={}, targets=tuple(targets), line=None)
@@ -314,7 +334,7 @@ def _plan_match_size(
     start_idx = 0 if use_page else 1
     for idx in range(start_idx, len(units)):
         unit = units[idx]
-        if len(unit) != 1 or unit_is_locked(page, unit):
+        if len(unit) != 1 or unit_is_locked(page, unit, ungrouped=ungrouped):
             continue
         item = by_id[unit[0]]
         if not isinstance(item, (Graph, Box)) or (not ungrouped and item.group is not None):
@@ -372,13 +392,13 @@ def plan_arrange(
     use_page = to_page or len(units) < 2
     ref = Rect(0.0, 0.0, page.width, page.height) if use_page else unit_rects[0]
     if op in ("dh", "dv"):
-        return _plan_distribute(page, units, unit_rects, horizontal=(op == "dh"))
+        return _plan_distribute(page, units, unit_rects, horizontal=(op == "dh"), ungrouped=ungrouped)
     if op in ("sw", "sh"):
         return _plan_match_size(
             page, by_id, units, unit_rects, ref,
             match_width=(op == "sw"), use_page=use_page, ungrouped=ungrouped,
         )
-    return _plan_edge_align(page, units, unit_rects, ref, op, use_page=use_page)
+    return _plan_edge_align(page, units, unit_rects, ref, op, use_page=use_page, ungrouped=ungrouped)
 
 
 def apply_arrange(doc: Document, page_id: Id, plan: ArrangePlan) -> Document:

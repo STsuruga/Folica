@@ -148,7 +148,8 @@ def compute_move_snap(
     """移動対象の外接矩形(およびグラフの軸枠)を候補に吸い付き補正する。"""
     moving_set = set(moving_ids)
     items_by_id = {item.id: item for item in page.items}
-    moving_items = [item for item in page.items if item.id in moving_set]
+    # まとまりと一緒に動く隠した要素は、外側の枠・吸い付き計算には入れない。
+    moving_items = [item for item in page.items if item.id in moving_set and not item.hidden]
     if not moving_items:
         return SnapResult(dx=raw_dx, dy=raw_dy, guides=())
 
