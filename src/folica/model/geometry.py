@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
 
@@ -11,6 +11,9 @@ from folica.model.document import Arrow, Box, Curve, Graph, Id, Item, Page, Rich
 
 PT_TO_MM = 25.4 / 72.0
 MIN_ITEM_SIZE_MM = 4.0
+MIN_CURVE_SPAN_MM = 0.1
+Point = tuple[float, float]
+CubicSegment = tuple[Point, Point, Point, Point]
 _INV_SQRT2 = math.sqrt(0.5)
 _OCTANT_DIRS: tuple[tuple[float, float], ...] = (
     (1.0, 0.0),
@@ -169,11 +172,7 @@ def _raw_item_rect(item: Item, text_sizes: Mapping[Id, tuple[float, float]] | No
         min_y, max_y = min(item.y1, item.y2), max(item.y1, item.y2)
         return Rect(min_x, min_y, max_x - min_x, max_y - min_y)
     if isinstance(item, Curve):
-        xs = [p[0] for p in item.points]
-        ys = [p[1] for p in item.points]
-        min_x, max_x = min(xs), max(xs)
-        min_y, max_y = min(ys), max(ys)
-        return Rect(min_x, min_y, max_x - min_x, max_y - min_y)
+        return curve_bounds(item.points, item.closed)
     raise ValueError(f"要素「{item.name}」({item.id})の範囲計算に対応していません。")
 
 
@@ -372,3 +371,122 @@ def constrain_angle_45(
     octant = round(math.atan2(dy, dx) / (math.pi / 4.0)) % 8
     ux, uy = _OCTANT_DIRS[octant]
     return (origin[0] + dist * ux, origin[1] + dist * uy)
+
+
+def curve_segments(points: Sequence[Point], closed: bool) -> tuple[CubicSegment, ...]:
+    """点列から Catmull-Rom 相当の 3 次ベジェ区間 (p1, c1, c2, p2) を返す。"""
+    count = len(points)
+    if count < 2:
+        return ()
+
+    def _at(index: int) -> Point:
+        return points[index % count] if closed else points[max(0, min(count - 1, index))]
+
+    segs: list[CubicSegment] = []
+    for i in range(count if closed else count - 1):
+        p0, p1, p2, p3 = _at(i - 1), _at(i), _at(i + 1), _at(i + 2)
+        c1 = (p1[0] + (p2[0] - p0[0]) / 6.0, p1[1] + (p2[1] - p0[1]) / 6.0)
+        c2 = (p2[0] - (p3[0] - p1[0]) / 6.0, p2[1] - (p3[1] - p1[1]) / 6.0)
+        segs.append((p1, c1, c2, p2))
+    return tuple(segs)
+
+
+def _cubic_1d_eval(p0: float, c1: float, c2: float, p3: float, t: float) -> float:
+    mt = 1.0 - t
+    return ((mt * mt * mt) * p0) + (3.0 * mt * mt * t * c1) + (3.0 * mt * t * t * c2) + ((t * t * t) * p3)
+
+
+def eval_cubic(p0: Point, c1: Point, c2: Point, p3: Point, t: float) -> Point:
+    """3 次ベジェ曲線上のパラメータ t ∈ [0, 1] の座標を返す。"""
+    return (_cubic_1d_eval(p0[0], c1[0], c2[0], p3[0], t), _cubic_1d_eval(p0[1], c1[1], c2[1], p3[1], t))
+
+
+def _cubic_1d_bounds(p0: float, c1: float, c2: float, p3: float) -> tuple[float, float]:
+    lo, hi = min(p0, p3), max(p0, p3)
+    v0, v1, v2 = c1 - p0, c2 - c1, p3 - c2
+    a, b, c = v0 - 2.0 * v1 + v2, 2.0 * (v1 - v0), v0
+    roots: list[float] = []
+    if abs(a) <= 1e-12:
+        if abs(b) > 1e-12:
+            roots.append(-c / b)
+    else:
+        disc = b * b - 4.0 * a * c
+        if disc >= 0.0:
+            sq = math.sqrt(disc)
+            roots.extend(((-b - sq) / (2.0 * a), (-b + sq) / (2.0 * a)))
+    for t in roots:
+        if 0.0 < t < 1.0:
+            val = _cubic_1d_eval(p0, c1, c2, p3, t)
+            lo, hi = min(lo, val), max(hi, val)
+    return (lo, hi)
+
+
+def curve_bounds(points: Sequence[Point], closed: bool) -> Rect:
+    """3 次曲線の極値まで含めた外接矩形(線の太さは含まない)を返す。"""
+    if not points:
+        raise ValueError("曲線の点が空のため範囲を計算できません。")
+    segs = curve_segments(points, closed)
+    if not segs:
+        return Rect(points[0][0], points[0][1], 0.0, 0.0)
+    min_x, max_x = math.inf, -math.inf
+    min_y, max_y = math.inf, -math.inf
+    for p1, c1, c2, p2 in segs:
+        x0, x1 = _cubic_1d_bounds(p1[0], c1[0], c2[0], p2[0])
+        y0, y1 = _cubic_1d_bounds(p1[1], c1[1], c2[1], p2[1])
+        min_x, max_x = min(min_x, x0), max(max_x, x1)
+        min_y, max_y = min(min_y, y0), max(max_y, y1)
+    return Rect(min_x, min_y, max_x - min_x, max_y - min_y)
+
+
+def curve_has_nonzero_span(points: Sequence[Point], min_span: float = MIN_CURVE_SPAN_MM) -> bool:
+    """点列がすべて同じ場所に重なっていないか(広がりが min_span 以上か)返す。"""
+    if len(points) < 2:
+        return False
+    x0, y0 = points[0]
+    return max(math.hypot(px - x0, py - y0) for px, py in points[1:]) >= min_span
+
+
+def curve_nearest_point(
+    points: Sequence[Point],
+    closed: bool,
+    target: Point,
+    *,
+    samples_per_segment: int = 32,
+) -> tuple[int, float, Point, float] | None:
+    """曲線上で target に最も近い (区間番号, t, 曲線上の座標, 距離 mm) を返す。"""
+    segs = curve_segments(points, closed)
+    if not segs:
+        return None
+    px, py = target
+    best_seg, best_t, best_dist = 0, 0.0, math.inf
+    steps = max(8, samples_per_segment)
+    for seg_idx, (p1, c1, c2, p2) in enumerate(segs):
+        prev = p1
+        for step in range(1, steps + 1):
+            t1 = step / steps
+            curr = eval_cubic(p1, c1, c2, p2, t1)
+            vx, vy = curr[0] - prev[0], curr[1] - prev[1]
+            len_sq = vx * vx + vy * vy
+            u = 0.0 if len_sq <= 1e-12 else max(0.0, min(1.0, ((px - prev[0]) * vx + (py - prev[1]) * vy) / len_sq))
+            dist = math.hypot(px - (prev[0] + u * vx), py - (prev[1] + u * vy))
+            if dist < best_dist:
+                best_dist = dist
+                best_seg = seg_idx
+                best_t = (step - 1 + u) / steps
+            prev = curr
+
+    # 最寄り区間の近傍を黄金分割探索で詰めて、曲線上の正確な点と距離を得る
+    p1, c1, c2, p2 = segs[best_seg]
+    lo, hi = max(0.0, best_t - 1.0 / steps), min(1.0, best_t + 1.0 / steps)
+    inv_phi = (math.sqrt(5.0) - 1.0) / 2.0
+    for _ in range(12):
+        m1 = hi - inv_phi * (hi - lo)
+        m2 = lo + inv_phi * (hi - lo)
+        q1, q2 = eval_cubic(p1, c1, c2, p2, m1), eval_cubic(p1, c1, c2, p2, m2)
+        if (q1[0] - px) ** 2 + (q1[1] - py) ** 2 <= (q2[0] - px) ** 2 + (q2[1] - py) ** 2:
+            hi = m2
+        else:
+            lo = m1
+    final_t = (lo + hi) / 2.0
+    final_pt = eval_cubic(p1, c1, c2, p2, final_t)
+    return (best_seg, final_t, final_pt, math.hypot(final_pt[0] - px, final_pt[1] - py))
