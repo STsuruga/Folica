@@ -28,9 +28,24 @@ def choose_save_path(parent: QWidget, current_file: Path | None) -> Path | None:
     if not selected:
         return None
     target = Path(selected)
-    if not target.suffix:
-        target = target.with_suffix(".folica")
-    return target
+    if target.suffix.lower() == ".folica":
+        return target
+    # 名前を足した後の行き先は、ファイル選択の画面では上書きの確認がされていない。
+    target = target.with_name(f"{target.name}.folica")
+    return target if not target.exists() or ask_overwrite(parent, target) else None
+
+
+def ask_overwrite(parent: QWidget, target: Path) -> bool:
+    """すでにあるファイルを置き換えてよいか聞く。"""
+    box = QMessageBox(
+        QMessageBox.Icon.Warning, "Folica", f"「{target.name}」はすでにあります。置き換えますか？", parent=parent,
+    )
+    replace_btn = box.addButton("置き換える", QMessageBox.ButtonRole.DestructiveRole)
+    cancel_btn = box.addButton("やめる", QMessageBox.ButtonRole.RejectRole)
+    box.setDefaultButton(cancel_btn)
+    box.setEscapeButton(cancel_btn)
+    box.exec()
+    return box.clickedButton() is replace_btn
 
 
 def ask_unsaved_choice(parent: QWidget) -> UnsavedChoice:

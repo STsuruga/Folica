@@ -268,6 +268,11 @@ class _FolicaShapeItem(QGraphicsItem):
         self.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
         self._bounds = self._compute_bounding_rect()
 
+    def shows(self, item: Item) -> bool:
+        """この絵が item をそのまま表しているか。つながった矢印は相手しだいで変わるので使い回さない。"""
+        connected = isinstance(item, Arrow) and (item.from_id is not None or item.to_id is not None)
+        return self._item is item and not connected
+
     def _compute_bounding_rect(self) -> QRectF:
         item = self._item
         if isinstance(item, Arrow):
@@ -316,8 +321,12 @@ def build_page_item_graphics(
     page: Page,
     *,
     text_sizes: Mapping[Id, tuple[float, float]] | None = None,
+    previous: Mapping[Id, QGraphicsItem] | None = None,
 ) -> dict[Id, QGraphicsItem]:
-    """ページ内の表示対象(hidden=False)要素を QGraphicsItem の辞書に変換する。"""
+    """ページ内の表示対象(hidden=False)要素を QGraphicsItem の辞書に変換する。
+
+    previous に、中身の変わらない要素の絵があれば、作り直さずに使う。
+    """
     items_by_id = {existing.id: existing for existing in page.items}
     result: dict[Id, QGraphicsItem] = {}
     for z_idx, item in enumerate(page.items):
@@ -326,7 +335,8 @@ def build_page_item_graphics(
         size = text_sizes.get(item.id) if text_sizes is not None else None
         if size is None and isinstance(item, Text):
             size = measure_text_size_mm(item.text)
-        gfx = _FolicaShapeItem(item, items_by_id, size)
+        old = previous.get(item.id) if previous is not None else None
+        gfx = old if isinstance(old, _FolicaShapeItem) and old.shows(item) else _FolicaShapeItem(item, items_by_id, size)
         gfx.setZValue(float(z_idx))
         result[item.id] = gfx
     return result

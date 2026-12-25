@@ -154,6 +154,7 @@ class PageTabBar(QFrame):
             btn.setProperty("role", "pageTab")
             btn.setProperty("active", page.id == current_page_id)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setFocusPolicy(Qt.FocusPolicy.TabFocus)
             btn.clicked.connect(lambda _checked=False, pid=page.id: self.page_selected.emit(pid))
             btn.style().unpolish(btn)
             btn.style().polish(btn)

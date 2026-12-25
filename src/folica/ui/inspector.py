@@ -17,9 +17,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from folica.model.document import Page
+from folica.model.document import MAX_PAGE_SIZE_MM, Page
 
-_ERROR_POSITIVE = "0 より大きい数を入れてください"
+_ERROR_RANGE = f"0 より大きく、{MAX_PAGE_SIZE_MM:g} までの数を入れてください"
 
 
 def _format_mm(value: float) -> str:
@@ -27,12 +27,12 @@ def _format_mm(value: float) -> str:
     return "0" if text in ("", "-0") else text
 
 
-def _parse_positive(raw: str) -> float | None:
+def _parse_page_size(raw: str) -> float | None:
     try:
         value = float(raw.strip())
     except ValueError:
         return None
-    if not math.isfinite(value) or value <= 0:
+    if not 0 < value <= MAX_PAGE_SIZE_MM:
         return None
     return value
 
@@ -188,26 +188,32 @@ class InspectorPanel(QFrame):
         self.page_error_label.clear()
         self.page_error_label.hide()
 
-    def _commit_dimension(self, field: str) -> None:
+    def commit_pending(self) -> bool:
+        """打ちかけの値を確定する。使えない値だったら False(理由は欄に出る)。"""
+        fields = (("width", self.width_input), ("height", self.height_input))
+        return all(self._commit_dimension(field) for field, widget in fields if widget.isModified())
+
+    def _commit_dimension(self, field: str) -> bool:
         if self._syncing or self._page is None:
-            return
+            return True
         widget = self.width_input if field == "width" else self.height_input
         prev = self._page.width if field == "width" else self._page.height
-        parsed = _parse_positive(widget.text())
+        parsed = _parse_page_size(widget.text())
         if parsed is None:
             self._set_error(widget, True)
-            self.page_error_label.setText(_ERROR_POSITIVE)
+            self.page_error_label.setText(_ERROR_RANGE)
             self.page_error_label.show()
             self._syncing = True
             widget.setText(_format_mm(prev))
             self._syncing = False
-            return
-        if math.isclose(parsed, prev, rel_tol=0.0, abs_tol=1e-9):
-            return
+            return False
         self._clear_field_error(widget)
+        if math.isclose(parsed, prev, rel_tol=0.0, abs_tol=1e-9):
+            return True
         new_w = parsed if field == "width" else self._page.width
         new_h = parsed if field == "height" else self._page.height
         self.page_size_committed.emit(new_w, new_h)
+        return True
 
     def set_page(self, page: Page | None) -> None:
         """表示対象ページの情報を反映し、エラー状態を初期化する。"""

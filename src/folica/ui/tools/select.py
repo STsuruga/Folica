@@ -80,6 +80,7 @@ class SelectTool:
         self._resize_orig_rect: Rect | None = None
         self._marquee_base_ids: tuple[str, ...] = ()
         self._marquee_shift = False
+        self._selection_before: tuple[str, ...] = ()
         self._changed = False
 
     @property
@@ -181,6 +182,7 @@ class SelectTool:
             return True
 
         self._marquee_shift = shift
+        self._selection_before = self._view.selected_ids
         if shift:
             self._marquee_base_ids = self._view.selected_ids
         else:
@@ -352,12 +354,14 @@ class SelectTool:
 
     def cancel(self) -> bool:
         """ドラッグ中ならプレビューを破棄して元に戻す。ドラッグ中でなければ False。"""
-        was_dragging = self.is_dragging
+        was_dragging, was_marquee, before = self.is_dragging, self._mode == "marquee", self._selection_before
         orig_page = self._orig_page
         self._reset_state()
         self._view.overlay_layer.clear_feedback()
         if was_dragging and orig_page is not None:
             self._view.render_preview_page(orig_page)
+            if was_marquee:
+                self._view.set_selected_ids(before)
             self._view.viewport().unsetCursor()
             return True
         return False

@@ -6,7 +6,7 @@ import math
 from collections.abc import Iterable
 
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QBrush, QColor, QFocusEvent, QFont, QKeyEvent, QMouseEvent, QPainter, QPen, QShowEvent, QTransform, QWheelEvent
+from PySide6.QtGui import QBrush, QColor, QFocusEvent, QFont, QKeyEvent, QMouseEvent, QPainter, QPen, QResizeEvent, QTransform, QWheelEvent
 from PySide6.QtWidgets import (
     QFrame,
     QGraphicsItem,
@@ -72,7 +72,7 @@ class PageCanvasView(QGraphicsView):
         self._selected_ids: tuple[str, ...] = ()
         self._active_tool_name = "select"
         self._item_graphics: dict[str, QGraphicsItem] = {}
-        self._fitted_once = False
+        self._auto_fit = True  # 自分で拡大・移動するまでは、窓の大きさに合わせ続ける
         self._pan_key_active = False
         self._panning = False
         self._pan_last_pos: QPoint | None = None
@@ -153,6 +153,8 @@ class PageCanvasView(QGraphicsView):
         target = next((p for p in doc.pages if p.id == page_id), None)
         if target is None:
             raise KeyError(f"ページ ID「{page_id}」が見つかりません。")
+        # 引いている途中に中身が変わったら、古い中身をもとにした続きをさせない(消したものがよみがえる)。
+        self.cancel_active_interaction()
         self._document = doc
         self._page_id = page_id
         self._apply_page(target, fit=fit)
@@ -244,13 +246,15 @@ class PageCanvasView(QGraphicsView):
         self._slide_guide_group.setVisible(True)
 
     def _rebuild_items(self, page: Page) -> dict[str, tuple[float, float]]:
-        for gfx in self._item_graphics.values():
-            if gfx.scene() is self._scene:
-                self._scene.removeItem(gfx)
+        previous = self._item_graphics
         text_sizes = self.measure_page_text_sizes(page)
-        self._item_graphics = build_page_item_graphics(page, text_sizes=text_sizes)
+        self._item_graphics = build_page_item_graphics(page, text_sizes=text_sizes, previous=previous)
+        for item_id, gfx in previous.items():
+            if self._item_graphics.get(item_id) is not gfx:
+                self._scene.removeItem(gfx)
         for gfx in self._item_graphics.values():
-            self._scene.addItem(gfx)
+            if gfx.scene() is not self._scene:
+                self._scene.addItem(gfx)
         return text_sizes
 
     def _sync_overlay_selection(self, text_sizes: dict[str, tuple[float, float]] | None = None) -> None:
@@ -272,6 +276,7 @@ class PageCanvasView(QGraphicsView):
         """指定倍率(1.0 = 100%)へ拡大縮小し、アンカー位置を固定する。"""
         if not math.isfinite(zoom):
             return self.zoom_factor
+        self._auto_fit = False
         clamped = max(MIN_ZOOM, min(MAX_ZOOM, float(zoom)))
         vp = self.viewport().size()
         anchor = anchor_viewport_pos if anchor_viewport_pos is not None else QPointF(vp.width() / 2.0, vp.height() / 2.0)
@@ -303,7 +308,7 @@ class PageCanvasView(QGraphicsView):
             final_scale = max(MIN_ZOOM, min(MAX_ZOOM, scale / MM_TO_PX_BASE)) * MM_TO_PX_BASE
             self.setTransform(QTransform.fromScale(final_scale, final_scale))
             self.centerOn(self._page.width / 2.0, self._page.height / 2.0)
-            self._fitted_once = True
+            self._auto_fit = True
             self._overlay.refresh_scale(self.px_per_mm)
         self.zoom_changed.emit(self.zoom_factor)
         return self.zoom_factor
@@ -314,9 +319,9 @@ class PageCanvasView(QGraphicsView):
         self._pan_last_pos = None
         self.viewport().unsetCursor()
 
-    def showEvent(self, event: QShowEvent) -> None:
-        super().showEvent(event)
-        if self._page is not None and not self._fitted_once:
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        if self._auto_fit and self._page is not None:
             self.fit_page()
 
     def wheelEvent(self, event: QWheelEvent) -> None:
@@ -325,6 +330,7 @@ class PageCanvasView(QGraphicsView):
             self.zoom_at(1.15 ** (delta / 120.0), event.position())
             event.accept()
             return
+        self._auto_fit = False
         super().wheelEvent(event)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
@@ -351,6 +357,7 @@ class PageCanvasView(QGraphicsView):
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if self._pan_key_active and event.button() == Qt.MouseButton.LeftButton:
             self._panning = True
+            self._auto_fit = False
             self._pan_last_pos = event.position().toPoint()
             self.viewport().setCursor(Qt.CursorShape.ClosedHandCursor)
             event.accept()

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 from PySide6.QtCore import QSize
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QIcon
 
 from folica.ui.icons import available_icons, load_icon, render_icon_pixmap
 
@@ -136,3 +136,10 @@ def test_render_icon_pixmap_rejects_missing_or_traversal(qapp, bad_name: str) ->
 def test_render_icon_pixmap_rejects_invalid_size_or_dpr(qapp, size: int, dpr: float) -> None:
     with pytest.raises(ValueError):
         render_icon_pixmap("rect", size=size, dpr=dpr)
+
+
+def test_disabled_icon_uses_the_given_color(qapp) -> None:
+    icon = load_icon("plus", size=20, color="#FFFFFF", dpr=1.0, disabled_color="#373E46")
+    image = icon.pixmap(20, 20, QIcon.Mode.Disabled).toImage()
+    solid = {image.pixelColor(x, y).name() for x in range(20) for y in range(20) if image.pixelColor(x, y).alpha() == 255}
+    assert solid == {"#373e46"}

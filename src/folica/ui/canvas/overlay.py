@@ -28,6 +28,7 @@ ACCENT_GUIDE_COLOR = "#DB2777"
 MARQUEE_FILL_COLOR = QColor(0x25, 0x63, 0xEB, 0x26)
 HANDLE_SIZE_PX = 7.0
 HANDLE_HIT_RADIUS_PX = 7.0
+HANDLE_HIT_RADIUS_MIN_PX = 3.0
 OVERLAY_Z_BASE = 1000.0
 
 _HANDLE_FRACTIONS: tuple[tuple[HandleName, float, float], ...] = (
@@ -203,11 +204,16 @@ class CanvasOverlay:
         self._rebuild()
 
     def hit_test_handle(self, point_mm: tuple[float, float], px_per_mm: float) -> HandleName | None:
-        """ハンドル中心から画面距離 7 px 以内の最寄りハンドル名を返す。"""
+        """ハンドル中心から画面距離 7 px 以内の最寄りハンドル名を返す。
+
+        小さい図形では範囲を狭め、真ん中を引いて動かせる所を残す。
+        """
         if not math.isfinite(px_per_mm) or px_per_mm <= 0.0 or not self._handle_positions:
             return None
         best_handle: HandleName | None = None
-        best_dist = HANDLE_HIT_RADIUS_PX
+        (left, top), (right, bottom) = self._handle_positions["nw"], self._handle_positions["se"]
+        short_side_px = min(right - left, bottom - top) * px_per_mm
+        best_dist = max(HANDLE_HIT_RADIUS_MIN_PX, min(HANDLE_HIT_RADIUS_PX, short_side_px / 3.0))
         px, py = point_mm
         for handle, (hx, hy) in self._handle_positions.items():
             dist_px = math.hypot((px - hx) * px_per_mm, (py - hy) * px_per_mm)

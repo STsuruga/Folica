@@ -53,10 +53,17 @@ def render_icon_pixmap(name: str, size: int = 20, color: str = "#56606A", dpr: f
     return pixmap
 
 
-def load_icon(name: str, size: int = 20, color: str = "#56606A", dpr: float | None = None) -> QIcon:
-    """高 DPI 用の解像度をまとめて登録した QIcon を返す。"""
+def load_icon(
+    name: str, size: int = 20, color: str = "#56606A", dpr: float | None = None, *, disabled_color: str | None = None,
+) -> QIcon:
+    """高 DPI 用の解像度をまとめて登録した QIcon を返す。
+
+    disabled_color が無いと Qt が押せないときの色を決め、暗い配色ではかえって明るく見える。
+    """
     icon = QIcon()
     scales = _DEFAULT_DPRS if dpr is None else (dpr,)
     for scale in scales:
         icon.addPixmap(render_icon_pixmap(name, size=size, color=color, dpr=scale))
+        if disabled_color is not None:
+            icon.addPixmap(render_icon_pixmap(name, size=size, color=disabled_color, dpr=scale), QIcon.Mode.Disabled)
     return icon

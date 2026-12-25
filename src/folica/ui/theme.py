@@ -108,6 +108,7 @@ QWidget {{ font-family: {font_family}; color: {p.text}; }}
 QMainWindow {{ background-color: {p.bg}; }}
 QFrame#headerBar, QFrame#statusBarRow {{ background-color: {p.chrome}; border: none; }}
 QFrame#toolRail, QScrollArea#toolRailScroll, QWidget#toolRailContent {{ background-color: {p.chrome}; border: none; }}
+QAbstractScrollArea::corner {{ background: transparent; border: none; }}
 QFrame#centerArea {{ background-color: {p.bg}; border: none; }}
 
 QLabel#logoBadge {{

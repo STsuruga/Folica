@@ -254,3 +254,16 @@ def test_select_tool_is_active_by_default_and_shows_hint_on_click(qapp) -> None:
     assert not window.toast_label.isVisible()
     assert "まだ作っていません" not in window.status_message_label.text()
     assert "クリックで選ぶ" in window.status_message_label.text()
+
+
+def test_clicking_buttons_leaves_keys_working_on_the_page(qapp) -> None:
+    window = MainWindow()
+    window.show()
+    QApplication.processEvents()
+    assert window.focusWidget() is window.canvas_view
+    for button in window.findChildren(QPushButton) + window.findChildren(QToolButton):
+        assert not button.focusPolicy() & Qt.FocusPolicy.ClickFocus, button.text() or button.toolTip()
+
+    window.inspector.width_input.setFocus()
+    window.select_page(window.current_page_id)
+    assert window.focusWidget() is window.canvas_view

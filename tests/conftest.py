@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 
 import pytest
+from PySide6.QtCore import QEvent
 
 
 @pytest.fixture(scope="session")
@@ -40,4 +41,6 @@ def _cleanup_top_level_widgets():
         # 未保存変更の確認ダイアログが後処理で開いて止まらないよう、close() せず破棄する
         widget.hide()
         widget.deleteLater()
+    # processEvents だけでは deleteLater が実行されず、窓がたまってテストが進むほど遅くなる
+    app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     app.processEvents()

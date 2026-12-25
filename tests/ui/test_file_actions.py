@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtTest import QTest
@@ -11,6 +12,8 @@ from PySide6.QtWidgets import QApplication
 
 from folica.model.document import Box, Project
 from folica.model.edit import add_item, add_project
+from folica.model.storage import load_document
+from folica.ui import file_ops
 from folica.ui.main_window import MainWindow
 
 
@@ -179,3 +182,58 @@ def test_close_event_dirty_save_success_cancel_and_failure(qapp, tmp_path: Path,
     assert ev_ok_save.isAccepted()
     assert target.is_file()
     assert not window.history.is_dirty
+
+
+def _type_width(window: MainWindow, text: str) -> None:
+    edit = window.inspector.width_input
+    edit.selectAll()
+    QTest.keyClicks(edit, text)
+
+
+def test_value_being_typed_is_saved(qapp, tmp_path: Path) -> None:
+    window = MainWindow()
+    window.show()
+    path = tmp_path / "図.folica"
+    _type_width(window, "150")
+    assert window.save_file_as(path) is True
+    assert load_document(path).pages[0].width == 150.0
+
+
+def test_unusable_value_being_typed_stops_saving(qapp, tmp_path: Path) -> None:
+    window = MainWindow()
+    window.show()
+    path = tmp_path / "図.folica"
+    _type_width(window, "0")
+    assert window.save_file_as(path) is False
+    assert not path.exists()
+    assert window.inspector.page_error_label.text()
+
+
+def test_closing_with_value_being_typed_asks_to_save(qapp, monkeypatch) -> None:
+    window = MainWindow()
+    window.show()
+    asked: list[bool] = []
+    monkeypatch.setattr(window, "_ask_unsaved_choice", lambda: asked.append(True) or "cancel")
+    _type_width(window, "150")
+    event = QCloseEvent()
+    window.closeEvent(event)
+    assert asked == [True]
+    assert not event.isAccepted()
+
+
+@pytest.mark.parametrize(
+    ("typed", "expected"),
+    [("図", "図.folica"), ("図.v1", "図.v1.folica"), ("図.folica", "図.folica"), ("図.FOLICA", "図.FOLICA")],
+)
+def test_save_name_always_gets_the_extension(qapp, tmp_path: Path, monkeypatch, typed: str, expected: str) -> None:
+    monkeypatch.setattr(file_ops.QFileDialog, "getSaveFileName", lambda *_a, **_k: (str(tmp_path / typed), ""))
+    assert file_ops.choose_save_path(None, None) == tmp_path / expected
+
+
+def test_save_asks_before_replacing_when_extension_was_added(qapp, tmp_path: Path, monkeypatch) -> None:
+    (tmp_path / "図.folica").write_bytes(b"old")
+    monkeypatch.setattr(file_ops.QFileDialog, "getSaveFileName", lambda *_a, **_k: (str(tmp_path / "図"), ""))
+    monkeypatch.setattr(file_ops, "ask_overwrite", lambda *_a: False)
+    assert file_ops.choose_save_path(None, None) is None
+    monkeypatch.setattr(file_ops, "ask_overwrite", lambda *_a: True)
+    assert file_ops.choose_save_path(None, None) == tmp_path / "図.folica"

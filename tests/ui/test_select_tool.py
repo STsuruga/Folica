@@ -8,7 +8,7 @@ from PySide6.QtGui import QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from folica.model.document import Box, Document, Graph, Page, Project
+from folica.model.document import Arrow, Box, Document, Graph, Page, Project
 from folica.model.geometry import graph_frame, item_bounds
 from folica.ui.main_window import MainWindow
 
@@ -359,3 +359,72 @@ def test_shortcuts_and_text_input_focus_protection(qapp) -> None:
     QTest.keyClick(view, Qt.Key.Key_Delete)
     assert len(window.current_page.items) == 2
     assert window.selected_ids == ()
+
+
+def _press_and_move(window: MainWindow, start: QPoint, end: QPoint) -> None:
+    _send_mouse(window, QEvent.Type.MouseButtonPress, start)
+    _send_mouse(window, QEvent.Type.MouseMove, end, button=Qt.MouseButton.NoButton)
+
+
+def _release(window: MainWindow, pos: QPoint) -> None:
+    _send_mouse(window, QEvent.Type.MouseButtonRelease, pos, buttons=Qt.MouseButton.NoButton)
+
+
+def test_delete_or_undo_while_dragging_is_not_reverted_on_release(qapp) -> None:
+    b = Box(id="b1", name="箱", kind="rect", x=20.0, y=20.0, w=30.0, h=20.0)
+    window = _make_window_with_items((b,))
+    start, end = _vp_point(window, 35.0, 30.0), _vp_point(window, 70.0, 55.0)
+
+    _press_and_move(window, start, end)
+    QTest.keyClick(window.canvas_view, Qt.Key.Key_Delete)
+    _release(window, end)
+    assert window.current_page.items == ()
+
+    assert window.undo()
+    window.canvas_view.set_selected_ids(("b1",))
+    window.nudge_selected(5.0, 0.0)
+    start = _vp_point(window, 40.0, 30.0)
+    _press_and_move(window, start, end)
+    assert window.undo()
+    _release(window, end)
+    assert window.current_page.items == (b,)
+    assert window.history.can_redo
+
+
+def test_escape_during_marquee_restores_previous_selection(qapp) -> None:
+    b1 = Box(id="b1", name="1", kind="rect", x=20.0, y=20.0, w=20.0, h=10.0)
+    b2 = Box(id="b2", name="2", kind="rect", x=80.0, y=20.0, w=20.0, h=10.0)
+    window = _make_window_with_items((b1, b2))
+    window.canvas_view.set_selected_ids(("b1",))
+    _press_and_move(window, _vp_point(window, 70.0, 10.0), _vp_point(window, 110.0, 40.0))
+    assert window.selected_ids == ("b2",)
+    QTest.keyClick(window.canvas_view, Qt.Key.Key_Escape)
+    assert window.selected_ids == ("b1",)
+
+
+def test_small_item_can_still_be_moved_by_its_center(qapp) -> None:
+    b = Box(id="b1", name="小", kind="rect", x=50.0, y=50.0, w=4.0, h=4.0)
+    window = _make_window_with_items((b,))
+    window.canvas_view.set_zoom(0.6)  # 画面で約 9 px
+    window.canvas_view.set_selected_ids(("b1",))
+    overlay, scale = window.canvas_view.overlay_layer, window.canvas_view.px_per_mm
+    assert overlay.hit_test_handle((52.0, 52.0), scale) is None
+    assert overlay.hit_test_handle((54.0, 54.0), scale) == "se"
+
+
+def test_unchanged_items_keep_their_graphics_while_dragging(qapp) -> None:
+    b1 = Box(id="b1", name="1", kind="rect", x=20.0, y=20.0, w=20.0, h=10.0)
+    b2 = Box(id="b2", name="2", kind="rect", x=80.0, y=20.0, w=20.0, h=10.0)
+    arrow = Arrow(id="r1", name="矢印", x1=0.0, y1=0.0, x2=1.0, y2=1.0, from_id="b1", to_id="b2")
+    window = _make_window_with_items((b1, b2, arrow))
+    before = window.canvas_view.item_graphics
+    end = _vp_point(window, 40.0, 60.0)
+    _press_and_move(window, _vp_point(window, 30.0, 25.0), end)
+    after = window.canvas_view.item_graphics
+    assert after["b2"] is before["b2"]
+    assert after["b1"] is not before["b1"]
+    # つながった矢印は、相手が動くと描き直す
+    assert after["r1"].boundingRect() != before["r1"].boundingRect()
+    assert {i for i, g in after.items() if g.scene() is not None} == {"b1", "b2", "r1"}
+    assert before["b1"].scene() is None and before["r1"].scene() is None
+    _release(window, end)

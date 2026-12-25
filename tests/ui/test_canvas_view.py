@@ -192,3 +192,22 @@ def test_space_drag_pans_canvas(qapp) -> None:
 
     assert hbar.value() == start_h + 80
     assert vbar.value() == start_v + 60
+
+
+def test_page_fits_window_until_user_zooms(qapp) -> None:
+    window = MainWindow()
+    window.resize(1280, 720)
+    window.show()
+    QApplication.processEvents()
+    view = window.canvas_view
+    opened = view.zoom_factor
+    assert view.fit_page() == pytest.approx(opened)
+
+    window.resize(1600, 900)
+    QApplication.processEvents()
+    assert view.zoom_factor > opened
+
+    view.set_zoom(2.0)
+    window.resize(1280, 720)
+    QApplication.processEvents()
+    assert view.zoom_factor == pytest.approx(2.0)
