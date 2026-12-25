@@ -1,0 +1,228 @@
+"""Folica の配色定義とスタイルシート生成。"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Literal
+
+from PySide6.QtWidgets import QApplication
+
+ThemeName = Literal["light", "dark"]
+
+
+@dataclass(frozen=True)
+class ThemePalette:
+    """画面全体の配色。明るい配色でも暗い配色でもページ背景は白に固定する。"""
+
+    name: ThemeName
+    bg: str
+    surface: str
+    surface2: str
+    chrome: str
+    border: str
+    strong: str
+    text: str
+    sub: str
+    muted: str
+    accent: str
+    on_accent: str
+    soft: str
+    warn: str
+    danger: str
+    selection: str
+    page_bg: str
+    page_border: str
+
+
+# docs/mockup/template.html 先頭の CSS 変数と一致させる
+LIGHT_PALETTE = ThemePalette(
+    name="light",
+    bg="#F1F2F4",
+    surface="#FFFFFF",
+    surface2="#F3F5F7",
+    chrome="#E4E7EA",
+    border="#E0E3E6",
+    strong="#CBD0D5",
+    text="#191D1F",
+    sub="#56606A",
+    muted="#737C84",
+    accent="#0F4C5C",
+    on_accent="#FFFFFF",
+    soft="#DDE9EC",
+    warn="#FDF1D8",
+    danger="#B93A30",
+    selection="#2563EB",
+    page_bg="#FFFFFF",
+    page_border="#9AA3AB",
+)
+
+DARK_PALETTE = ThemePalette(
+    name="dark",
+    bg="#111417",
+    surface="#181B1F",
+    surface2="#1F2328",
+    chrome="#0E1013",
+    border="#272C32",
+    strong="#373E46",
+    text="#E6E9EC",
+    sub="#A0A9B1",
+    muted="#858F98",
+    accent="#6FB6C6",
+    on_accent="#0C0E11",
+    soft="#20353B",
+    warn="#3A3214",
+    danger="#F1857C",
+    selection="#2563EB",
+    page_bg="#FFFFFF",
+    page_border="#9AA3AB",
+)
+
+PALETTES: dict[ThemeName, ThemePalette] = {"light": LIGHT_PALETTE, "dark": DARK_PALETTE}
+
+
+def get_palette(name: ThemeName) -> ThemePalette:
+    """配色名に対応するパレットを返す。未定義なら ValueError。"""
+    if name not in PALETTES:
+        raise ValueError(f"未定義の配色です: {name}")
+    return PALETTES[name]
+
+
+def _adjust_brightness(hex_color: str, factor: float) -> str:
+    """QSS には filter: brightness が無いため、ホバー色を計算で作る。"""
+    raw = hex_color.lstrip("#")
+    r = min(255, max(0, round(int(raw[0:2], 16) * factor)))
+    g = min(255, max(0, round(int(raw[2:4], 16) * factor)))
+    b = min(255, max(0, round(int(raw[4:6], 16) * factor)))
+    return f"#{r:02X}{g:02X}{b:02X}"
+
+
+def build_stylesheet(palette: ThemePalette) -> str:
+    """パレットからアプリケーション全体の QSS を生成する。"""
+    p = palette
+    accent_hover = _adjust_brightness(p.accent, 1.12)
+    accent_pressed = _adjust_brightness(p.accent, 0.92)
+    font_family = '"Segoe UI", "Yu Gothic UI", "Meiryo", sans-serif'
+
+    return f"""
+QWidget {{ font-family: {font_family}; color: {p.text}; }}
+QMainWindow {{ background-color: {p.bg}; }}
+QFrame#headerBar, QFrame#statusBarRow {{ background-color: {p.chrome}; border: none; }}
+QFrame#toolRail, QScrollArea#toolRailScroll, QWidget#toolRailContent {{ background-color: {p.chrome}; border: none; }}
+QFrame#centerArea {{ background-color: {p.bg}; border: none; }}
+
+QLabel#logoBadge {{
+    background-color: {p.accent}; color: {p.on_accent};
+    border-radius: 6px; font-size: 10pt; font-weight: 700;
+}}
+QLabel#appTitle {{ background: transparent; color: {p.text}; font-size: 10pt; font-weight: 700; }}
+QFrame#fileTab {{
+    background-color: {p.surface}; border: none;
+    border-top-left-radius: 8px; border-top-right-radius: 8px;
+}}
+QLabel#fileTabLabel {{ background: transparent; color: {p.text}; font-size: 9.5pt; font-weight: 600; }}
+
+QToolButton[role="icon"], QToolButton#menuButton, QToolButton#copyMenuButton {{
+    background-color: transparent; color: {p.sub}; border: none; border-radius: 8px; padding: 0px;
+}}
+QToolButton[role="icon"]:hover, QToolButton#menuButton:hover, QToolButton#copyMenuButton:hover {{
+    background-color: {p.soft};
+}}
+QToolButton[role="icon"]:disabled {{ background-color: transparent; }}
+
+QPushButton[role="action"] {{
+    background-color: {p.surface}; color: {p.text};
+    border: 1px solid {p.strong}; border-radius: 8px; padding: 0px 10px; font-size: 9pt;
+}}
+QPushButton[role="action"]:hover {{ background-color: {p.soft}; }}
+QPushButton[role="action"]:focus {{ border-color: {p.selection}; }}
+
+QPushButton#exportButton {{
+    background-color: {p.accent}; color: {p.on_accent};
+    border: 1px solid {p.accent}; border-radius: 8px; padding: 0px 12px; font-size: 9pt; font-weight: 600;
+}}
+QPushButton#exportButton:hover {{ background-color: {accent_hover}; border-color: {accent_hover}; }}
+QPushButton#exportButton:pressed {{ background-color: {accent_pressed}; border-color: {accent_pressed}; }}
+QPushButton#exportButton:focus {{ border-color: {p.selection}; }}
+
+QFrame[orientation="verticalDivider"], QFrame[orientation="horizontalDivider"] {{
+    background-color: {p.strong}; border: none;
+}}
+
+QToolButton[role="tool"] {{
+    background-color: transparent; color: {p.sub}; border: none;
+    border-radius: 8px; padding: 4px 1px 2px 1px; font-size: 8pt;
+}}
+QToolButton[role="tool"]:hover {{ background-color: {p.soft}; color: {p.text}; }}
+QToolButton[role="tool"]:checked {{ background-color: {p.accent}; color: {p.on_accent}; }}
+
+QFrame#canvasCard {{
+    background-color: {p.surface}; border: 1px solid {p.border}; border-radius: 12px;
+}}
+QFrame#pageTabRow {{
+    background-color: {p.surface}; border: none; border-bottom: 1px solid {p.border};
+    border-top-left-radius: 11px; border-top-right-radius: 11px;
+}}
+QFrame#pageTabBadge {{ background-color: {p.soft}; border: none; border-radius: 8px; }}
+QLabel#pageTabTitle {{ background: transparent; color: {p.text}; font-size: 9pt; font-weight: 600; }}
+QLabel#pageSizeHint, QLabel#alignHint, QLabel[role="status"] {{
+    background: transparent; color: {p.sub}; font-size: 8.5pt;
+}}
+QFrame#alignBarRow {{ background-color: {p.surface}; border: none; border-bottom: 1px solid {p.border}; }}
+QFrame#stageArea {{
+    background-color: {p.surface2}; border: none;
+    border-bottom-left-radius: 11px; border-bottom-right-radius: 11px;
+}}
+QFrame#pagePlaceholder {{
+    background-color: {p.page_bg}; border: 1px solid {p.page_border}; border-radius: 0px;
+}}
+
+QFrame#inspectorPanel {{
+    background-color: {p.surface}; border: none; border-left: 1px solid {p.border};
+}}
+QFrame#inspectorTabs {{ background-color: {p.surface}; border: none; border-bottom: 1px solid {p.border}; }}
+QPushButton[role="inspectorTab"] {{
+    background-color: transparent; color: {p.sub}; border: none;
+    border-bottom: 2px solid transparent; border-radius: 0px; padding: 9px 4px 7px 4px; font-size: 9.5pt;
+}}
+QPushButton[role="inspectorTab"]:hover {{ color: {p.text}; }}
+QPushButton[role="inspectorTab"]:checked {{
+    color: {p.text}; font-weight: 600; border-bottom: 2px solid {p.accent};
+}}
+QLabel#inspectorHeading {{ background: transparent; color: {p.text}; font-size: 10pt; font-weight: 600; }}
+QFrame#inspectorNoteCard {{ background-color: {p.surface2}; border: none; border-radius: 8px; }}
+QLabel#inspectorHint {{ background: transparent; color: {p.sub}; font-size: 9pt; }}
+
+QPushButton#themeToggleButton {{
+    background-color: transparent; color: {p.sub};
+    border: 1px solid {p.strong}; border-radius: 6px; padding: 1px 8px; font-size: 8.5pt;
+}}
+QPushButton#themeToggleButton:hover {{ background-color: {p.soft}; color: {p.text}; }}
+QPushButton#themeToggleButton:focus {{ border-color: {p.selection}; }}
+
+QMenu {{
+    background-color: {p.surface}; color: {p.text};
+    border: 1px solid {p.strong}; border-radius: 8px; padding: 4px; font-size: 9pt;
+}}
+QMenu::item {{ padding: 6px 20px 6px 26px; border-radius: 5px; }}
+QMenu::item:selected {{ background-color: {p.soft}; color: {p.text}; }}
+QMenu::separator {{ height: 1px; background-color: {p.border}; margin: 4px 6px; }}
+
+QLabel#toastLabel {{
+    background-color: {p.text}; color: {p.bg}; border-radius: 9px; padding: 9px 16px; font-size: 9.5pt;
+}}
+QToolTip {{
+    background-color: {p.text}; color: {p.bg}; border: none; padding: 4px 8px; font-size: 8.5pt;
+}}
+
+QScrollBar:vertical {{ background: transparent; width: 6px; margin: 2px 0px; }}
+QScrollBar::handle:vertical {{ background: {p.strong}; border-radius: 3px; min-height: 24px; }}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical,
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; height: 0px; }}
+"""
+
+
+def apply_theme(app: QApplication, name: ThemeName = "light") -> ThemePalette:
+    """指定した配色をアプリケーションへ適用し、そのパレットを返す。"""
+    palette = get_palette(name)
+    app.setStyleSheet(build_stylesheet(palette))
+    return palette

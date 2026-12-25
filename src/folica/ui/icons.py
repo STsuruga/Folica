@@ -1,0 +1,62 @@
+"""SVG アイコンの読み込みと高 DPI 描画。"""
+
+from __future__ import annotations
+
+import math
+from pathlib import Path
+
+from PySide6.QtCore import QByteArray, QRectF, Qt
+from PySide6.QtGui import QIcon, QPainter, QPixmap
+from PySide6.QtSvg import QSvgRenderer
+
+ICONS_DIR = Path(__file__).resolve().parent.parent / "assets" / "icons"
+_DEFAULT_DPRS: tuple[float, ...] = (1.0, 1.5, 2.0)
+
+
+def available_icons() -> list[str]:
+    """利用できる SVG アイコン名（拡張子なし）を昇順で返す。"""
+    if not ICONS_DIR.is_dir():
+        return []
+    return sorted(path.stem for path in ICONS_DIR.glob("*.svg") if path.is_file())
+
+
+def render_icon_pixmap(name: str, size: int = 20, color: str = "#56606A", dpr: float = 1.0) -> QPixmap:
+    """SVG の currentColor を差し替え、指定 DPI 倍率でくっきり描いた QPixmap を返す。"""
+    if size <= 0 or not math.isfinite(dpr) or dpr <= 0:
+        raise ValueError(f"size と dpr は正の有限数にしてください: size={size}, dpr={dpr}")
+    if not name or "/" in name or "\\" in name or ".." in name or Path(name).name != name:
+        raise FileNotFoundError(f"不正なアイコン名です: {name}")
+
+    icons_root = ICONS_DIR.resolve()
+    svg_path = (ICONS_DIR / f"{name}.svg").resolve()
+    if icons_root not in svg_path.parents or not svg_path.is_file():
+        raise FileNotFoundError(f"アイコンが見つかりません: {name}")
+
+    svg_text = svg_path.read_text(encoding="utf-8").replace("currentColor", color)
+    renderer = QSvgRenderer(QByteArray(svg_text.encode("utf-8")))
+    if not renderer.isValid():
+        raise ValueError(f"アイコンを読み込めませんでした: {name}")
+    renderer.setAspectRatioMode(Qt.AspectRatioMode.KeepAspectRatio)
+
+    pixel_size = max(1, round(size * dpr))
+    pixmap = QPixmap(pixel_size, pixel_size)
+    pixmap.fill(Qt.GlobalColor.transparent)
+
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+    renderer.render(painter, QRectF(0.0, 0.0, float(pixel_size), float(pixel_size)))
+    painter.end()
+
+    # 物理ピクセルサイズで描いてから倍率を設定し、150%/200% 表示でのぼけを防ぐ
+    pixmap.setDevicePixelRatio(dpr)
+    return pixmap
+
+
+def load_icon(name: str, size: int = 20, color: str = "#56606A", dpr: float | None = None) -> QIcon:
+    """高 DPI 用の解像度をまとめて登録した QIcon を返す。"""
+    icon = QIcon()
+    scales = _DEFAULT_DPRS if dpr is None else (dpr,)
+    for scale in scales:
+        icon.addPixmap(render_icon_pixmap(name, size=size, color=color, dpr=scale))
+    return icon

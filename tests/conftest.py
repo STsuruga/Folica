@@ -1,0 +1,43 @@
+"""テスト共通フィクスチャ。QT_QPA_PLATFORM=offscreen は使わず windows のまま動かす。"""
+
+from __future__ import annotations
+
+import sys
+
+import pytest
+
+
+@pytest.fixture(scope="session")
+def qapp():
+    """テストセッション全体で共有する QApplication。"""
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance()
+    if app is None:
+        app = QApplication([])
+    yield app
+
+
+@pytest.fixture(autouse=True)
+def _cleanup_top_level_widgets():
+    """各テスト後に残ったトップレベルウィンドウを閉じ、テスト間干渉を防ぐ。"""
+    existing: set[int] = set()
+    widgets_mod = sys.modules.get("PySide6.QtWidgets")
+    if widgets_mod is not None:
+        app = widgets_mod.QApplication.instance()
+        if app is not None:
+            existing = {id(w) for w in app.topLevelWidgets()}
+    yield
+    widgets_mod = sys.modules.get("PySide6.QtWidgets")
+    if widgets_mod is None:
+        return
+    app = widgets_mod.QApplication.instance()
+    if app is None:
+        return
+    for widget in list(app.topLevelWidgets()):
+        if id(widget) in existing:
+            continue
+        widget.close()
+        widget.hide()
+        widget.deleteLater()
+    app.processEvents()

@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "folica"
+version = "0.1.0"
+description = "Graphica のグラフと図形・文字を並べて論文・PowerPoint の図に仕上げるアプリ"
+requires-python = ">=3.11"
+dependencies = ["PySide6>=6.11"]
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff"]
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+folica = ["assets/icons/*.svg", "assets/icons/LICENSE.txt"]
+
+[tool.ruff]
+line-length = 140
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
