@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import replace
 
@@ -305,7 +306,12 @@ def delete_items(doc: Document, page_id: Id, item_ids: Iterable[Id]) -> Document
             item = replace(_freeze_arrow_ends(item, by_id), from_id=new_from, to_id=new_to)
             changed = True
         new_items.append(item)
-    return doc if not changed else _replace_page_at(doc, idx, replace(page, items=tuple(new_items)))
+    if not changed:
+        return doc
+    group_counts = Counter(item.group for item in new_items if item.group is not None)
+    singles = {gid for gid, count in group_counts.items() if count == 1}
+    final_items = tuple(replace(item, group=None) if item.group in singles else item for item in new_items)
+    return _replace_page_at(doc, idx, replace(page, items=final_items))
 
 
 def group_items(doc: Document, page_id: Id, item_ids: Iterable[Id], *, group_id: Id | None = None) -> Document:

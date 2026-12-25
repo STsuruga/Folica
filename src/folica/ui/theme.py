@@ -258,6 +258,25 @@ QPushButton[role="colorSwatch"] {{
 QPushButton[role="colorSwatch"]:focus {{ border-color: {p.selection}; }}
 
 QScrollArea#inspectorScroll, QWidget#inspectorScrollContent {{ background: transparent; border: none; }}
+QScrollArea#layersScroll, QWidget#layersListContent {{ background: transparent; border: none; }}
+
+QFrame[role="layerRow"] {{
+    background-color: transparent; border: 1px solid transparent; border-radius: 7px;
+}}
+QFrame[role="layerRow"]:hover {{ background-color: {p.surface2}; }}
+QFrame[role="layerRow"][selected="true"] {{ background-color: {p.soft}; }}
+QFrame[role="layerRow"][hiddenRow="true"] QLabel[role="layerName"] {{ color: {p.muted}; }}
+QLabel[role="layerName"] {{ background: transparent; color: {p.text}; font-size: 9pt; }}
+QFrame[role="layerGroupBar"] {{ background-color: {p.accent}; border: none; border-radius: 1px; }}
+QLineEdit[role="layerRename"] {{
+    background-color: {p.surface}; color: {p.text};
+    border: 1px solid {p.selection}; border-radius: 5px; padding: 0px 5px; min-height: 22px; font-size: 9pt;
+}}
+QToolButton[role="layerIcon"] {{
+    background-color: transparent; border: none; border-radius: 6px; padding: 0px;
+}}
+QToolButton[role="layerIcon"]:hover {{ background-color: {p.surface2}; }}
+QFrame[role="layerRow"][selected="true"] QToolButton[role="layerIcon"]:hover {{ background-color: {p.surface}; }}
 
 QDialog {{ background-color: {p.surface}; color: {p.text}; }}
 QRadioButton {{ background: transparent; color: {p.text}; font-size: 9.5pt; spacing: 6px; }}

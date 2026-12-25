@@ -27,6 +27,8 @@ TOOL_KEYS = {
 NUDGE_MM = 0.5
 NUDGE_LARGE_MM = 5.0
 _TEXT_INPUT_TYPES = (QLineEdit, QTextEdit, QPlainTextEdit, QAbstractSpinBox)
+_VK_OEM_4 = 0xDB  # US / JIS とも [ キー
+_VK_OEM_6 = 0xDD  # US / JIS とも ] キー
 _ARROW_DIRECTIONS = {
     Qt.Key.Key_Left: (-1, 0),
     Qt.Key.Key_Right: (1, 0),
@@ -46,7 +48,7 @@ def handle_key(window: MainWindow, event: QKeyEvent) -> bool:
         return False
     shift = bool(mods & Qt.KeyboardModifier.ShiftModifier)
     if mods & Qt.KeyboardModifier.ControlModifier:
-        return _handle_ctrl_key(window, key, shift=shift)
+        return _handle_ctrl_key(window, event, shift=shift)
 
     if key in TOOL_KEYS and not shift and not event.isAutoRepeat():
         tool_id = TOOL_KEYS[key]
@@ -65,11 +67,31 @@ def handle_key(window: MainWindow, event: QKeyEvent) -> bool:
     return False
 
 
-def _handle_ctrl_key(window: MainWindow, key: int, *, shift: bool) -> bool:
+def _z_order_direction(event: QKeyEvent) -> str | None:
+    """Ctrl+] / Ctrl+[ を US・JIS 両配列で判定する。"""
+    key = event.key()
+    if key == Qt.Key.Key_Escape:
+        return None
+    text = event.text()
+    vk = event.nativeVirtualKey()
+    if key == Qt.Key.Key_BracketRight or text in ("]", "」", "］", "\x1d") or (vk == _VK_OEM_6 and key != Qt.Key.Key_BracketLeft):
+        return "forward"
+    if key == Qt.Key.Key_BracketLeft or text in ("[", "「", "［", "\x1b") or (vk == _VK_OEM_4 and key != Qt.Key.Key_BracketRight):
+        return "backward"
+    return None
+
+
+def _handle_ctrl_key(window: MainWindow, event: QKeyEvent, *, shift: bool) -> bool:
+    key = event.key()
     if shift:
         if key == Qt.Key.Key_G:
             return window.ungroup_selected()
         return False
+    direction = _z_order_direction(event)
+    if direction == "forward":
+        return window.layers_link.bring_selected_forward()
+    if direction == "backward":
+        return window.layers_link.send_selected_backward()
     if key == Qt.Key.Key_A:
         window.canvas_view.select_all()
         return True

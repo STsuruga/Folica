@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import atexit
+import ctypes
 import os
 import sys
 
@@ -27,6 +28,12 @@ def pytest_unconfigure(config) -> None:
         atexit._run_exitfuncs()
         sys.stdout.flush()
         sys.stderr.flush()
+        if sys.platform == "win32":
+            # os._exit でも、Windows が DLL を外すときに Qt の後片づけを呼ぶ。それも飛ばす
+            kernel32 = ctypes.WinDLL("kernel32")
+            kernel32.GetCurrentProcess.restype = ctypes.c_void_p
+            kernel32.TerminateProcess.argtypes = (ctypes.c_void_p, ctypes.c_uint)
+            kernel32.TerminateProcess(kernel32.GetCurrentProcess(), _exit_status[0])
         os._exit(_exit_status[0])
 
 

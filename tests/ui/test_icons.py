@@ -1,4 +1,4 @@
-"""icons.py の全 32 種 SVG 読み込み・高 DPI 描画・不正入力防御を検証する。"""
+"""icons.py の全 36 種 SVG 読み込み・高 DPI 描画・不正入力防御を検証する。"""
 
 from __future__ import annotations
 
@@ -44,6 +44,10 @@ CUSTOM_ICONS = (
     "dv",
     "sw",
     "sh",
+    "eye",
+    "eye-off",
+    "lock",
+    "lock-open",
 )
 
 EXPECTED_ICONS = tuple(sorted(TABLER_ICONS + CUSTOM_ICONS))
@@ -76,9 +80,9 @@ def _has_color_tinted_pixels(pixmap, target_hex: str) -> bool:
 
 def test_available_icons_contains_all_32() -> None:
     assert len(TABLER_ICONS) == 13
-    assert len(CUSTOM_ICONS) == 19
+    assert len(CUSTOM_ICONS) == 23
     actual = available_icons()
-    assert len(actual) == 32
+    assert len(actual) == 36
     assert tuple(actual) == EXPECTED_ICONS
 
 

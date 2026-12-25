@@ -14,6 +14,7 @@ from folica.model import richtext as rt
 from folica.model.document import Box, Id, Page, RichText, Run, ScriptStyle, Text, new_id
 from folica.model.edit import add_item, delete_items, update_item
 from folica.model.geometry import expand_group_selection
+from folica.model.layers import is_item_locked_for_edit
 from folica.model.richtext import Position
 from folica.ui.canvas.items import hit_test_item
 from folica.ui.canvas.text_buffer import Step, TextBuffer
@@ -104,7 +105,11 @@ class TextEditor(QObject):
         self._settle_all()
         page = self._document_page()
         item = next((i for i in page.items if i.id == item_id), None) if page is not None else None
-        if not isinstance(item, (Text, Box)) or item.locked or item.hidden:
+        if (
+            not isinstance(item, (Text, Box))
+            or item.hidden
+            or is_item_locked_for_edit(page, item.id, ungrouped=self._view.active_tool_name == "direct")
+        ):
             return False
         return self._begin(item, is_new=False)
 
