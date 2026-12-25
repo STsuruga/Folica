@@ -1,6 +1,7 @@
 # Folica 開発計画(詳細)
 
 作る人(Antigravity、Claude、人)が、これだけ読めば作り始められるように書いた。
+**T5〜T10 を作るときは、[tasks-t5-t10.md](tasks-t5-t10.md) も必ず読む**(今あるコードのどこにどう足すか)。
 機能の決まりは [spec.md](spec.md)、背景と先の見通しは [plan.md](plan.md)、試して分かったことは [trial-results.md](trial-results.md)、
 渡し方は [handoff.md](handoff.md)。**画面の動きの手本は [mockup/index.html](mockup/index.html)。** 食い違ったら、この文書を正とする。
 
@@ -8,7 +9,7 @@
 
 | 区切り | 作るもの | 作る人 | 進む条件 |
 |---|---|---|---|
-| A たたき台 | 画面、置く、そろえる、文字、図形、曲線、保存。**グラフは仮の絵** | Antigravity | 5章の T1〜T10 |
+| A たたき台 | 画面、置く、そろえる、文字、図形、曲線、保存。**グラフは仮の絵** | Antigravity | 5章の T1〜T10。**T1〜T4 は作って点検も済んだ(2026-12-26)** |
 | B 引き取り | 中身とテストの点検、直し | Claude | 全部のテスト、手で触る確認 |
 | C Graphica とつなぐ | 描く役、`.gra` を置く、大きさを変えて描き直す、ダブルクリックで編集、PDF 書き出し | Claude(G1〜G3 は Graphica の計画チャット) | 直して保存すると差し替わり、PDF になる |
 | D PowerPoint | SVG を部品として読む、貼る、ファイルに書き出す、グラフだけ入れ替える | Claude | 本物の PowerPoint で、試しと同じ確認が通る |
@@ -47,11 +48,14 @@ matplotlib と Graphica の部品は読み込まない。AGPL のコードは写
 ```
 pyproject.toml
 src/folica/
-  __main__.py          起動
+  __main__.py          起動(図のファイルを付けて起動すると開く)
   model/               Qt を読み込まない。ここだけでテストできる
     document.py        ページと、置いたものの型
     geometry.py        範囲、枠、矢印の端、曲線
-    align.py           そろえる、間隔、吸い付き
+    align.py           吸い付き
+    arrange.py         そろえる、間隔、幅・高さ(T5)
+    richtext.py        文字の足し引きと書式(T7)
+    numbering.py       (a)(b) の番号(T10)
     edit.py            足す・動かす・消す・まとめる・重ね順(新しい Document を返す)
     history.py         元に戻す・やり直す
     storage.py         .folica の読み書き
@@ -59,9 +63,10 @@ src/folica/
     base.py            グラフを描く人の口(GraphRenderer)
     fake.py            仮の絵を描く人
   ui/
-    main_window.py  tool_rail.py  align_bar.py  inspector.py  layers.py  theme.py  icons.py
-    canvas/  view.py  items.py  overlay.py  text_edit.py
-    tools/   select.py  direct.py  shape.py  arrow.py  curve.py  text.py
+    main_window.py  header.py  tool_rail.py  align_bar.py  page_tabs.py  shortcuts.py  file_ops.py  theme.py  icons.py
+    inspector.py(T6 で inspector/ に分ける)  layers.py(T10)
+    canvas/  view.py  items.py  overlay.py  text_layout.py(T7)  text_edit.py(T7)
+    tools/   base.py(道具の共通の形)  select.py  shape.py  arrow.py  curve.py  text.py  direct.py  graph.py
   assets/icons/        Tabler Icons(MIT)
 tests/                 src と同じ並び
 ```
@@ -127,6 +132,9 @@ zip。A では `folica.json` と `projects/` だけを入れる(`renders/` と `
  "projects": [{"id": "j1", "file": "projects/j1.gra", "file_name": "吸光度.gra"}]}
 ```
 
+- 上は一部を省いた例。実際の項目は `model/storage.py` にあり、書くときは全部書く。四角と丸の `type` は `box`、矢印は `arrow`、曲線は `curve`。
+- 決めた形に無いファイルが zip に入っていると、今の版は開かない。**C で `renders/` などを足すときは、`format` を 2 に上げる。**
+- ページの幅と高さは 5000 mm まで。
 - **データを失わないことが最優先。** 書く順: 同じフォルダに別の名前で書く → 閉じる → 読み直して、元の `Document` と同じか確かめる → `os.replace`。
   どこで失敗しても、前のファイルは残る。
 - `format` が 1 より大きければ、開かずに「新しい版の Folica で作られています」と出す。
@@ -235,7 +243,7 @@ class GraphRenderer(QObject):
 
 - 選んだものの1つをもう一度クリックすると、それが基準になる。囲んで選んだときは、いちばん左(同じなら上)のものが基準。
 - まとまりは1つのものとして動く。
-- グラフを選んでいるときだけ「グラフは軸の枠でそろえる」を出す。最初は印あり。枠の位置がまだ無いグラフは、外側を使う。
+- グラフを選んでいるときだけ「グラフは軸の枠でそろえる」を出す。最初は印あり。枠の位置がまだ無い(絵がまだ描けていない)グラフは、外側を使う。
 - ボタンにマウスを乗せると、動く先を桃色の点線と線で予告する。離すと消える。**予告はデータを変えない。**
 - 間隔は、3つ以上のとき。基準は使わず、全体の端から端までの長さを変えずに、隙間を同じにする。
 - **できた形**(テスト)。A(10,10,40,30)、B(60,25,20,10)、C(100,5,30,50)、A が基準:
@@ -284,7 +292,7 @@ class GraphRenderer(QObject):
 - 引いて描く。Shift で正方形・正円、矢印は 45 度ごと。描いたら選択の道具に戻る。
 - 塗り、線の色・太さ・種類、角の丸み、中の文字、矢じり(始め・終わり)。
 - **つながる矢印**: 端を四角か丸の上で離すとつながる。相手を動かすと付いてくる。端は、相手の中心へ向かう線と相手の外形の交わる所。丸は円周で交わる。
-  つながった端は塗りつぶした印にする。相手を消したら、矢印は今の位置に残り、つながりだけ外れる。
+  つながる相手は四角と丸だけ。つながった端は塗りつぶした印にする。相手を消したら、矢印は今の位置に残り、つながりだけ外れる。
 - **できた形**(テスト): (0,0,20,10) と (40,0,20,10) をつなぐと、端は (20,5) と (40,5)。相手が (40,40,20,10) なら (15,10) と (45,40)。
   2つを一緒に複製すると、複製同士がつながる。片方だけ複製すると、元のものにはつながらない。
 

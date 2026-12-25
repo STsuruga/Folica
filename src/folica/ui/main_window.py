@@ -255,7 +255,7 @@ class MainWindow(_W.QMainWindow):
     def select_page(self, page_id: str, *, fit: bool = True) -> bool:
         if all(p.id != page_id for p in self.document.pages):
             return False
-        self.inspector.commit_pending()
+        self.finish_editing()
         self.canvas_view.setFocus()
         if page_id != self._current_page_id:
             self.canvas_view.clear_selection()
@@ -274,7 +274,7 @@ class MainWindow(_W.QMainWindow):
         return page
 
     def open_add_page_dialog(self) -> Page | None:
-        self.inspector.commit_pending()
+        self.finish_editing()
         dlg = AddPageDialog(self)
         return None if dlg.exec() != _W.QDialog.DialogCode.Accepted else self.add_page_from_preset(*dlg.selected_preset())
 
@@ -310,7 +310,7 @@ class MainWindow(_W.QMainWindow):
             super().keyPressEvent(event)
 
     def confirm_discard_or_save(self) -> bool:
-        self.inspector.commit_pending()
+        self.finish_editing()
         return file_ops.confirm_discard_or_save(self.history.is_dirty, self._ask_unsaved_choice, self.save_file)
 
     def new_document(self, *, prompt_if_dirty: bool = True) -> bool:
@@ -330,7 +330,7 @@ class MainWindow(_W.QMainWindow):
         return True
 
     def save_file_as(self, path: Path | str | None = None) -> bool:
-        if not self.inspector.commit_pending():
+        if not self.finish_editing():
             self._show_toast("まだ保存していません。入れた数を直してから、もう一度保存してください")
             return False
         if (saved := file_ops.save_with_feedback(self, self.history.current, path, self.current_file, self._show_error)) is None:
@@ -341,8 +341,12 @@ class MainWindow(_W.QMainWindow):
         self._show_toast("保存しました")
         return True
 
+    def finish_editing(self) -> bool:
+        """打ちかけのものを確定する。中身を変える・保存する・閉じる前に必ず呼ぶ。使えない値なら False。"""
+        return self.inspector.commit_pending()
+
     def _step_history(self, step: Callable[[], Document | None]) -> bool:
-        self.inspector.commit_pending()
+        self.finish_editing()
         if step() is None:
             return False
         self._sync_document_ui(fit=False)
