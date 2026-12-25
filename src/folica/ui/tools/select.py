@@ -129,6 +129,7 @@ class SelectTool(CanvasTool):
     def mouse_press(self, event: QMouseEvent) -> bool:
         if event.button() != Qt.MouseButton.LeftButton:
             return False
+        self._view.notify_before_selection_change()
         doc = self._view.document
         page = self._view.page
         if doc is None or page is None:

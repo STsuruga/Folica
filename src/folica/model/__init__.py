@@ -76,6 +76,7 @@ from folica.model.edit import (
     send_to_back,
     ungroup_items,
     update_item,
+    update_items,
     update_page,
 )
 from folica.model.geometry import (
@@ -194,6 +195,7 @@ __all__ = [
     "unit_is_locked",
     "unit_label",
     "update_item",
+    "update_items",
     "update_page",
     "validate_document",
 ]

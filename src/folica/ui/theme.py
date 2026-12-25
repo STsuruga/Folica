@@ -104,6 +104,7 @@ def build_stylesheet(palette: ThemePalette) -> str:
     """パレットからアプリケーション全体の QSS を生成する。"""
     p = palette
     accent_hover = _adjust_brightness(p.accent, 1.12)
+    chevron_icon = (_UI_ASSETS / f"chevron-{'light' if p.on_accent == '#FFFFFF' else 'dark'}.svg").as_posix()
     check_icon = (_UI_ASSETS / f"check-on-{'light' if p.on_accent == '#FFFFFF' else 'dark'}.svg").as_posix()
     accent_pressed = _adjust_brightness(p.accent, 0.92)
     font_family = '"Segoe UI", "Yu Gothic UI", "Meiryo", sans-serif'
@@ -228,6 +229,25 @@ QLineEdit {{
 QLineEdit:focus {{ border: 1px solid {p.selection}; }}
 QLineEdit[error="true"] {{ border: 1.5px solid {p.danger}; }}
 
+QComboBox {{
+    background-color: {p.surface}; color: {p.text};
+    border: 1px solid {p.strong}; border-radius: 7px; padding: 0px 8px; min-height: 28px; font-size: 9pt;
+}}
+QComboBox:focus {{ border: 1px solid {p.selection}; }}
+QComboBox::drop-down {{ border: none; width: 22px; }}
+QComboBox::down-arrow {{ image: url("{chevron_icon}"); width: 12px; height: 12px; }}
+QComboBox QAbstractItemView {{
+    background-color: {p.surface}; color: {p.text};
+    border: 1px solid {p.strong}; selection-background-color: {p.soft}; selection-color: {p.text};
+}}
+
+QPushButton[role="colorSwatch"] {{
+    background-color: {p.surface2}; border: 1px solid {p.strong}; border-radius: 6px; padding: 0px;
+}}
+QPushButton[role="colorSwatch"]:focus {{ border-color: {p.selection}; }}
+
+QScrollArea#inspectorScroll, QWidget#inspectorScrollContent {{ background: transparent; border: none; }}
+
 QDialog {{ background-color: {p.surface}; color: {p.text}; }}
 QRadioButton {{ background: transparent; color: {p.text}; font-size: 9.5pt; spacing: 6px; }}
 
@@ -263,5 +283,7 @@ QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: tran
 def apply_theme(app: QApplication, name: ThemeName = "light") -> ThemePalette:
     """指定した配色をアプリケーションへ適用し、そのパレットを返す。"""
     palette = get_palette(name)
-    app.setStyleSheet(build_stylesheet(palette))
+    qss = build_stylesheet(palette)
+    if app.styleSheet() != qss:
+        app.setStyleSheet(qss)
     return palette

@@ -159,12 +159,8 @@ def add_page(doc: Document, page: Page, *, index: int | None = None) -> Document
     if any(existing.id == page.id for existing in doc.pages):
         raise ValueError(f"ページ ID「{page.id}」はすでに使われています。")
     _check_unique_item_ids(doc, page.items)
-    if index is None:
-        pages = doc.pages + (page,)
-    else:
-        pos = max(0, min(index, len(doc.pages)))
-        pages = doc.pages[:pos] + (page,) + doc.pages[pos:]
-    return Document(pages=pages, projects=doc.projects)
+    pos = len(doc.pages) if index is None else max(0, min(index, len(doc.pages)))
+    return Document(pages=doc.pages[:pos] + (page,) + doc.pages[pos:], projects=doc.projects)
 
 
 def remove_page(doc: Document, page_id: Id) -> Document:
@@ -203,9 +199,7 @@ def add_project(doc: Document, project: Project) -> Document:
         raise ValueError(f"グラフデータ ID「{project.id}」にファイル名として使えない文字が含まれています。")
     if project.id in doc.projects:
         raise ValueError(f"グラフデータ ID「{project.id}」はすでに存在します。")
-    projects = dict(doc.projects)
-    projects[project.id] = project
-    return Document(pages=doc.pages, projects=projects)
+    return Document(pages=doc.pages, projects={**doc.projects, project.id: project})
 
 
 def add_item(doc: Document, page_id: Id, item: Item) -> Document:
@@ -220,8 +214,7 @@ def add_items(doc: Document, page_id: Id, items: Iterable[Item]) -> Document:
     if not new_items:
         return doc
     _check_unique_item_ids(doc, new_items, reject_empty=True)
-    page = doc.pages[idx]
-    return _replace_page_at(doc, idx, replace(page, items=page.items + new_items))
+    return _replace_page_at(doc, idx, replace(doc.pages[idx], items=doc.pages[idx].items + new_items))
 
 
 def replace_item(doc: Document, page_id: Id, item: Item) -> Document:
@@ -229,29 +222,43 @@ def replace_item(doc: Document, page_id: Id, item: Item) -> Document:
     idx = _find_page_index(doc, page_id)
     page = doc.pages[idx]
     item_idx = _find_item_index(page, item.id)
-    items = page.items[:item_idx] + (item,) + page.items[item_idx + 1 :]
-    return _replace_page_at(doc, idx, replace(page, items=items))
+    return _replace_page_at(doc, idx, replace(page, items=page.items[:item_idx] + (item,) + page.items[item_idx + 1 :]))
+
+
+_LOCKED_GEOMETRY_FIELDS = frozenset({"x", "y", "w", "h", "keep_ratio", "x1", "y1", "x2", "y2", "points"})
+
+
+def update_items(
+    doc: Document, page_id: Id, changes_by_id: Mapping[Id, Mapping[str, object]], *, respect_lock: bool = True,
+) -> Document:
+    """複数要素の変更を 1 回のページ差し替えで適用した新しい Document を返す。"""
+    if not changes_by_id:
+        return doc
+    idx = _find_page_index(doc, page_id)
+    page = doc.pages[idx]
+    by_id = {item.id: item for item in page.items}
+    for item_id, changes in changes_by_id.items():
+        if item_id not in by_id:
+            raise KeyError(f"要素 ID「{item_id}」がページ内に見つかりません。")
+        if "id" in changes and changes["id"] != item_id:
+            raise ValueError("要素の ID は変更できません。")
+    new_items: list[Item] = []
+    for item in page.items:
+        raw = changes_by_id.get(item.id)
+        if not raw:
+            new_items.append(item)
+            continue
+        applied = {k: v for k, v in raw.items() if k not in _LOCKED_GEOMETRY_FIELDS} if respect_lock and item.locked else dict(raw)
+        new_items.append(replace(item, **applied) if applied else item)
+    return _replace_page_items(doc, idx, page, tuple(new_items))
 
 
 def update_item(doc: Document, page_id: Id, item_id: Id, **changes: object) -> Document:
     """指定要素の一部フィールドを変更した新しい Document を返す。"""
-    if "id" in changes and changes["id"] != item_id:
-        raise ValueError("要素の ID は変更できません。")
-    idx = _find_page_index(doc, page_id)
-    page = doc.pages[idx]
-    item_idx = _find_item_index(page, item_id)
-    if not changes:
-        return doc
-    existing = page.items[item_idx]
-    updated = replace(existing, **changes)
-    if updated == existing:
-        return doc
-    return _replace_page_at(doc, idx, replace(page, items=page.items[:item_idx] + (updated,) + page.items[item_idx + 1 :]))
+    return update_items(doc, page_id, {item_id: changes})
 
 
-def move_items(
-    doc: Document, page_id: Id, item_ids: Iterable[Id], dx: float, dy: float, *, respect_lock: bool = True,
-) -> Document:
+def move_items(doc: Document, page_id: Id, item_ids: Iterable[Id], dx: float, dy: float, *, respect_lock: bool = True) -> Document:
     """指定した要素を (dx, dy) mm 平行移動した新しい Document を返す。"""
     dx_val, dy_val = _require_finite(dx, "横の移動量"), _require_finite(dy, "縦の移動量")
     idx = _find_page_index(doc, page_id)
@@ -281,12 +288,9 @@ def delete_items(doc: Document, page_id: Id, item_ids: Iterable[Id]) -> Document
             changed = True
             continue
         if isinstance(item, Arrow) and (item.from_id in removed or item.to_id in removed):
-            updates: dict[str, object] = {}
-            if item.from_id in removed:
-                updates["from_id"] = None
-            if item.to_id in removed:
-                updates["to_id"] = None
-            item = replace(_freeze_arrow_ends(item, by_id), **updates)
+            new_from = None if item.from_id in removed else item.from_id
+            new_to = None if item.to_id in removed else item.to_id
+            item = replace(_freeze_arrow_ends(item, by_id), from_id=new_from, to_id=new_to)
             changed = True
         new_items.append(item)
     return doc if not changed else _replace_page_at(doc, idx, replace(page, items=tuple(new_items)))

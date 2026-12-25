@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QFocusEvent, QFont, QKeyEvent, QMouseEvent, QPainter, QPen, QResizeEvent, QTransform, QWheelEvent
@@ -79,6 +79,8 @@ class PageCanvasView(QGraphicsView):
         self._pan_key_active = False
         self._panning = False
         self._pan_last_pos: QPoint | None = None
+        self._before_selection_change: Callable[[], None] | None = None
+        self._notifying_before_selection = False
 
         self._scene = QGraphicsScene(self)
         self.setScene(self._scene)
@@ -191,13 +193,32 @@ class PageCanvasView(QGraphicsView):
                 self._apply_page(target, fit=False)
         self.document_committed.emit(new_doc)
 
+    def set_before_selection_change(self, callback: Callable[[], None] | None) -> None:
+        """選択変更やクリック操作の前に打ちかけ入力を確定するコールバックを登録する。"""
+        self._before_selection_change = callback
+
+    def notify_before_selection_change(self) -> None:
+        """登録済みの打ちかけ確定コールバックを再入防止付きで 1 回呼ぶ。"""
+        if self._before_selection_change is None or self._notifying_before_selection:
+            return
+        self._notifying_before_selection = True
+        try:
+            self._before_selection_change()
+        finally:
+            self._notifying_before_selection = False
+
+    def _filter_visible_ids(self, item_ids: Iterable[str]) -> tuple[str, ...]:
+        if self._page is None:
+            return ()
+        visible_ids = {item.id for item in self._page.items if not item.hidden}
+        return tuple(dict.fromkeys(i for i in item_ids if i in visible_ids))
+
     def set_selected_ids(self, item_ids: Iterable[str]) -> None:
         """現在ページ内に存在し非表示でない要素 ID のみに絞って選択を更新する。"""
-        if self._page is None:
-            filtered: tuple[str, ...] = ()
-        else:
-            visible_ids = {item.id for item in self._page.items if not item.hidden}
-            filtered = tuple(dict.fromkeys(i for i in item_ids if i in visible_ids))
+        ids = tuple(item_ids)
+        if self._filter_visible_ids(ids) != self._selected_ids:
+            self.notify_before_selection_change()
+        filtered = self._filter_visible_ids(ids)
         changed = filtered != self._selected_ids
         self._selected_ids = filtered
         self._sync_overlay_selection()

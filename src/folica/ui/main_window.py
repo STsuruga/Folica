@@ -19,6 +19,7 @@ from .arrange_controller import ArrangeController
 from .canvas import PageCanvasView
 from .header import HeaderBar
 from .inspector import InspectorPanel
+from .inspector_controller import InspectorController
 from .page_tabs import AddPageDialog, PageTabBar
 from .shortcuts import handle_key
 from .theme import ThemeName, ThemePalette, apply_theme, build_stylesheet, get_palette
@@ -60,7 +61,6 @@ class MainWindow(_W.QMainWindow):
         self._menu = self._build_menu()
         self.tool_rail, self.inspector = ToolRail(), InspectorPanel()
         self.tool_rail.tool_clicked.connect(self._on_tool_clicked)
-        self.inspector.page_size_committed.connect(self.update_current_page_size)
         self._inspector_stack = self.inspector.stack
         for w, st in ((self.tool_rail, 0), (self._build_center_area(), 1), (self.inspector, 0)):
             body_lay.addWidget(w, stretch=st)
@@ -146,6 +146,7 @@ class MainWindow(_W.QMainWindow):
         self.page_tabs.add_page_requested.connect(self.open_add_page_dialog)
         self.page_tabs.number_clicked.connect(lambda: self.show_not_implemented("(a)(b) を付ける"))
         self.arrange = ArrangeController(self)
+        self.inspector_link = InspectorController(self)
         self.canvas_view.zoom_changed.connect(self._on_zoom_changed)
         self.canvas_view.document_committed.connect(lambda d: self.apply_document(d, fit=False))
         self.canvas_view.selection_changed.connect(self._on_selection_changed)
@@ -207,6 +208,7 @@ class MainWindow(_W.QMainWindow):
 
     def _on_selection_changed(self, ids: tuple[str, ...]) -> None:
         self.selection_count_label.setText(f"{len(ids)} 個を選択")
+        self.inspector_link.sync()
         self.arrange.sync()
 
     def _position_toast(self) -> None:
@@ -237,7 +239,6 @@ class MainWindow(_W.QMainWindow):
         page = self.current_page
         self.page_tabs.set_pages(self.document.pages, page.id)
         self.canvas_view.set_document_page(self.document, page.id, fit=fit)
-        self.inspector.set_page(page)
         self._on_zoom_changed(self.canvas_view.zoom_factor)
         self._on_selection_changed(self.canvas_view.selected_ids)
 
@@ -369,7 +370,7 @@ class MainWindow(_W.QMainWindow):
         self._theme_name, self._palette = name, palette
         app = _W.QApplication.instance()
         apply_theme(app, name) if isinstance(app, _W.QApplication) else self.setStyleSheet(build_stylesheet(palette))
-        for w in (self.header, self.tool_rail, self.align_bar, self.page_tabs):
+        for w in (self.header, self.tool_rail, self.align_bar, self.page_tabs, self.inspector):
             w.update_icons(palette)
         self.canvas_view.apply_palette(palette)
         self._dark_theme_action.setChecked(name == "dark")

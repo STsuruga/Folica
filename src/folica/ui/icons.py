@@ -5,12 +5,19 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QRectF, Qt
+from PySide6.QtCore import QByteArray, QCoreApplication, QRectF, Qt
 from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 
 ICONS_DIR = Path(__file__).resolve().parent.parent / "assets" / "icons"
 _DEFAULT_DPRS: tuple[float, ...] = (1.0, 1.5, 2.0)
+_PIXMAP_CACHE: dict[tuple[int, str, str, int, str, float], QPixmap] = {}
+_ICON_CACHE: dict[tuple[int, str, str, int, str, float | None, str | None], QIcon] = {}
+
+
+def _app_id() -> int:
+    app = QCoreApplication.instance()
+    return 0 if app is None else id(app)
 
 
 def available_icons() -> list[str]:
@@ -32,6 +39,11 @@ def render_icon_pixmap(name: str, size: int = 20, color: str = "#56606A", dpr: f
     if icons_root not in svg_path.parents or not svg_path.is_file():
         raise FileNotFoundError(f"アイコンが見つかりません: {name}")
 
+    cache_key = (_app_id(), str(icons_root), name, size, color, dpr)
+    cached = _PIXMAP_CACHE.get(cache_key)
+    if cached is not None:
+        return QPixmap(cached)
+
     svg_text = svg_path.read_text(encoding="utf-8").replace("currentColor", color)
     renderer = QSvgRenderer(QByteArray(svg_text.encode("utf-8")))
     if not renderer.isValid():
@@ -50,7 +62,8 @@ def render_icon_pixmap(name: str, size: int = 20, color: str = "#56606A", dpr: f
 
     # 物理ピクセルサイズで描いてから倍率を設定し、150%/200% 表示でのぼけを防ぐ
     pixmap.setDevicePixelRatio(dpr)
-    return pixmap
+    _PIXMAP_CACHE[cache_key] = pixmap
+    return QPixmap(pixmap)
 
 
 def load_icon(
@@ -60,10 +73,16 @@ def load_icon(
 
     disabled_color が無いと Qt が押せないときの色を決め、暗い配色ではかえって明るく見える。
     """
+    cache_key = (_app_id(), str(ICONS_DIR.resolve()), name, size, color, dpr, disabled_color)
+    cached = _ICON_CACHE.get(cache_key)
+    if cached is not None:
+        return QIcon(cached)
+
     icon = QIcon()
     scales = _DEFAULT_DPRS if dpr is None else (dpr,)
     for scale in scales:
         icon.addPixmap(render_icon_pixmap(name, size=size, color=color, dpr=scale))
         if disabled_color is not None:
             icon.addPixmap(render_icon_pixmap(name, size=size, color=disabled_color, dpr=scale), QIcon.Mode.Disabled)
-    return icon
+    _ICON_CACHE[cache_key] = icon
+    return QIcon(icon)

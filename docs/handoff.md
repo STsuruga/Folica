@@ -30,11 +30,11 @@ Claude(計画)→ Antigravity(たたき台)→ Claude(引き取り、Graphica �
 終わったら scripts\check.py の結果を見せ、できていないことも含めて docs/handoff-log.md のいちばん上に書いてコミットし、git push origin draft/antigravity で送ってください。ほかの枝には push しないでください。
 ```
 
-### 次の頼み(T6 から。数字だけ替える)
+### 次の頼み(T6 は済み。次は T7。その後は数字だけ替える)
 
 ```
-/plan AGENTS.md、docs/dev-plan.md の3〜5章、docs/tasks-t5-t10.md の「0. 全部の作業に共通」と「T6」の章、docs/handoff-log.md のいちばん上の記録を、最後まで読んでください。
-今の枝は draft/antigravity です。枝は変えず、T6 だけを作ってください。今のコードを読んでから計画を立ててください。
+/plan AGENTS.md、docs/dev-plan.md の3〜5章、docs/tasks-t5-t10.md の「0. 全部の作業に共通」と「T7」の章、docs/handoff-log.md のいちばん上の記録を、最後まで読んでください。
+今の枝は draft/antigravity です。枝は変えず、T7 だけを作ってください。今のコードを読んでから計画を立ててください。
 作る前に、変えるファイル、足す関数、足すテストを計画として見せてください。文書に無いことや食い違いがあれば、自分で決めずに計画の中で質問してください。
 書いてあるテストを全部付けてください。今あるテストを消したり弱めたりしないでください。
 終わったら scripts\check.py の結果を見せ、できていないことも含めて docs/handoff-log.md のいちばん上に書いてコミットし、git push origin draft/antigravity で送ってください。ほかの枝には push しないでください。
