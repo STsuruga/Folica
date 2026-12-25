@@ -5,7 +5,7 @@ import os
 import sys
 import warnings
 
-os.environ['QT_QPA_PLATFORM'] = 'offscreen'
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 import numpy as np
 from PIL import Image
 from PySide6.QtCore import QSize, Qt
@@ -26,7 +26,7 @@ def pdf_image(path, width, height):
     painter = QPainter(image)
     painter.drawImage(0, 0, page)
     painter.end()
-    return np.frombuffer(image.constBits(), np.uint8).reshape(height, image.bytesPerLine())[:, :width * 3].reshape(height, width, 3)
+    return np.frombuffer(image.constBits(), np.uint8).reshape(height, image.bytesPerLine())[:, :width * 3].reshape(height, width, 3).copy()
 
 
 if __name__ == '__main__':

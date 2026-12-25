@@ -76,6 +76,7 @@ def build():
         **CROP, 'x_label': '時間 (s)', 'y_label': r'強度 $\mathrm{cm^{-1}}$ と $\sqrt{\alpha/\beta}$',
         'axis_label_font': JP, 'legend_font': JP})
     yield '20_200k_points', project([wave(200_000, linewidth=.5)], CROP)
+    yield '21_20k_points', project([wave(20_000, linewidth=.8)], CROP)
 
 
 if __name__ == '__main__':

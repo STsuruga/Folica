@@ -4,7 +4,8 @@ import os
 import re
 import warnings
 
-os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+# 画面なし(offscreen)の Qt は PC の書体を使えず、番号が消える。窓は出さないので、ふつうの Windows の方式で動かす
+os.environ['QT_QPA_PLATFORM'] = 'windows'
 warnings.simplefilter('ignore')
 import numpy as np
 from PIL import Image
@@ -47,7 +48,9 @@ def compose_pdf(target):
         graph = PdfReader(path(f'page_{name}.pdf')).pages[0]
         page.merge_transformed_page(graph, Transformation().translate(left * PT, (PAGE[1] - top - h) * PT))
     write_labels(path('labels.pdf'))
-    page.merge_page(PdfReader(path('labels.pdf')).pages[0])
+    labels = PdfReader(path('labels.pdf')).pages[0]
+    # Qt の PDF はページの大きさが 1 pt 単位に丸まる。左上でそろえる
+    page.merge_transformed_page(labels, Transformation().translate(0, PAGE[1] * PT - float(labels.mediabox.height)))
     writer.compress_identical_objects()
     writer.write(target)
 
