@@ -140,6 +140,6 @@ def test_render_icon_pixmap_rejects_invalid_size_or_dpr(qapp, size: int, dpr: fl
 
 def test_disabled_icon_uses_the_given_color(qapp) -> None:
     icon = load_icon("plus", size=20, color="#FFFFFF", dpr=1.0, disabled_color="#373E46")
-    image = icon.pixmap(20, 20, QIcon.Mode.Disabled).toImage()
-    solid = {image.pixelColor(x, y).name() for x in range(20) for y in range(20) if image.pixelColor(x, y).alpha() == 255}
-    assert solid == {"#373e46"}
+    disabled = icon.pixmap(20, 20, QIcon.Mode.Disabled).toImage()
+    expected = render_icon_pixmap("plus", size=20, color="#373E46", dpr=1.0).toImage()
+    assert disabled.convertToFormat(expected.format()) == expected

@@ -1,5 +1,6 @@
 """ruff と pytest を順番に実行する点検スクリプト。"""
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -12,8 +13,10 @@ def main() -> int:
         [sys.executable, "-m", "ruff", "check", "src", "tests", "scripts"],
         [sys.executable, "-m", "pytest"],
     ]
+    # 別の作業フォルダ(git worktree)から同じ .venv を使っても、このフォルダのコードを調べる。
+    env = {**os.environ, "PYTHONPATH": str(ROOT / "src"), "PYTHONUTF8": "1"}
     for cmd in commands:
-        result = subprocess.run(cmd, cwd=ROOT)
+        result = subprocess.run(cmd, cwd=ROOT, env=env)
         if result.returncode != 0:
             return result.returncode
     print("check.py: OK (ruff + pytest passed)")

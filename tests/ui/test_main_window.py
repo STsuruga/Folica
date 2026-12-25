@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from folica.ui.main_window import MainWindow
+from folica.ui.tools import TOOL_CLASSES, CanvasTool
 
 
 def _make_shown_window(theme: str = "light") -> MainWindow:
@@ -267,3 +268,39 @@ def test_clicking_buttons_leaves_keys_working_on_the_page(qapp) -> None:
     window.inspector.width_input.setFocus()
     window.select_page(window.current_page_id)
     assert window.focusWidget() is window.canvas_view
+
+
+def test_tools_are_plugged_in_through_one_table(qapp, monkeypatch) -> None:
+    class PenTool(CanvasTool):
+        status_hint = "描く"
+        cursor = Qt.CursorShape.CrossCursor
+        calls: list[str] = []
+
+        def key_press(self, event) -> bool:
+            self.calls.append("key")
+            return event.key() == Qt.Key.Key_Return
+
+        def mouse_double_click(self, event) -> bool:
+            self.calls.append("double")
+            return True
+
+    monkeypatch.setitem(TOOL_CLASSES, "curve", PenTool)
+    window = MainWindow()
+    window.show()
+    view = window.canvas_view
+    QTest.keyClick(view, Qt.Key.Key_P)
+    assert view.active_tool_name == window.tool_rail.active_tool_id == "curve"
+    assert view.viewport().cursor().shape() == Qt.CursorShape.CrossCursor
+    assert window.status_message_label.text() == "描く"
+
+    QTest.keyClick(view, Qt.Key.Key_Return)
+    QTest.mouseDClick(view.viewport(), Qt.MouseButton.LeftButton)
+    assert PenTool.calls == ["key", "double"]
+
+    view.tool_finished.emit()
+    assert view.active_tool_name == window.tool_rail.active_tool_id == "select"
+
+    # まだ作っていない道具のキーは、道具を変えずに知らせる
+    QTest.keyClick(view, Qt.Key.Key_I)
+    assert view.active_tool_name == "select"
+    assert "まだ作っていません" in window.toast_label.text()

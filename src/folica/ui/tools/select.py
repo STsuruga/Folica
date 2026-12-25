@@ -22,6 +22,7 @@ from folica.model.geometry import (
     selection_bounds,
 )
 from folica.ui.canvas.items import hit_test_item
+from folica.ui.tools.base import CanvasTool
 
 if TYPE_CHECKING:
     from folica.ui.canvas.view import PageCanvasView
@@ -61,13 +62,13 @@ def _merge_unique(first: tuple[str, ...], second: tuple[str, ...]) -> tuple[str,
     return tuple(dict.fromkeys((*first, *second)))
 
 
-class SelectTool:
+class SelectTool(CanvasTool):
     """要素の選択・移動・8点ハンドルによる大きさ変更・囲み選択を担当する道具。"""
 
-    status_hint = "クリックで選ぶ。Shift で足す・外す。引いて囲む・動かす。"
+    status_hint = "クリックで選ぶ。Shift で足す。何もない所から引いて囲む"
 
     def __init__(self, view: PageCanvasView) -> None:
-        self._view = view
+        super().__init__(view)
         self._mode: _Mode = "idle"
         self._orig_doc: Document | None = None
         self._orig_page: Page | None = None

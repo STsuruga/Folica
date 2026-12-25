@@ -23,7 +23,7 @@ from folica.model.geometry import PT_TO_MM as PT_TO_MM
 from folica.ui.canvas.items import build_page_item_graphics, measure_text_size_mm
 from folica.ui.canvas.overlay import CanvasOverlay
 from folica.ui.theme import ThemePalette
-from folica.ui.tools.select import SelectTool
+from folica.ui.tools import TOOL_CLASSES, CanvasTool
 
 MM_TO_PX_BASE = 96.0 / 25.4
 MIN_ZOOM = 0.1
@@ -62,6 +62,7 @@ class PageCanvasView(QGraphicsView):
     selection_changed = Signal(tuple)
     document_committed = Signal(object)
     status_hint_changed = Signal(str)
+    tool_finished = Signal()  # 1つ描き終えた。窓が選択の道具に戻す
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -80,7 +81,7 @@ class PageCanvasView(QGraphicsView):
         self._scene = QGraphicsScene(self)
         self.setScene(self._scene)
         self._overlay = CanvasOverlay(self._scene)
-        self._select_tool = SelectTool(self)
+        self._tools: dict[str, CanvasTool] = {name: cls(self) for name, cls in TOOL_CLASSES.items()}
 
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setRenderHints(
@@ -204,13 +205,30 @@ class PageCanvasView(QGraphicsView):
 
     def set_active_tool(self, name: str) -> None:
         """使用するツールを切り替える。"""
+        if name not in self._tools:
+            raise ValueError(f"未定義の道具です: {name}")
         self.cancel_active_interaction()
         self._active_tool_name = name
-        self.status_hint_changed.emit(self._select_tool.status_hint if name == "select" else "")
+        self.reset_cursor()
+        self.active_tool.activate()
+        self.status_hint_changed.emit(self.active_tool.status_hint)
+
+    def has_tool(self, name: str) -> bool:
+        """その道具がもう作られているか返す。"""
+        return name in self._tools
+
+    @property
+    def active_tool(self) -> CanvasTool:
+        return self._tools[self._active_tool_name]
+
+    def reset_cursor(self) -> None:
+        """マウスの形を、使っている道具の形に戻す。"""
+        cursor = self.active_tool.cursor
+        self.viewport().unsetCursor() if cursor is None else self.viewport().setCursor(cursor)
 
     def cancel_active_interaction(self) -> bool:
         """ドラッグ等の途中操作を取り消す。取り消した場合 True を返す。"""
-        return self._select_tool.cancel() if self._active_tool_name == "select" else False
+        return self.active_tool.cancel()
 
     def _apply_page(self, page: Page, *, fit: bool) -> None:
         self._page = page
@@ -317,7 +335,7 @@ class PageCanvasView(QGraphicsView):
         self._pan_key_active = False
         self._panning = False
         self._pan_last_pos = None
-        self.viewport().unsetCursor()
+        self.reset_cursor()
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)
@@ -362,7 +380,7 @@ class PageCanvasView(QGraphicsView):
             self.viewport().setCursor(Qt.CursorShape.ClosedHandCursor)
             event.accept()
             return
-        if self._active_tool_name == "select" and self._select_tool.mouse_press(event):
+        if self.active_tool.mouse_press(event):
             event.accept()
             return
         super().mousePressEvent(event)
@@ -376,7 +394,7 @@ class PageCanvasView(QGraphicsView):
             self.verticalScrollBar().setValue(self.verticalScrollBar().value() - delta.y())
             event.accept()
             return
-        if self._active_tool_name == "select" and self._select_tool.mouse_move(event):
+        if self.active_tool.mouse_move(event):
             event.accept()
             return
         super().mouseMoveEvent(event)
@@ -385,10 +403,17 @@ class PageCanvasView(QGraphicsView):
         if self._panning and event.button() == Qt.MouseButton.LeftButton:
             self._panning = False
             self._pan_last_pos = None
-            self.viewport().setCursor(Qt.CursorShape.OpenHandCursor) if self._pan_key_active else self.viewport().unsetCursor()
+            self.viewport().setCursor(Qt.CursorShape.OpenHandCursor) if self._pan_key_active else self.reset_cursor()
             event.accept()
             return
-        if self._active_tool_name == "select" and self._select_tool.mouse_release(event):
+        if self.active_tool.mouse_release(event):
             event.accept()
             return
         super().mouseReleaseEvent(event)
+
+    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
+        # 2回目の押し下げは press として来ない。道具が使わなければ、ふつうの押し下げとして扱う。
+        if not self._pan_key_active and self.active_tool.mouse_double_click(event):
+            event.accept()
+            return
+        self.mousePressEvent(event)

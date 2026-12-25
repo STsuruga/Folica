@@ -32,6 +32,9 @@ _TOOL_GROUPS = (
 )
 
 
+TOOL_LABELS: dict[str, str] = {tool_id: label for group in _TOOL_GROUPS for tool_id, label, _icon, _tip in group}
+
+
 class ToolRail(QFrame):
     """幅 72 px の縦スクロール可能な道具バー。"""
 

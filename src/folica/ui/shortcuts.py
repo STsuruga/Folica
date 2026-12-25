@@ -8,9 +8,22 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import QAbstractSpinBox, QApplication, QLineEdit, QPlainTextEdit, QTextEdit
 
+from .tool_rail import TOOL_LABELS
+
 if TYPE_CHECKING:
     from .main_window import MainWindow
 
+TOOL_KEYS = {
+    Qt.Key.Key_V: "select",
+    Qt.Key.Key_A: "direct",
+    Qt.Key.Key_G: "graph",
+    Qt.Key.Key_T: "text",
+    Qt.Key.Key_L: "arrow",
+    Qt.Key.Key_R: "rect",
+    Qt.Key.Key_O: "ellipse",
+    Qt.Key.Key_P: "curve",
+    Qt.Key.Key_I: "image",
+}
 NUDGE_MM = 0.5
 NUDGE_LARGE_MM = 5.0
 _TEXT_INPUT_TYPES = (QLineEdit, QTextEdit, QPlainTextEdit, QAbstractSpinBox)
@@ -26,6 +39,8 @@ def handle_key(window: MainWindow, event: QKeyEvent) -> bool:
     """キーを処理したら True を返す。文字を打っている間は何もしない。"""
     if isinstance(QApplication.focusWidget(), _TEXT_INPUT_TYPES):
         return False
+    if window.canvas_view.active_tool.key_press(event):
+        return True
     key, mods = event.key(), event.modifiers()
     if mods & (Qt.KeyboardModifier.AltModifier | Qt.KeyboardModifier.MetaModifier):
         return False
@@ -33,8 +48,9 @@ def handle_key(window: MainWindow, event: QKeyEvent) -> bool:
     if mods & Qt.KeyboardModifier.ControlModifier:
         return _handle_ctrl_key(window, key) if not shift else False
 
-    if key == Qt.Key.Key_V and not shift:
-        window.set_active_tool("select")
+    if key in TOOL_KEYS and not shift and not event.isAutoRepeat():
+        tool_id = TOOL_KEYS[key]
+        window.tool_rail.tool_clicked.emit(tool_id, TOOL_LABELS[tool_id])
         return True
     if key in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
         return window.delete_selected()

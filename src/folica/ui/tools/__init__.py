@@ -1,5 +1,10 @@
-"""キャンバス上で使う編集ツール。"""
+"""キャンバス上の道具。ここに書いた道具だけが、左の道具バーとキーから使える。"""
 
-from folica.ui.tools.select import DRAG_THRESHOLD_PX, SelectTool
+from .base import CanvasTool
+from .select import SelectTool
 
-__all__ = ["DRAG_THRESHOLD_PX", "SelectTool"]
+TOOL_CLASSES: dict[str, type[CanvasTool]] = {
+    "select": SelectTool,
+}
+
+__all__ = ["TOOL_CLASSES", "CanvasTool", "SelectTool"]

@@ -24,7 +24,6 @@ from .theme import ThemeName, ThemePalette, apply_theme, build_stylesheet, get_p
 from .tool_rail import ToolRail
 
 _NO_FRAME = _W.QFrame.Shape.NoFrame
-_SELECT_HINT = "クリックで選ぶ。Shift で足す。何もない所から引いて囲む"
 
 
 def _lay(cls, parent=None, m=(0, 0, 0, 0), sp=0):
@@ -149,6 +148,7 @@ class MainWindow(_W.QMainWindow):
         self.canvas_view.zoom_changed.connect(self._on_zoom_changed)
         self.canvas_view.document_committed.connect(lambda d: self.apply_document(d, fit=False))
         self.canvas_view.selection_changed.connect(self._on_selection_changed)
+        self.canvas_view.tool_finished.connect(lambda: self.set_active_tool("select"))
         self.canvas_view.installEventFilter(self)  # 矢印キー等を QGraphicsView より先に捕捉
         _lay(_W.QVBoxLayout, stage).addWidget(self.canvas_view)
         for w, st in ((self.page_tabs, 0), (self.align_bar, 0), (stage, 1)):
@@ -199,14 +199,12 @@ class MainWindow(_W.QMainWindow):
         self._show_toast(f"「{feature_name}」はまだ作っていません" if feature_name else "まだ作っていません")
 
     def _on_tool_clicked(self, tid: str, lbl: str) -> None:
-        self.set_active_tool("select") if tid == "select" else self.show_not_implemented(lbl)
+        self.set_active_tool(tid) if self.canvas_view.has_tool(tid) else self.show_not_implemented(lbl)
 
     def set_active_tool(self, tool_id: str) -> None:
         self.tool_rail.set_active_tool(tool_id)
         self.canvas_view.set_active_tool(tool_id)
         self.canvas_view.setFocus()
-        if tool_id == "select":
-            self.status_message_label.setText(_SELECT_HINT)
 
     def _position_toast(self) -> None:
         if self.toast_label.text():
