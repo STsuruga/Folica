@@ -7,7 +7,7 @@ name = "folica"
 version = "0.1.0"
 description = "Graphica のグラフと図形・文字を並べて論文・PowerPoint の図に仕上げるアプリ"
 requires-python = ">=3.11"
-dependencies = ["PySide6>=6.11", "python-pptx>=1.0", "lxml>=5", "Pillow>=10.1"]
+dependencies = ["PySide6>=6.11", "python-pptx>=1.0", "lxml>=5", "Pillow>=10.1", "pywin32>=306; sys_platform == 'win32'"]
 
 [project.optional-dependencies]
 dev = ["pytest", "ruff"]
