@@ -37,9 +37,10 @@ class ArrangeController(QObject):
         self._bar.to_page_changed.connect(lambda _checked: self.sync())
         self._bar.use_frames_changed.connect(lambda _checked: self.sync())
         self._view.page_previewed.connect(self._sync_basis)
+        self._view.text_editor.active_changed.connect(lambda _active: self.sync())
 
     def _plan(self, op: AlignOp) -> ArrangePlan | None:
-        page = self._window.current_page
+        page = self._window.shown_page
         return plan_arrange(
             page, self._view.selected_ids, op, to_page=self._bar.to_page, use_frames=self._bar.use_frames,
             graph_frames=self._view.graph_frames(page), text_sizes=self._view.measure_page_text_sizes(page),
@@ -60,7 +61,7 @@ class ArrangeController(QObject):
     def sync(self) -> None:
         """選択と中身に合わせて、帯と基準の印を更新する。"""
         self.clear_preview()
-        page = self._window.current_page
+        page = self._window.shown_page
         units = selection_units(page, self._view.selected_ids)
         self._bar.update_state(
             unit_count=len(units),

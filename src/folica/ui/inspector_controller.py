@@ -29,24 +29,37 @@ class InspectorController(QObject):
         self._panel.select_all_graphs_requested.connect(self.select_all_graphs)
         self._panel.feature_requested.connect(self._on_feature)
         self._view.page_previewed.connect(lambda page: self._panel.update_preview(page, self._view.selected_ids))
+        self._panel.before_change = self._settle_text
+        self._view.text_editor.active_changed.connect(lambda _active: self.sync())
         self._view.set_before_selection_change(lambda: window.finish_editing())
 
     def sync(self) -> None:
         """今の中身と選んだものに、欄と寸法の線を合わせる。"""
         window = self._window
-        self._panel.set_state(window.current_page, self._view.selected_ids, projects=window.document.projects)
+        self._panel.set_state(window.shown_page, self._view.selected_ids, projects=window.document.projects)
         self._show_dimension(self._panel.focused_axis())
 
     def select_all_graphs(self) -> None:
         graphs = [i for i in self._window.current_page.items if isinstance(i, Graph) and not i.hidden]
         self._view.set_selected_ids(tuple(g.id for g in sorted(graphs, key=lambda g: (g.x, g.y))))
 
+    def _settle_text(self) -> None:
+        """打った文字を確定し、欄に新しい中身を渡す。何も打っていなければ、終えると消えるので続ける。"""
+        if not self._view.text_editor.is_blank:
+            self._view.text_editor.finish()
+
     def _update_items(self, changes: Mapping[Id, Mapping[str, object]]) -> None:
-        window = self._window
+        window, editor = self._window, self._view.text_editor
+        if editor.take_changes(changes):
+            self.sync()
+            return
+        editor.finish()
+        existing = {item.id for item in window.current_page.items}  # 空にして終えた文字は、もう無い
+        changes = {item_id: change for item_id, change in changes.items() if item_id in existing}
         window.apply_document(update_items(window.document, window.current_page.id, changes), fit=False)
 
     def _show_dimension(self, axis: str) -> None:
-        page, ids = self._window.current_page, self._view.selected_ids
+        page, ids = self._window.shown_page, self._view.selected_ids
         by_id = {i.id: i for i in page.items}
         if not axis or len(ids) != 1 or ids[0] not in by_id:
             self._view.overlay_layer.set_dimensions("", None)

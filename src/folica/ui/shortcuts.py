@@ -37,7 +37,7 @@ _ARROW_DIRECTIONS = {
 
 def handle_key(window: MainWindow, event: QKeyEvent) -> bool:
     """キーを処理したら True を返す。文字を打っている間は何もしない。"""
-    if isinstance(QApplication.focusWidget(), _TEXT_INPUT_TYPES):
+    if window.canvas_view.is_editing_text or isinstance(QApplication.focusWidget(), _TEXT_INPUT_TYPES):
         return False
     if window.canvas_view.active_tool.key_press(event):
         return True

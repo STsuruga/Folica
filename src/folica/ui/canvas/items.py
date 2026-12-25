@@ -7,100 +7,21 @@ import math
 from collections.abc import Mapping, Sequence
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen, QPolygonF
+from PySide6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen, QPolygonF
 from PySide6.QtWidgets import QGraphicsItem, QStyleOptionGraphicsItem, QWidget
 
-from folica.model.document import Arrow, Box, Curve, Graph, Id, Item, Page, RichText, Stroke, Text
+from folica.model.document import Arrow, Box, Curve, Graph, Id, Item, Page, Stroke, Text
 from folica.model.geometry import PT_TO_MM, Rect, arrow_endpoints, graph_frame, item_bounds
+from folica.ui.canvas.text_layout import layout_for_item, make_rich_text_font, measure_text_size_mm
 
 ITEM_ID_ROLE = int(Qt.ItemDataRole.UserRole)
 
-_FONT_PX_BASE = 100
-_SCRIPT_SCALE = 0.68
-_SUPER_OFFSET_RATIO = -0.38
-_SUB_OFFSET_RATIO = 0.18
-_LINE_HEIGHT_RATIO = 1.25
 _FAKE_GRAPH_COLORS = (
     ("#1F77B4", "#D62728"),
     ("#0F4C5C", "#E07A5F"),
     ("#2A9D8F", "#264653"),
     ("#1F77B4", "#FF7F0E"),
 )
-
-
-def make_rich_text_font(font_family: str, *, bold: bool = False, italic: bool = False) -> QFont:
-    """7章の決まりに従い、100 px・ヒンティング無しで書体を作る。"""
-    font = QFont(font_family or "Arial")
-    font.setPixelSize(_FONT_PX_BASE)
-    font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
-    font.setBold(bold)
-    font.setItalic(italic)
-    return font
-
-
-def _paragraph_width_mm(runs: Sequence, rich: RichText, base_scale: float) -> float:
-    total = 0.0
-    for run in runs:
-        if not run.text:
-            continue
-        script_scale = _SCRIPT_SCALE if run.script in ("super", "sub") else 1.0
-        font = make_rich_text_font(rich.font, bold=run.bold, italic=run.italic)
-        total += QFontMetricsF(font).horizontalAdvance(run.text) * base_scale * script_scale
-    return total
-
-
-def measure_text_size_mm(rich: RichText) -> tuple[float, float]:
-    """RichText の描画サイズ (width_mm, height_mm) を QFontMetricsF で計算する。"""
-    font_mm = rich.size_pt * PT_TO_MM
-    base_scale = font_mm / _FONT_PX_BASE
-    paragraphs = rich.paragraphs or ((),)
-    max_w = max((_paragraph_width_mm(p, rich, base_scale) for p in paragraphs), default=0.0)
-    return (max(1.0, max_w), font_mm * _LINE_HEIGHT_RATIO * max(1, len(paragraphs)))
-
-
-def _draw_rich_text(
-    painter: QPainter,
-    rich: RichText,
-    x: float,
-    y: float,
-    box_w: float,
-    box_h: float,
-    *,
-    align_override: str | None = None,
-    center_v: bool = False,
-) -> None:
-    font_mm = rich.size_pt * PT_TO_MM
-    base_scale = font_mm / _FONT_PX_BASE
-    line_h = font_mm * _LINE_HEIGHT_RATIO
-    paragraphs = rich.paragraphs or ((),)
-    top_y = y + (box_h - line_h * len(paragraphs)) / 2.0 if center_v else y
-
-    base_fm = QFontMetricsF(make_rich_text_font(rich.font))
-    ascent_mm = base_fm.ascent() * base_scale
-    baseline_pad = (line_h - (base_fm.ascent() + base_fm.descent()) * base_scale) / 2.0
-    align = align_override if align_override is not None else rich.align
-
-    painter.save()
-    painter.setPen(QColor(rich.color))
-    for row_idx, runs in enumerate(paragraphs):
-        line_w = _paragraph_width_mm(runs, rich, base_scale)
-        cursor_x = x + (box_w - line_w) / 2.0 if align == "center" else (x + box_w - line_w if align == "right" else x)
-        baseline_y = top_y + row_idx * line_h + baseline_pad + ascent_mm
-        for run in runs:
-            if not run.text:
-                continue
-            script_scale = _SCRIPT_SCALE if run.script in ("super", "sub") else 1.0
-            dy = (_SUPER_OFFSET_RATIO if run.script == "super" else (_SUB_OFFSET_RATIO if run.script == "sub" else 0.0)) * font_mm
-            font = make_rich_text_font(rich.font, bold=run.bold, italic=run.italic)
-            run_scale = base_scale * script_scale
-            painter.save()
-            painter.setFont(font)
-            painter.translate(cursor_x, baseline_y + dy)
-            painter.scale(run_scale, run_scale)
-            painter.drawText(QPointF(0.0, 0.0), run.text)
-            painter.restore()
-            cursor_x += QFontMetricsF(font).horizontalAdvance(run.text) * run_scale
-    painter.restore()
 
 
 def _make_stroke_pen(stroke: Stroke | None) -> QPen:
@@ -194,9 +115,10 @@ def _draw_fake_graph(painter: QPainter, item: Graph) -> None:
         ty = f_rect.bottom() - frame.h * (0.08 + 0.84 * (i / 2.0))
         painter.drawLine(QPointF(frame.x, ty), QPointF(frame.x - tick_len, ty))
 
-    label_scale = label_mm / _FONT_PX_BASE
+    label_font = make_rich_text_font(item.font or "Arial")
+    label_scale = label_mm / label_font.pixelSize()
     painter.save()
-    painter.setFont(make_rich_text_font(item.font or "Arial"))
+    painter.setFont(label_font)
     painter.setPen(QColor("#56606A"))
     painter.translate(frame.x + 1.5, frame.y + label_mm * 1.2)
     painter.scale(label_scale, label_scale)
@@ -215,8 +137,8 @@ def _draw_box(painter: QPainter, item: Box) -> None:
     painter.setBrush(QBrush(QColor(item.fill)) if item.fill is not None else QBrush(Qt.BrushStyle.NoBrush))
     painter.setPen(_make_stroke_pen(item.stroke))
     painter.drawPath(path)
-    if item.text is not None:
-        _draw_rich_text(painter, item.text, item.x, item.y, item.w, item.h, align_override="center", center_v=True)
+    if (layout := layout_for_item(item)) is not None:
+        layout.draw(painter)
 
 
 def _draw_arrow_head(painter: QPainter, tip: tuple[float, float], ux: float, uy: float, head_len: float, color: str) -> None:
@@ -292,7 +214,14 @@ class _FolicaShapeItem(QGraphicsItem):
             pad = max(pad, item.stroke.width_pt * PT_TO_MM)
         elif isinstance(item, Graph):
             pad = max(pad, (item.font_pt or 8.0) * PT_TO_MM + 1.5)
-        return QRectF(rect.x - pad, rect.y - pad, rect.w + 2.0 * pad, rect.h + 2.0 * pad)
+        elif isinstance(item, Text):
+            pad = max(pad, item.text.size_pt * PT_TO_MM * 0.3)
+        bounds = QRectF(rect.x, rect.y, rect.w, rect.h)
+        if isinstance(item, Box) and (layout := layout_for_item(item)) is not None:
+            # 枠より長い文字も描く。範囲に入れないと、打っている途中に切れたり、跡が残ったりする
+            bounds = bounds.united(layout.rect())
+            pad = max(pad, item.text.size_pt * PT_TO_MM * 0.3)
+        return bounds.adjusted(-pad, -pad, pad, pad)
 
     def boundingRect(self) -> QRectF:
         return self._bounds
@@ -304,8 +233,7 @@ class _FolicaShapeItem(QGraphicsItem):
         elif isinstance(item, Box):
             _draw_box(painter, item)
         elif isinstance(item, Text):
-            w, h = self._text_size if self._text_size is not None else measure_text_size_mm(item.text)
-            _draw_rich_text(painter, item.text, item.x, item.y, w, h)
+            layout_for_item(item, text_size=self._text_size).draw(painter)
         elif isinstance(item, Arrow):
             _draw_arrow(painter, item, self._items_by_id)
         elif isinstance(item, Curve):

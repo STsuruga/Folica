@@ -9,7 +9,7 @@
 
 | 区切り | 作るもの | 作る人 | 進む条件 |
 |---|---|---|---|
-| A たたき台 | 画面、置く、そろえる、文字、図形、曲線、保存。**グラフは仮の絵** | T1〜T6 は Antigravity、T7〜T10 は Claude | 5章の T1〜T10。**T1〜T6 は作って点検も済んだ(2026-12-26)** |
+| A たたき台 | 画面、置く、そろえる、文字、図形、曲線、保存。**グラフは仮の絵** | Antigravity(Gemini)と Claude。統括の Claude が振り分ける | 5章の T1〜T10。**T1〜T6 は作って点検も済んだ(2026-12-26)** |
 | B 引き取り | 中身とテストの点検、直し | Claude | 全部のテスト、手で触る確認 |
 | C Graphica とつなぐ | 描く役、`.gra` を置く、大きさを変えて描き直す、ダブルクリックで編集、PDF 書き出し | Claude(G1〜G3 は Graphica の計画チャット) | 直して保存すると差し替わり、PDF になる |
 | D PowerPoint | SVG を部品として読む、貼る、ファイルに書き出す、グラフだけ入れ替える | Claude | 本物の PowerPoint で、試しと同じ確認が通る |
@@ -67,7 +67,8 @@ src/folica/
   ui/
     main_window.py  header.py  tool_rail.py  align_bar.py  arrange_controller.py  page_tabs.py  shortcuts.py  file_ops.py  theme.py  icons.py
     inspector/(panel.py  fields.py  sections.py)  inspector_controller.py  layers.py(T10)
-    canvas/  view.py  items.py  overlay.py  text_layout.py(T7)  text_edit.py(T7)
+    canvas/  view.py  items.py  overlay.py  text_layout.py  text_edit.py  text_buffer.py  text_input.py  text_marks.py  text_breaks.py
+    text_bar.py  text_bar_controller.py  symbols.py      文字を打つときの小さな帯と、特殊文字
     tools/   base.py(道具の共通の形)  select.py  shape.py  arrow.py  curve.py  text.py  direct.py  graph.py
   assets/icons/        Tabler Icons(MIT)
   assets/ui/           チェックの印など、画面の部品の絵

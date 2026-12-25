@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from html import escape
 
 from PySide6.QtCore import Qt, Signal
@@ -158,6 +158,8 @@ class InspectorPanel(QFrame):
         self._selected_ids: tuple[Id, ...] = ()
         self._active_kind: SelectionKind = "page"
         self._palette: ThemePalette | None = None
+        # 欄から中身を変える前に呼ぶ(打っている途中の文字を確定させる)
+        self.before_change: Callable[[], None] = lambda: None
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -191,6 +193,7 @@ class InspectorPanel(QFrame):
         self.stack.setCurrentIndex(index)
 
     def _register_section(self, section: BaseSection) -> None:
+        section.before_change = lambda: self.before_change()
         section.page_size_committed.connect(self.page_size_committed.emit)
         section.items_update_requested.connect(self.items_update_requested.emit)
         section.dimension_focus_changed.connect(self.dimension_focus_changed.emit)

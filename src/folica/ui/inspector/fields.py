@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 
 from PySide6.QtCore import QEvent, QObject, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFontDatabase, QWheelEvent
@@ -90,6 +91,7 @@ class NumberField(QWidget):
         self._error_label = error_label
         self._placeholder = placeholder
         self._value: float | None = None
+        self.before_commit: Callable[[], None] = lambda: None  # 決まった値を知らせる直前に呼ぶ
         self._mixed, self._shown_text, self._syncing, self._has_error = False, "", False, False
 
         layout = _row_with_label(self, label)
@@ -193,6 +195,7 @@ class NumberField(QWidget):
         self._value, self._mixed = parsed, False
         self._shown_text = "" if parsed is None else format_number(parsed)
         self._set_text_silent(self._shown_text)
+        self.before_commit()
         self.committed.emit(parsed)
         # 受け側で縦横比の範囲外などの差し戻しが起きた場合も False を返す
         return not self._has_error
