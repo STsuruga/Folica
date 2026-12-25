@@ -129,7 +129,8 @@ class TextEditor(QObject):
         buffer = TextBuffer(rich)
         # 新しい文字は仮のページにしか無いので、先に見せてから選ぶ
         view.render_preview_page(self._page_with(page, item, buffer.rich, is_new))
-        view.set_selected_ids((item.id,) if is_new else expand_group_selection(page, (item.id,)))
+        selected = (item.id,) if (is_new or view.active_tool_name == "direct") else expand_group_selection(page, (item.id,))
+        view.set_selected_ids(selected)
         self._item, self._is_new, self._buffer, self._goal_x = item, is_new, buffer, None
         view.scene().addItem(self._marks)
         view.setFocus()

@@ -65,6 +65,7 @@ class PageCanvasView(QGraphicsView):
     document_committed = Signal(object)
     page_previewed = Signal(object)  # 引いている途中の仮の Page
     status_hint_changed = Signal(str)
+    active_tool_changed = Signal(str)
     tool_finished = Signal()  # 1つ描き終えた。窓が選択の道具に戻す
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -172,8 +173,7 @@ class PageCanvasView(QGraphicsView):
         target = next((p for p in doc.pages if p.id == page_id), None)
         if target is None:
             raise KeyError(f"ページ ID「{page_id}」が見つかりません。")
-        # 引いている途中に中身が変わったら、古い中身をもとにした続きをさせない(消したものがよみがえる)。
-        self.cancel_active_interaction()
+        self.active_tool.document_replaced(same_page=page_id == self._page_id)
         self._document = doc
         self._page_id = page_id
         self._apply_page(target, fit=fit)
@@ -258,11 +258,19 @@ class PageCanvasView(QGraphicsView):
         if name not in self._tools:
             raise ValueError(f"未定義の道具です: {name}")
         self._text_editor.finish()
+        self.active_tool.finish()
         self.cancel_active_interaction()
         self._active_tool_name = name
+        self._overlay.set_direct_mode(name == "direct")
         self.reset_cursor()
         self.active_tool.activate()
+        self._sync_overlay_selection()
+        self.active_tool_changed.emit(name)
         self.status_hint_changed.emit(self.active_tool.status_hint)
+
+    def finish_active_tool(self) -> bool:
+        """描きかけの曲線などを確定する。確定したら True。"""
+        return self.active_tool.finish()
 
     def has_tool(self, name: str) -> bool:
         """その道具がもう作られているか返す。"""

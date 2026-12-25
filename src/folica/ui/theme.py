@@ -141,6 +141,7 @@ QPushButton[role="action"] {{
     border: 1px solid {p.strong}; border-radius: 8px; padding: 0px 10px; font-size: 9pt;
 }}
 QPushButton[role="action"]:hover {{ background-color: {p.soft}; }}
+QPushButton[role="action"]:disabled {{ background-color: transparent; color: {p.muted}; border-color: {p.border}; }}
 QPushButton[role="action"]:focus {{ border-color: {p.selection}; }}
 
 QPushButton#exportButton, QPushButton[role="primary"] {{

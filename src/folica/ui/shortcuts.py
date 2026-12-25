@@ -46,7 +46,7 @@ def handle_key(window: MainWindow, event: QKeyEvent) -> bool:
         return False
     shift = bool(mods & Qt.KeyboardModifier.ShiftModifier)
     if mods & Qt.KeyboardModifier.ControlModifier:
-        return _handle_ctrl_key(window, key) if not shift else False
+        return _handle_ctrl_key(window, key, shift=shift)
 
     if key in TOOL_KEYS and not shift and not event.isAutoRepeat():
         tool_id = TOOL_KEYS[key]
@@ -65,10 +65,16 @@ def handle_key(window: MainWindow, event: QKeyEvent) -> bool:
     return False
 
 
-def _handle_ctrl_key(window: MainWindow, key: int) -> bool:
+def _handle_ctrl_key(window: MainWindow, key: int, *, shift: bool) -> bool:
+    if shift:
+        if key == Qt.Key.Key_G:
+            return window.ungroup_selected()
+        return False
     if key == Qt.Key.Key_A:
         window.canvas_view.select_all()
         return True
     if key == Qt.Key.Key_D:
         return window.duplicate_selected()
+    if key == Qt.Key.Key_G:
+        return window.group_selected()
     return False

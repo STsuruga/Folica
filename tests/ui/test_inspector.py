@@ -176,9 +176,13 @@ def test_box_arrow_curve_multi_and_locked_sections(qapp, monkeypatch) -> None:
 
     window.canvas_view.set_selected_ids(("bg",))
     grp_btn = window.inspector.findChild(QPushButton, "groupButton")
-    assert grp_btn is not None
-    QTest.mouseClick(grp_btn, Qt.MouseButton.LeftButton)
-    assert "まだ作っていません" in window.toast_label.text()
+    ungrp_btn = window.inspector.findChild(QPushButton, "ungroupButton")
+    assert grp_btn is not None and ungrp_btn is not None
+    assert not grp_btn.isEnabled() and ungrp_btn.isEnabled()
+    QTest.mouseClick(ungrp_btn, Qt.MouseButton.LeftButton)
+    QApplication.processEvents()
+    assert _by_id(window, "bg").group is None
+    assert "まだ作っていません" not in window.toast_label.text()
 
     window.canvas_view.set_selected_ids(("bl",))
     assert not sec_b._pos_card.isEnabled() and not sec_b._size_card.isEnabled()

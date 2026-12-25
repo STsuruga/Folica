@@ -19,8 +19,9 @@ from PySide6.QtWidgets import (
 
 from folica.model.align import SnapGuide
 from folica.model.document import Box, Graph, Id, Item, Page
-from folica.model.geometry import HandleName, Rect, graph_frame, item_bounds, selection_bounds
+from folica.model.geometry import HandleName, Point, Rect, graph_frame, item_bounds, selection_bounds
 from folica.ui.canvas.arrow_overlay import ArrowHandleName, ArrowOverlayPart
+from folica.ui.canvas.curve_overlay import CurveOverlayPart
 
 DimensionMode = Literal["", "xy", "wh", "x", "y", "w", "h"]
 
@@ -118,7 +119,9 @@ class CanvasOverlay:
         self._dimension_rect: Rect | None = None
         self._dimension_labels: dict[str, str] = {}
         self._handle_positions: dict[HandleName, tuple[float, float]] = {}
+        self._direct_mode = False
         self._arrow_part = ArrowOverlayPart()
+        self._curve_part = CurveOverlayPart()
         self._gfx_items: list[QGraphicsItem] = []
 
     @property
@@ -149,6 +152,24 @@ class CanvasOverlay:
     def connect_target_ids(self) -> tuple[Id, ...]: return tuple(b.id for b in self._arrow_part.connect_targets)
 
     @property
+    def direct_mode(self) -> bool: return self._direct_mode
+
+    @property
+    def curve_point_positions(self) -> tuple[Point, ...]: return self._curve_part.point_positions
+
+    @property
+    def selected_curve_point(self) -> int | None: return self._curve_part.selected_point
+
+    @property
+    def curve_draft_points(self) -> tuple[Point, ...]: return self._curve_part.draft_points
+
+    @property
+    def curve_draft_cursor(self) -> Point | None: return self._curve_part.draft_cursor
+
+    @property
+    def curve_draft_close_hint(self) -> bool: return self._curve_part.draft_close_hint
+
+    @property
     def basis_rect(self) -> Rect | None: return self._basis_rect
 
     @property
@@ -170,6 +191,7 @@ class CanvasOverlay:
         self._dimension_labels = {}
         self._handle_positions = {}
         self._arrow_part.clear()
+        self._curve_part.clear()
         self._remove_gfx()
 
     def clear_feedback(self) -> None:
@@ -178,6 +200,7 @@ class CanvasOverlay:
         self._guides = ()
         self._dimension_mode = ""
         self._arrow_part.clear_feedback()
+        self._curve_part.clear_draft()
         self._rebuild()
 
     def set_selection(
@@ -197,6 +220,37 @@ class CanvasOverlay:
         self._graph_frames = {k: tuple(v) for k, v in graph_frames.items()} if graph_frames is not None else None
         if px_per_mm is not None and math.isfinite(px_per_mm) and px_per_mm > 0.0:
             self._px_per_mm = px_per_mm
+        self._curve_part.sync_selection(self._selected_items, direct_mode=self._direct_mode)
+        self._rebuild()
+
+    def set_direct_mode(self, enabled: bool) -> None:
+        """ダイレクト選択の表示(まとまり枠を広げず 1 つずつ・曲線の点印)を切り替える。"""
+        if self._direct_mode == enabled:
+            return
+        self._direct_mode = enabled
+        self._curve_part.sync_selection(self._selected_items, direct_mode=enabled)
+        self._rebuild()
+
+    def set_selected_curve_point(self, index: int | None) -> None:
+        """ダイレクト選択で選んでいる曲線の点番号を更新する。"""
+        if index == self._curve_part.selected_point:
+            return
+        self._curve_part.selected_point = index
+        self._rebuild()
+
+    def set_curve_draft(
+        self,
+        points: Iterable[Point],
+        cursor: Point | None,
+        *,
+        close_hint: bool = False,
+        guides: Iterable[SnapGuide] = (),
+    ) -> None:
+        """描きかけの曲線と吸い付き線を更新する。"""
+        self._curve_part.draft_points = tuple(points)
+        self._curve_part.draft_cursor = cursor
+        self._curve_part.draft_close_hint = close_hint
+        self._guides = tuple(guides)
         self._rebuild()
 
     def set_basis_rect(self, rect: Rect | None) -> None:
@@ -293,6 +347,10 @@ class CanvasOverlay:
         """矢印端点ハンドルから画面距離内の最寄りハンドル名を返す。"""
         return self._arrow_part.hit_test_handle(point_mm, px_per_mm)
 
+    def hit_test_curve_point(self, point_mm: Point, px_per_mm: float) -> int | None:
+        """曲線の点ハンドルから画面距離内の最寄り点番号を返す。"""
+        return self._curve_part.hit_test_point(point_mm, px_per_mm)
+
     def _remove_gfx(self) -> None:
         for gfx in self._gfx_items:
             if gfx.scene() is self._scene:
@@ -320,7 +378,15 @@ class CanvasOverlay:
         if not self._selected_items or self._page is None:
             self._arrow_part.handle_positions = {}
             self._arrow_part.handle_connected = {}
+            self._curve_part.point_positions = ()
             return
+        if self._direct_mode and self._curve_part.build_points(
+            self._selected_items, self._px_per_mm, self._add, SELECTION_COLOR, OVERLAY_Z_BASE + 12.0
+        ):
+            self._arrow_part.handle_positions = {}
+            self._arrow_part.handle_connected = {}
+            return
+        self._curve_part.point_positions = ()
         if self._arrow_part.build_handles(
             self._selected_items, self._items_by_id, self._px_per_mm, self._add, SELECTION_COLOR, OVERLAY_Z_BASE + 12.0
         ):
@@ -331,7 +397,7 @@ class CanvasOverlay:
 
         grouped: dict[Id, list[Item]] = {}
         for item in self._selected_items:
-            if item.group is not None:
+            if item.group is not None and not self._direct_mode:
                 grouped.setdefault(item.group, []).append(item)
             else:
                 bounds = item_bounds(item, items_by_id=self._items_by_id, text_sizes=self._text_sizes)
@@ -429,5 +495,6 @@ class CanvasOverlay:
         if self._marquee_rect is not None:
             self._add_rect(self._marquee_rect, _cosmetic_pen(SELECTION_COLOR, 1.2), QBrush(MARQUEE_FILL_COLOR), OVERLAY_Z_BASE + 20.0)
         self._build_arrange_preview()
+        self._curve_part.build_draft(self._px_per_mm, self._add, SELECTION_COLOR, OVERLAY_Z_BASE + 22.0)
         self._build_guides()
         self._build_dimensions()

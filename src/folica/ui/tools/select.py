@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable
 from typing import TYPE_CHECKING, Literal
 
 from PySide6.QtCore import QPointF, Qt
@@ -68,6 +69,16 @@ class SelectTool(CanvasTool):
     """要素の選択・移動・8点ハンドルによる大きさ変更・囲み選択を担当する道具。"""
 
     status_hint = "クリックで選ぶ。Shift で足す。何もない所から引いて囲む"
+    _ungrouped = False
+
+    def activate(self) -> None:
+        if not self._ungrouped and self._view.page is not None and self._view.selected_ids:
+            expanded = expand_group_selection(self._view.page, self._view.selected_ids)
+            if expanded != self._view.selected_ids:
+                self._view.set_selected_ids(expanded)
+
+    def _expand_selection(self, page: Page, item_ids: Iterable[str]) -> tuple[str, ...]:
+        return expand_group_selection(page, item_ids)
 
     def __init__(self, view: PageCanvasView) -> None:
         super().__init__(view)
@@ -182,7 +193,7 @@ class SelectTool(CanvasTool):
         text_sizes = self._view.measure_page_text_sizes(page)
         hit = hit_test_item(page, pt_mm, 4.0 / px_per_mm, text_sizes=text_sizes)
         if hit is not None:
-            expanded = expand_group_selection(page, (hit.id,))
+            expanded = self._expand_selection(page, (hit.id,))
             current = self._view.selected_ids
             if shift:
                 if hit.id in current:
@@ -370,7 +381,7 @@ class SelectTool(CanvasTool):
             if marquee.contains_rect(bounds):
                 hits.append((bounds.left, bounds.top, item.id))
         hits.sort(key=lambda entry: (entry[0], entry[1]))
-        expanded = expand_group_selection(self._orig_page, (entry[2] for entry in hits))
+        expanded = self._expand_selection(self._orig_page, (entry[2] for entry in hits))
         final_ids = _merge_unique(self._marquee_base_ids, expanded) if self._marquee_shift else expanded
         self._view.set_selected_ids(final_ids)
         self._view.overlay_layer.set_interaction_feedback(
@@ -397,7 +408,7 @@ class SelectTool(CanvasTool):
         self._view.overlay_layer.clear_feedback()
 
         if prev_mode == "pending_move" and clicked_id is not None and orig_page is not None:
-            promoted = promote_unit_to_front(orig_page, self._view.selected_ids, clicked_id)
+            promoted = promote_unit_to_front(orig_page, self._view.selected_ids, clicked_id, ungrouped=self._ungrouped)
             if promoted != self._view.selected_ids:
                 self._view.set_selected_ids(promoted)
         elif prev_mode in ("moving", "resizing") and changed and preview_doc is not None:

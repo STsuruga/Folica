@@ -69,6 +69,8 @@ class BaseSection(QWidget):
     items_update_requested = Signal(dict)
     dimension_focus_changed = Signal(str)
     select_all_graphs_requested = Signal()
+    group_requested = Signal()
+    ungroup_requested = Signal()
     feature_requested = Signal(str)
 
     def __init__(self, parent: QWidget | None = None) -> None:

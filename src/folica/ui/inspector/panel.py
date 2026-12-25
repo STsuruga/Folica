@@ -27,11 +27,11 @@ from .sections import BaseSection, ItemSection, SelectionKind, _common, action_b
 _MARGIN = 14
 
 
-def classify_selection(items: tuple[Item, ...]) -> SelectionKind:
+def classify_selection(items: tuple[Item, ...], *, ungrouped: bool = False) -> SelectionKind:
     """選択要素から表示すべきセクション種別を決める。"""
     if not items:
         return "page"
-    if any(item.group is not None for item in items):
+    if not ungrouped and any(item.group is not None for item in items):
         return "group_or_mixed"
     for kind, cls in (("graph", Graph), ("text", Text), ("box", Box), ("arrow", Arrow), ("curve", Curve)):
         if all(isinstance(i, cls) for i in items):
@@ -104,7 +104,7 @@ class PageSection(BaseSection):
 
 
 class GroupOrMixedSection(BaseSection):
-    """まとまり・異種混在選択時の最小セクション。"""
+    """まとまり・異種混在選択時のセクション。"""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -112,13 +112,30 @@ class GroupOrMixedSection(BaseSection):
         row.setSpacing(6)
         self.group_btn = action_button("まとめる", "groupButton")
         self.ungroup_btn = action_button("ばらす", "ungroupButton")
-        self.group_btn.clicked.connect(lambda _c=False: self.feature_requested.emit("まとめる"))
-        self.ungroup_btn.clicked.connect(lambda _c=False: self.feature_requested.emit("ばらす"))
+        self.group_btn.clicked.connect(lambda _c=False: self.group_requested.emit())
+        self.ungroup_btn.clicked.connect(lambda _c=False: self.ungroup_requested.emit())
         row.addWidget(self.group_btn)
         row.addWidget(self.ungroup_btn)
         self._layout.addLayout(row)
-        self._layout.addWidget(note_card("まとめる・ばらすは、まだ作っていません"))
+        self._note = note_card("まとめる (Ctrl+G) / ばらす (Ctrl+Shift+G)")
+        self._note_label = self._note.findChild(QLabel, "inspectorHint")
+        self._layout.addWidget(self._note)
         self._layout.addStretch(1)
+
+    def bind(self, page: Page, items: tuple[Item, ...]) -> None:
+        self._page, self._items = page, items
+        sel_ids = {i.id for i in items}
+        existing_groups = {i.group for i in items if i.group is not None}
+        member_ids = {i.id for i in page.items if i.id in sel_ids or i.group in existing_groups}
+        member_groups = {i.group for i in page.items if i.id in member_ids}
+        single_group = len(member_groups) == 1 and None not in member_groups
+        self.group_btn.setEnabled(len(member_ids) >= 2 and not single_group)
+        self.ungroup_btn.setEnabled(bool(existing_groups))
+        if self._note_label is not None:
+            if single_group:
+                self._note_label.setText("中の1つだけを直すときは、ダイレクト選択 (A) で選びます")
+            else:
+                self._note_label.setText("まとめる (Ctrl+G) / ばらす (Ctrl+Shift+G)")
 
 
 def _heading_for(page: Page | None, items: tuple[Item, ...], kind: SelectionKind) -> str:
@@ -147,6 +164,8 @@ class InspectorPanel(QFrame):
     items_update_requested = Signal(dict)
     dimension_focus_changed = Signal(str)
     select_all_graphs_requested = Signal()
+    group_requested = Signal()
+    ungroup_requested = Signal()
     feature_requested = Signal(str)
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -198,6 +217,8 @@ class InspectorPanel(QFrame):
         section.items_update_requested.connect(self.items_update_requested.emit)
         section.dimension_focus_changed.connect(self.dimension_focus_changed.emit)
         section.select_all_graphs_requested.connect(self.select_all_graphs_requested.emit)
+        section.group_requested.connect(self.group_requested.emit)
+        section.ungroup_requested.connect(self.ungroup_requested.emit)
         section.feature_requested.connect(self.feature_requested.emit)
         self._section_stack.addWidget(section)
 
@@ -254,7 +275,12 @@ class InspectorPanel(QFrame):
         self.set_state(page, ())
 
     def set_state(
-        self, page: Page | None, selected_ids: tuple[Id, ...] = (), *, projects: Mapping[Id, Project] | None = None,
+        self,
+        page: Page | None,
+        selected_ids: tuple[Id, ...] = (),
+        *,
+        projects: Mapping[Id, Project] | None = None,
+        ungrouped: bool = False,
     ) -> None:
         self._page, self._selected_ids = page, selected_ids
         if page is None:
@@ -262,12 +288,14 @@ class InspectorPanel(QFrame):
         else:
             by_id = {item.id: item for item in page.items}
             items = tuple(by_id[iid] for iid in selected_ids if iid in by_id)
-        kind = classify_selection(items)
+        kind = classify_selection(items, ungrouped=ungrouped)
         self._active_kind = kind
         self._set_heading(_heading_for(page, items, kind))
         section = self._get_section(kind)
         if isinstance(section, PageSection):
             section.bind(page)
+        elif isinstance(section, GroupOrMixedSection) and page is not None:
+            section.bind(page, items)
         elif isinstance(section, ItemSection) and page is not None:
             section.bind(page, items, dict(projects) if projects is not None else {})
         self._section_stack.setCurrentWidget(section)
