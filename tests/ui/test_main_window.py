@@ -213,7 +213,7 @@ def test_inspector_tabs_switch_by_click(qapp) -> None:
         ("push", "copyPptButton"),
         ("push", "swapButton"),
         ("push", "numberButton"),
-        ("tool_text", "選択"),
+        ("tool_text", "ダイレクト"),
         ("tool_text", "グラフ"),
         ("tool_text", "画像"),
         ("tool_text", "部品集"),
@@ -239,3 +239,18 @@ def test_unimplemented_buttons_show_not_implemented_notice(qapp, selector: tuple
     assert window.toast_label.isVisible()
     assert "まだ作っていません" in window.toast_label.text()
     assert "まだ作っていません" in window.status_message_label.text()
+
+
+def test_select_tool_is_active_by_default_and_shows_hint_on_click(qapp) -> None:
+    window = _make_shown_window("light")
+    select_btn = next((b for b in window.findChildren(QToolButton) if b.text() == "選択"), None)
+    assert select_btn is not None
+    assert window.tool_rail.active_tool_id == "select"
+    assert select_btn.property("active") is True
+
+    QTest.mouseClick(select_btn, Qt.MouseButton.LeftButton)
+    QApplication.processEvents()
+    assert window.tool_rail.active_tool_id == "select"
+    assert not window.toast_label.isVisible()
+    assert "まだ作っていません" not in window.status_message_label.text()
+    assert "クリックで選ぶ" in window.status_message_label.text()

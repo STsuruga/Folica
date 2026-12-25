@@ -1,0 +1,301 @@
+"""図形の範囲・軸の枠・矢印の端点・大きさ変更の計算(PySide6 に依存しない)。"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, replace
+from typing import Literal
+
+from folica.model.document import Arrow, Box, Curve, Graph, Id, Item, Page, RichText, Text
+
+PT_TO_MM = 25.4 / 72.0
+MIN_ITEM_SIZE_MM = 4.0
+
+HandleName = Literal["nw", "n", "ne", "e", "se", "s", "sw", "w"]
+HANDLE_NAMES: tuple[HandleName, ...] = ("nw", "n", "ne", "e", "se", "s", "sw", "w")
+
+
+@dataclass(frozen=True)
+class Rect:
+    """ページ座標(mm)での軸に平行な矩形。"""
+
+    x: float
+    y: float
+    w: float
+    h: float
+
+    @property
+    def left(self) -> float:
+        return self.x
+
+    @property
+    def top(self) -> float:
+        return self.y
+
+    @property
+    def right(self) -> float:
+        return self.x + self.w
+
+    @property
+    def bottom(self) -> float:
+        return self.y + self.h
+
+    @property
+    def cx(self) -> float:
+        return self.x + self.w / 2.0
+
+    @property
+    def cy(self) -> float:
+        return self.y + self.h / 2.0
+
+    def contains_rect(self, other: Rect) -> bool:
+        """other が完全に内包されているか返す。"""
+        return (
+            self.left <= other.left
+            and self.top <= other.top
+            and other.right <= self.right
+            and other.bottom <= self.bottom
+        )
+
+    def contains_point(self, px: float, py: float, margin: float = 0.0) -> bool:
+        """点 (px, py) が margin を含めた矩形内にあるか返す。"""
+        return (
+            self.left - margin <= px <= self.right + margin
+            and self.top - margin <= py <= self.bottom + margin
+        )
+
+    def translated(self, dx: float, dy: float) -> Rect:
+        """(dx, dy) mm だけ平行移動した矩形を返す。"""
+        return Rect(self.x + dx, self.y + dy, self.w, self.h)
+
+
+def union_rects(rects: Iterable[Rect]) -> Rect:
+    """複数の矩形を包む最小の外接矩形を返す。"""
+    items = tuple(rects)
+    if not items:
+        raise ValueError("範囲が空のため統合できません。")
+    min_x = min(r.left for r in items)
+    min_y = min(r.top for r in items)
+    max_x = max(r.right for r in items)
+    max_y = max(r.bottom for r in items)
+    return Rect(min_x, min_y, max_x - min_x, max_y - min_y)
+
+
+def graph_frame(graph: Graph, rendered_frames: tuple[Rect, ...] | None = None) -> Rect:
+    """グラフの軸の枠(ページ座標 mm)を返す。描画結果が無ければ余白式で推定する。"""
+    if rendered_frames:
+        return union_rects(frame.translated(graph.x, graph.y) for frame in rendered_frames)
+    u = (graph.font_pt if graph.font_pt is not None else 8.0) * PT_TO_MM
+    return Rect(
+        graph.x + 4.3 * u,
+        graph.y + 0.8 * u,
+        max(5.0, graph.w - 5.1 * u),
+        max(5.0, graph.h - 4.2 * u),
+    )
+
+
+def estimate_text_size(rich: RichText) -> tuple[float, float]:
+    """Qt を使わずに文字の大まかな幅と高さ(mm)を推定する。"""
+    u = rich.size_pt * PT_TO_MM
+    max_w = 0.0
+    for paragraph in rich.paragraphs:
+        para_w = 0.0
+        for run in paragraph:
+            scale = 0.68 if run.script in ("super", "sub") else 1.0
+            for ch in run.text:
+                para_w += (0.58 if ord(ch) < 128 else 1.0) * u * scale
+        if para_w > max_w:
+            max_w = para_w
+    height = max(1, len(rich.paragraphs)) * u * 1.25
+    return (max(1.0, max_w), height)
+
+
+def _rect_edge_intersection(rect: Rect, target_x: float, target_y: float) -> tuple[float, float]:
+    cx, cy = rect.cx, rect.cy
+    dx, dy = target_x - cx, target_y - cy
+    if dx == 0.0 and dy == 0.0:
+        return (cx, cy)
+    rx, ry = rect.w / 2.0, rect.h / 2.0
+    if rx <= 0.0 or ry <= 0.0:
+        return (cx, cy)
+    tx = rx / abs(dx) if dx != 0.0 else math.inf
+    ty = ry / abs(dy) if dy != 0.0 else math.inf
+    t = min(tx, ty)
+    return (cx + t * dx, cy + t * dy)
+
+
+def box_edge_intersection(box: Box, target_x: float, target_y: float) -> tuple[float, float]:
+    """Box の中心から (target_x, target_y) へ向かう線と外形の交点を返す。"""
+    rect = Rect(box.x, box.y, box.w, box.h)
+    if box.kind != "ellipse":
+        return _rect_edge_intersection(rect, target_x, target_y)
+    cx, cy = rect.cx, rect.cy
+    dx, dy = target_x - cx, target_y - cy
+    if dx == 0.0 and dy == 0.0:
+        return (cx, cy)
+    rx, ry = rect.w / 2.0, rect.h / 2.0
+    if rx <= 0.0 or ry <= 0.0:
+        return (cx, cy)
+    denom = math.hypot(dx / rx, dy / ry)
+    if denom == 0.0:
+        return (cx, cy)
+    t = 1.0 / denom
+    return (cx + t * dx, cy + t * dy)
+
+
+def _raw_item_rect(item: Item, text_sizes: Mapping[Id, tuple[float, float]] | None = None) -> Rect:
+    if isinstance(item, (Graph, Box)):
+        return Rect(item.x, item.y, item.w, item.h)
+    if isinstance(item, Text):
+        if text_sizes is not None and item.id in text_sizes:
+            w, h = text_sizes[item.id]
+        else:
+            w, h = estimate_text_size(item.text)
+        return Rect(item.x, item.y, w, h)
+    if isinstance(item, Arrow):
+        min_x, max_x = min(item.x1, item.x2), max(item.x1, item.x2)
+        min_y, max_y = min(item.y1, item.y2), max(item.y1, item.y2)
+        return Rect(min_x, min_y, max_x - min_x, max_y - min_y)
+    if isinstance(item, Curve):
+        xs = [p[0] for p in item.points]
+        ys = [p[1] for p in item.points]
+        min_x, max_x = min(xs), max(xs)
+        min_y, max_y = min(ys), max(ys)
+        return Rect(min_x, min_y, max_x - min_x, max_y - min_y)
+    raise ValueError(f"要素「{item.name}」({item.id})の範囲計算に対応していません。")
+
+
+def _item_edge_point(item: Item, target_x: float, target_y: float) -> tuple[float, float]:
+    if isinstance(item, Box):
+        return box_edge_intersection(item, target_x, target_y)
+    return _rect_edge_intersection(_raw_item_rect(item), target_x, target_y)
+
+
+def arrow_endpoints(
+    arrow: Arrow,
+    items_by_id: Mapping[Id, Item],
+) -> tuple[tuple[float, float], tuple[float, float]]:
+    """矢印の両端座標(接続先があれば外形との交点)を返す。"""
+    src = items_by_id.get(arrow.from_id) if arrow.from_id is not None else None
+    dst = items_by_id.get(arrow.to_id) if arrow.to_id is not None else None
+    src_rect = _raw_item_rect(src) if src is not None else None
+    dst_rect = _raw_item_rect(dst) if dst is not None else None
+    p1_target = (dst_rect.cx, dst_rect.cy) if dst_rect is not None else (arrow.x2, arrow.y2)
+    p2_target = (src_rect.cx, src_rect.cy) if src_rect is not None else (arrow.x1, arrow.y1)
+    p1 = _item_edge_point(src, p1_target[0], p1_target[1]) if src is not None else (arrow.x1, arrow.y1)
+    p2 = _item_edge_point(dst, p2_target[0], p2_target[1]) if dst is not None else (arrow.x2, arrow.y2)
+    return (p1, p2)
+
+
+def item_bounds(
+    item: Item,
+    *,
+    items_by_id: Mapping[Id, Item] | None = None,
+    text_sizes: Mapping[Id, tuple[float, float]] | None = None,
+) -> Rect:
+    """要素の外接矩形(ページ座標 mm)を返す。"""
+    if isinstance(item, Arrow):
+        p1, p2 = arrow_endpoints(item, items_by_id if items_by_id is not None else {})
+        min_x, max_x = min(p1[0], p2[0]), max(p1[0], p2[0])
+        min_y, max_y = min(p1[1], p2[1]), max(p1[1], p2[1])
+        return Rect(min_x, min_y, max_x - min_x, max_y - min_y)
+    return _raw_item_rect(item, text_sizes)
+
+
+def selection_bounds(
+    items: Iterable[Item],
+    *,
+    items_by_id: Mapping[Id, Item] | None = None,
+    text_sizes: Mapping[Id, tuple[float, float]] | None = None,
+) -> Rect:
+    """選択された複数要素を包む外接矩形(ページ座標 mm)を返す。"""
+    return union_rects(
+        item_bounds(item, items_by_id=items_by_id, text_sizes=text_sizes) for item in items
+    )
+
+
+def expand_group_selection(page: Page, item_ids: Iterable[Id]) -> tuple[Id, ...]:
+    """非表示でない対象 ID と、同じまとまりに属する非表示でない全 ID を返す。"""
+    by_id = {item.id: item for item in page.items}
+    result: list[Id] = []
+    seen: set[Id] = set()
+    groups: set[Id] = set()
+    for item_id in item_ids:
+        item = by_id.get(item_id)
+        if item is None or item.hidden or item_id in seen:
+            continue
+        seen.add(item_id)
+        result.append(item_id)
+        if item.group is not None:
+            groups.add(item.group)
+    if groups:
+        for item in page.items:
+            if not item.hidden and item.group in groups and item.id not in seen:
+                seen.add(item.id)
+                result.append(item.id)
+    return tuple(result)
+
+
+def resize_rect(
+    orig: Rect,
+    handle: HandleName,
+    target_x: float,
+    target_y: float,
+    *,
+    keep_ratio: bool = False,
+    min_size: float = MIN_ITEM_SIZE_MM,
+) -> Rect:
+    """対辺・対角を固定し、handle を (target_x, target_y) へ引いた新しい矩形を返す。"""
+    if handle not in HANDLE_NAMES:
+        raise ValueError(f"ハンドル名「{handle}」は指定できません。")
+    if not math.isfinite(min_size) or min_size < 0:
+        raise ValueError("最小サイズは 0 以上の有限の数値にしてください。")
+    if not keep_ratio:
+        left = min(target_x, orig.right - min_size) if "w" in handle else orig.left
+        right = max(target_x, orig.left + min_size) if "e" in handle else orig.right
+        top = min(target_y, orig.bottom - min_size) if "n" in handle else orig.top
+        bottom = max(target_y, orig.top + min_size) if "s" in handle else orig.bottom
+        return Rect(left, top, right - left, bottom - top)
+
+    if orig.w <= 0 or orig.h <= 0:
+        raise ValueError("幅と高さが 0 より大きい図形でないと縦横比を保てません。")
+    ratio = orig.w / orig.h
+    min_w = max(min_size, min_size * ratio)
+    min_h = min_w / ratio
+
+    if handle in ("nw", "ne", "se", "sw"):
+        anchor_x = orig.right if "w" in handle else orig.left
+        anchor_y = orig.bottom if "n" in handle else orig.top
+        req_w = (anchor_x - target_x) if "w" in handle else (target_x - anchor_x)
+        req_h = (anchor_y - target_y) if "n" in handle else (target_y - anchor_y)
+        # 相対変化が大きい軸を基準にして、伸ばし・縮めともポインタに自然についていくようにする。
+        if abs(req_w / orig.w - 1.0) >= abs(req_h / orig.h - 1.0):
+            w = max(min_w, req_w)
+            h = w / ratio
+        else:
+            h = max(min_h, req_h)
+            w = h * ratio
+        x = anchor_x - w if "w" in handle else anchor_x
+        y = anchor_y - h if "n" in handle else anchor_y
+        return Rect(x, y, w, h)
+
+    if handle in ("e", "w"):
+        anchor_x = orig.right if handle == "w" else orig.left
+        req_w = (anchor_x - target_x) if handle == "w" else (target_x - anchor_x)
+        w = max(min_w, req_w)
+        h = w / ratio
+        x = anchor_x - w if handle == "w" else anchor_x
+        return Rect(x, orig.cy - h / 2.0, w, h)
+
+    anchor_y = orig.bottom if handle == "n" else orig.top
+    req_h = (anchor_y - target_y) if handle == "n" else (target_y - anchor_y)
+    h = max(min_h, req_h)
+    w = h * ratio
+    y = anchor_y - h if handle == "n" else anchor_y
+    return Rect(orig.cx - w / 2.0, y, w, h)
+
+
+def resize_item(item: Graph | Box, new_rect: Rect) -> Graph | Box:
+    """Graph または Box の位置と大きさを new_rect に更新した新しい要素を返す。"""
+    return replace(item, x=new_rect.x, y=new_rect.y, w=new_rect.w, h=new_rect.h)

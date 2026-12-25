@@ -1,25 +1,15 @@
-"""mm 座標系でページを表示する QGraphicsView。"""
+"""mm 座標系でページと要素を表示・操作する QGraphicsView。"""
 
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable
 
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import (
-    QBrush,
-    QColor,
-    QFocusEvent,
-    QFont,
-    QKeyEvent,
-    QMouseEvent,
-    QPainter,
-    QPen,
-    QShowEvent,
-    QTransform,
-    QWheelEvent,
-)
+from PySide6.QtGui import QBrush, QColor, QFocusEvent, QFont, QKeyEvent, QMouseEvent, QPainter, QPen, QShowEvent, QTransform, QWheelEvent
 from PySide6.QtWidgets import (
     QFrame,
+    QGraphicsItem,
     QGraphicsItemGroup,
     QGraphicsRectItem,
     QGraphicsScene,
@@ -28,11 +18,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from folica.model.document import Page
+from folica.model.document import Document, Page, Text
+from folica.model.geometry import PT_TO_MM as PT_TO_MM
+from folica.ui.canvas.items import build_page_item_graphics, measure_text_size_mm
+from folica.ui.canvas.overlay import CanvasOverlay
 from folica.ui.theme import ThemePalette
+from folica.ui.tools.select import SelectTool
 
 MM_TO_PX_BASE = 96.0 / 25.4
-PT_TO_MM = 25.4 / 72.0
 MIN_ZOOM = 0.1
 MAX_ZOOM = 16.0
 
@@ -42,8 +35,7 @@ _SLIDE_GUIDE_BORDER_COLOR = "#B5BCC3"
 _SLIDE_GUIDE_TEXT_COLOR = "#8A939B"
 _SLIDE_GUIDE_LABEL = "題名の場所(目安。貼るときは出ない)"
 _SLIDE_GUIDE_FONT_PX = 100
-_SLIDE_GUIDE_TEXT_MM = 8.0
-_SLIDE_GUIDE_TEXT_SCALE = _SLIDE_GUIDE_TEXT_MM / _SLIDE_GUIDE_FONT_PX
+_SLIDE_GUIDE_TEXT_SCALE = 8.0 / _SLIDE_GUIDE_FONT_PX
 
 
 def _make_cosmetic_pen(color: str, *, dash: bool = False) -> QPen:
@@ -64,15 +56,22 @@ def _make_guide_font() -> QFont:
 
 
 class PageCanvasView(QGraphicsView):
-    """QGraphicsScene の座標系を mm(左上原点)に保ったページ表示ビュー。"""
+    """QGraphicsScene の座標系を mm(左上原点)に保ったページ表示・選択ビュー。"""
 
     zoom_changed = Signal(float)
+    selection_changed = Signal(tuple)
+    document_committed = Signal(object)
+    status_hint_changed = Signal(str)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("canvasView")
-
+        self._document: Document | None = None
         self._page: Page | None = None
+        self._page_id: str | None = None
+        self._selected_ids: tuple[str, ...] = ()
+        self._active_tool_name = "select"
+        self._item_graphics: dict[str, QGraphicsItem] = {}
         self._fitted_once = False
         self._pan_key_active = False
         self._panning = False
@@ -80,18 +79,19 @@ class PageCanvasView(QGraphicsView):
 
         self._scene = QGraphicsScene(self)
         self.setScene(self._scene)
+        self._overlay = CanvasOverlay(self._scene)
+        self._select_tool = SelectTool(self)
 
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setRenderHints(
-            QPainter.RenderHint.Antialiasing
-            | QPainter.RenderHint.SmoothPixmapTransform
-            | QPainter.RenderHint.TextAntialiasing
+            QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform | QPainter.RenderHint.TextAntialiasing
         )
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.NoAnchor)
         self.setResizeAnchor(QGraphicsView.ViewportAnchor.AnchorViewCenter)
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setDragMode(QGraphicsView.DragMode.NoDrag)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setMouseTracking(True)
         self.setTransform(QTransform.fromScale(MM_TO_PX_BASE, MM_TO_PX_BASE))
 
         self._page_rect_item = QGraphicsRectItem()
@@ -117,62 +117,150 @@ class PageCanvasView(QGraphicsView):
         self._scene.addItem(self._slide_guide_group)
 
     @property
-    def page(self) -> Page | None:
-        return self._page
-
+    def document(self) -> Document | None: return self._document
     @property
-    def zoom_factor(self) -> float:
-        return self.transform().m11() / MM_TO_PX_BASE
-
+    def page(self) -> Page | None: return self._page
     @property
-    def px_per_mm(self) -> float:
-        return self.transform().m11()
-
+    def page_id(self) -> str | None: return self._page_id
     @property
-    def page_rect_item(self) -> QGraphicsRectItem:
-        return self._page_rect_item
-
+    def selected_ids(self) -> tuple[str, ...]: return self._selected_ids
     @property
-    def slide_guide_group(self) -> QGraphicsItemGroup | None:
-        return self._slide_guide_group
+    def active_tool_name(self) -> str: return self._active_tool_name
+    @property
+    def overlay_layer(self) -> CanvasOverlay: return self._overlay
+    @property
+    def item_graphics(self) -> dict[str, QGraphicsItem]: return dict(self._item_graphics)
+    @property
+    def zoom_factor(self) -> float: return self.transform().m11() / MM_TO_PX_BASE
+    @property
+    def px_per_mm(self) -> float: return self.transform().m11()
+    @property
+    def page_rect_item(self) -> QGraphicsRectItem: return self._page_rect_item
+    @property
+    def slide_guide_group(self) -> QGraphicsItemGroup | None: return self._slide_guide_group
 
     def scene_pos_from_viewport(self, pos: QPointF) -> QPointF:
         """ビューポート上の浮動小数点座標(px)を高精度にシーン座標(mm)へ変換する。"""
         inv, ok = self.viewportTransform().inverted()
-        if ok:
-            return inv.map(pos)
-        return QPointF(self.mapToScene(pos.toPoint()))
+        return inv.map(pos) if ok else QPointF(self.mapToScene(pos.toPoint()))
+
+    def measure_page_text_sizes(self, page: Page) -> dict[str, tuple[float, float]]:
+        """ページ内の Text 要素の描画サイズ(mm)を Qt の書体計測で求める。"""
+        return {item.id: measure_text_size_mm(item.text) for item in page.items if isinstance(item, Text)}
+
+    def set_document_page(self, doc: Document, page_id: str, *, fit: bool = False) -> None:
+        """Document と表示ページ ID を設定し、描画と選択状態を同期する。"""
+        target = next((p for p in doc.pages if p.id == page_id), None)
+        if target is None:
+            raise KeyError(f"ページ ID「{page_id}」が見つかりません。")
+        self._document = doc
+        self._page_id = page_id
+        self._apply_page(target, fit=fit)
 
     def set_page(self, page: Page, *, fit: bool = False) -> None:
-        """表示対象のページを設定し、ページ本体・スライド目安・シーン範囲を更新する。"""
-        self._page = page
-        self._page_rect_item.setRect(QRectF(0.0, 0.0, page.width, page.height))
-        self._update_slide_guide(page)
+        """表示対象のページを設定する(Document を渡さない T3 互換呼び出しも維持)。"""
+        self._page_id = page.id
+        self._apply_page(page, fit=fit)
 
+    def render_preview_page(self, preview_page: Page) -> None:
+        """ドラッグ中の仮ページを描画する。Document や履歴は変更しない。"""
+        self._page = preview_page
+        self._update_page_frame(preview_page)
+        text_sizes = self._rebuild_items(preview_page)
+        self._sync_overlay_selection(text_sizes)
+
+    def commit_document(self, new_doc: Document) -> None:
+        """確定した新 Document を反映し、呼び出し元へ通知する(履歴は 1 回だけ積まれる)。"""
+        self._document = new_doc
+        if self._page_id is not None:
+            target = next((p for p in new_doc.pages if p.id == self._page_id), None)
+            if target is not None:
+                self._apply_page(target, fit=False)
+        self.document_committed.emit(new_doc)
+
+    def set_selected_ids(self, item_ids: Iterable[str]) -> None:
+        """現在ページ内に存在し非表示でない要素 ID のみに絞って選択を更新する。"""
+        if self._page is None:
+            filtered: tuple[str, ...] = ()
+        else:
+            visible_ids = {item.id for item in self._page.items if not item.hidden}
+            filtered = tuple(dict.fromkeys(i for i in item_ids if i in visible_ids))
+        changed = filtered != self._selected_ids
+        self._selected_ids = filtered
+        self._sync_overlay_selection()
+        if changed:
+            self.selection_changed.emit(filtered)
+
+    def select_all(self) -> None:
+        """現在ページの非表示でない全要素を選択する。"""
+        if self._page is not None:
+            self.set_selected_ids(item.id for item in self._page.items if not item.hidden)
+
+    def clear_selection(self) -> None:
+        """選択をすべて解除する。"""
+        self.set_selected_ids(())
+
+    def set_active_tool(self, name: str) -> None:
+        """使用するツールを切り替える。"""
+        self.cancel_active_interaction()
+        self._active_tool_name = name
+        self.status_hint_changed.emit(self._select_tool.status_hint if name == "select" else "")
+
+    def cancel_active_interaction(self) -> bool:
+        """ドラッグ等の途中操作を取り消す。取り消した場合 True を返す。"""
+        return self._select_tool.cancel() if self._active_tool_name == "select" else False
+
+    def _apply_page(self, page: Page, *, fit: bool) -> None:
+        self._page = page
+        self._update_page_frame(page)
         # どの拡大率でも端でスクロールが詰まらずアンカーズームが効くよう周囲に広い余白を取る。
         margin = max(page.width, page.height) * 4.0 + 400.0
-        self._scene.setSceneRect(
-            QRectF(-margin, -margin, page.width + 2.0 * margin, page.height + 2.0 * margin)
-        )
+        self._scene.setSceneRect(QRectF(-margin, -margin, page.width + 2.0 * margin, page.height + 2.0 * margin))
+        text_sizes = self._rebuild_items(page)
+        visible_ids = {item.id for item in page.items if not item.hidden}
+        filtered = tuple(i for i in self._selected_ids if i in visible_ids)
+        sel_changed = filtered != self._selected_ids
+        self._selected_ids = filtered
+        self._sync_overlay_selection(text_sizes)
+        if sel_changed:
+            self.selection_changed.emit(filtered)
         if fit:
             self.fit_page()
 
-    def _update_slide_guide(self, page: Page) -> None:
+    def _update_page_frame(self, page: Page) -> None:
+        self._page_rect_item.setRect(QRectF(0.0, 0.0, page.width, page.height))
         if page.kind != "slide":
             self._slide_guide_group.setVisible(False)
             return
-
         guide_rect = QRectF(14.0, 10.0, max(10.0, page.width - 28.0), 30.0)
         # グループの境界矩形を正しく再計算させるため、一度外して更新後に戻す。
         self._slide_guide_group.removeFromGroup(self._slide_guide_rect)
         self._slide_guide_group.removeFromGroup(self._slide_guide_text)
         self._slide_guide_rect.setRect(guide_rect)
         text_h = self._slide_guide_text.boundingRect().height() * _SLIDE_GUIDE_TEXT_SCALE
-        text_y = guide_rect.top() + (guide_rect.height() - text_h) / 2.0
-        self._slide_guide_text.setPos(guide_rect.left() + 4.0, text_y)
+        self._slide_guide_text.setPos(guide_rect.left() + 4.0, guide_rect.top() + (guide_rect.height() - text_h) / 2.0)
         self._slide_guide_group.addToGroup(self._slide_guide_rect)
         self._slide_guide_group.addToGroup(self._slide_guide_text)
         self._slide_guide_group.setVisible(True)
+
+    def _rebuild_items(self, page: Page) -> dict[str, tuple[float, float]]:
+        for gfx in self._item_graphics.values():
+            if gfx.scene() is self._scene:
+                self._scene.removeItem(gfx)
+        text_sizes = self.measure_page_text_sizes(page)
+        self._item_graphics = build_page_item_graphics(page, text_sizes=text_sizes)
+        for gfx in self._item_graphics.values():
+            self._scene.addItem(gfx)
+        return text_sizes
+
+    def _sync_overlay_selection(self, text_sizes: dict[str, tuple[float, float]] | None = None) -> None:
+        if self._page is None:
+            self._overlay.clear()
+            return
+        sizes = text_sizes if text_sizes is not None else self.measure_page_text_sizes(self._page)
+        by_id = {item.id: item for item in self._page.items}
+        selected = [by_id[i] for i in self._selected_ids if i in by_id and not by_id[i].hidden]
+        self._overlay.set_selection(self._page, selected, text_sizes=sizes, px_per_mm=self.px_per_mm)
 
     def apply_palette(self, palette: ThemePalette) -> None:
         """ステージ背景にテーマ色を適用する。ページ本体は暗い配色でも常に白に保つ。"""
@@ -184,21 +272,19 @@ class PageCanvasView(QGraphicsView):
         """指定倍率(1.0 = 100%)へ拡大縮小し、アンカー位置を固定する。"""
         if not math.isfinite(zoom):
             return self.zoom_factor
-
         clamped = max(MIN_ZOOM, min(MAX_ZOOM, float(zoom)))
         vp = self.viewport().size()
         anchor = anchor_viewport_pos if anchor_viewport_pos is not None else QPointF(vp.width() / 2.0, vp.height() / 2.0)
         scene_pt = self.scene_pos_from_viewport(anchor)
-
         new_scale = clamped * MM_TO_PX_BASE
         self.setTransform(QTransform.fromScale(new_scale, new_scale))
-
         vp_after = self.viewport().size()
         new_center = QPointF(
             scene_pt.x() - (anchor.x() - vp_after.width() / 2.0) / new_scale,
             scene_pt.y() - (anchor.y() - vp_after.height() / 2.0) / new_scale,
         )
         self.centerOn(new_center)
+        self._overlay.refresh_scale(self.px_per_mm)
         self.zoom_changed.emit(self.zoom_factor)
         return self.zoom_factor
 
@@ -210,18 +296,15 @@ class PageCanvasView(QGraphicsView):
         """ページ全体がビューポート内に収まる倍率にして中央に表示する。"""
         if self._page is None:
             return self.zoom_factor
-
         vp = self.viewport().size()
-        avail_w = vp.width() - 2.0 * margin_px
-        avail_h = vp.height() - 2.0 * margin_px
+        avail_w, avail_h = vp.width() - 2.0 * margin_px, vp.height() - 2.0 * margin_px
         if avail_w > 10.0 and avail_h > 10.0:
             scale = min(avail_w / self._page.width, avail_h / self._page.height)
-            clamped = max(MIN_ZOOM, min(MAX_ZOOM, scale / MM_TO_PX_BASE))
-            final_scale = clamped * MM_TO_PX_BASE
+            final_scale = max(MIN_ZOOM, min(MAX_ZOOM, scale / MM_TO_PX_BASE)) * MM_TO_PX_BASE
             self.setTransform(QTransform.fromScale(final_scale, final_scale))
             self.centerOn(self._page.width / 2.0, self._page.height / 2.0)
             self._fitted_once = True
-
+            self._overlay.refresh_scale(self.px_per_mm)
         self.zoom_changed.emit(self.zoom_factor)
         return self.zoom_factor
 
@@ -239,8 +322,7 @@ class PageCanvasView(QGraphicsView):
     def wheelEvent(self, event: QWheelEvent) -> None:
         delta = event.angleDelta().y()
         if (event.modifiers() & Qt.KeyboardModifier.ControlModifier) and delta != 0:
-            factor = 1.15 ** (delta / 120.0)
-            self.zoom_at(factor, event.position())
+            self.zoom_at(1.15 ** (delta / 120.0), event.position())
             event.accept()
             return
         super().wheelEvent(event)
@@ -273,6 +355,9 @@ class PageCanvasView(QGraphicsView):
             self.viewport().setCursor(Qt.CursorShape.ClosedHandCursor)
             event.accept()
             return
+        if self._active_tool_name == "select" and self._select_tool.mouse_press(event):
+            event.accept()
+            return
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
@@ -280,10 +365,11 @@ class PageCanvasView(QGraphicsView):
             current = event.position().toPoint()
             delta = current - self._pan_last_pos
             self._pan_last_pos = current
-            hbar = self.horizontalScrollBar()
-            vbar = self.verticalScrollBar()
-            hbar.setValue(hbar.value() - delta.x())
-            vbar.setValue(vbar.value() - delta.y())
+            self.horizontalScrollBar().setValue(self.horizontalScrollBar().value() - delta.x())
+            self.verticalScrollBar().setValue(self.verticalScrollBar().value() - delta.y())
+            event.accept()
+            return
+        if self._active_tool_name == "select" and self._select_tool.mouse_move(event):
             event.accept()
             return
         super().mouseMoveEvent(event)
@@ -292,10 +378,10 @@ class PageCanvasView(QGraphicsView):
         if self._panning and event.button() == Qt.MouseButton.LeftButton:
             self._panning = False
             self._pan_last_pos = None
-            if self._pan_key_active:
-                self.viewport().setCursor(Qt.CursorShape.OpenHandCursor)
-            else:
-                self.viewport().unsetCursor()
+            self.viewport().setCursor(Qt.CursorShape.OpenHandCursor) if self._pan_key_active else self.viewport().unsetCursor()
+            event.accept()
+            return
+        if self._active_tool_name == "select" and self._select_tool.mouse_release(event):
             event.accept()
             return
         super().mouseReleaseEvent(event)

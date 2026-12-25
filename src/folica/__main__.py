@@ -14,10 +14,13 @@ def main(argv: list[str] | None = None) -> int:
     QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough,
     )
-    app = QApplication(sys.argv if argv is None else argv)
+    args = sys.argv if argv is None else argv
+    app = QApplication(args)
     app.setApplicationName("Folica")
     apply_theme(app, "light")
     window = MainWindow()
+    if len(args) > 1 and args[1]:
+        window.open_file(args[1], prompt_if_dirty=False)
     window.show()
     return app.exec()
 

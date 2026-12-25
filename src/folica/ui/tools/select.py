@@ -1,0 +1,363 @@
+"""選択・移動・リサイズ・囲み選択を行う選択ツール。"""
+
+from __future__ import annotations
+
+import math
+from typing import TYPE_CHECKING, Literal
+
+from PySide6.QtCore import QPointF, Qt
+from PySide6.QtGui import QMouseEvent
+
+from folica.model.align import SnapGuide, compute_move_snap, compute_resize_snap, snap_threshold_mm
+from folica.model.document import Box, Document, Graph, Page
+from folica.model.edit import move_items, replace_item
+from folica.model.geometry import (
+    MIN_ITEM_SIZE_MM,
+    HandleName,
+    Rect,
+    expand_group_selection,
+    item_bounds,
+    resize_item,
+    resize_rect,
+    selection_bounds,
+)
+from folica.ui.canvas.items import hit_test_item
+
+if TYPE_CHECKING:
+    from folica.ui.canvas.view import PageCanvasView
+
+DRAG_THRESHOLD_PX = 3.0
+
+_Mode = Literal[
+    "idle",
+    "pending_move",
+    "moving",
+    "pending_resize",
+    "resizing",
+    "pending_marquee",
+    "marquee",
+]
+
+_HANDLE_CURSORS: dict[HandleName, Qt.CursorShape] = {
+    "nw": Qt.CursorShape.SizeFDiagCursor,
+    "se": Qt.CursorShape.SizeFDiagCursor,
+    "ne": Qt.CursorShape.SizeBDiagCursor,
+    "sw": Qt.CursorShape.SizeBDiagCursor,
+    "n": Qt.CursorShape.SizeVerCursor,
+    "s": Qt.CursorShape.SizeVerCursor,
+    "e": Qt.CursorShape.SizeHorCursor,
+    "w": Qt.CursorShape.SizeHorCursor,
+}
+
+
+def _find_page(doc: Document, page_id: str) -> Page | None:
+    for page in doc.pages:
+        if page.id == page_id:
+            return page
+    return None
+
+
+def _merge_unique(first: tuple[str, ...], second: tuple[str, ...]) -> tuple[str, ...]:
+    return tuple(dict.fromkeys((*first, *second)))
+
+
+class SelectTool:
+    """要素の選択・移動・8点ハンドルによる大きさ変更・囲み選択を担当する道具。"""
+
+    status_hint = "クリックで選ぶ。Shift で足す・外す。引いて囲む・動かす。"
+
+    def __init__(self, view: PageCanvasView) -> None:
+        self._view = view
+        self._mode: _Mode = "idle"
+        self._orig_doc: Document | None = None
+        self._orig_page: Page | None = None
+        self._preview_doc: Document | None = None
+        self._start_vp = QPointF()
+        self._start_mm = (0.0, 0.0)
+        self._moving_ids: tuple[str, ...] = ()
+        self._resize_item: Graph | Box | None = None
+        self._resize_handle: HandleName | None = None
+        self._resize_orig_rect: Rect | None = None
+        self._marquee_base_ids: tuple[str, ...] = ()
+        self._marquee_shift = False
+        self._changed = False
+
+    @property
+    def is_dragging(self) -> bool:
+        return self._mode in ("moving", "resizing", "marquee")
+
+    def _reset_state(self) -> None:
+        self._mode = "idle"
+        self._orig_doc = None
+        self._orig_page = None
+        self._preview_doc = None
+        self._moving_ids = ()
+        self._resize_item = None
+        self._resize_handle = None
+        self._resize_orig_rect = None
+        self._marquee_base_ids = ()
+        self._marquee_shift = False
+        self._changed = False
+
+    def _update_hover_cursor(self, pt_mm: tuple[float, float], px_per_mm: float) -> None:
+        handle = self._view.overlay_layer.hit_test_handle(pt_mm, px_per_mm)
+        if handle is not None:
+            self._view.viewport().setCursor(_HANDLE_CURSORS[handle])
+            return
+        page = self._view.page
+        if page is not None:
+            text_sizes = self._view.measure_page_text_sizes(page)
+            if hit_test_item(page, pt_mm, 4.0 / px_per_mm, text_sizes=text_sizes) is not None:
+                self._view.viewport().setCursor(Qt.CursorShape.SizeAllCursor)
+                return
+        self._view.viewport().unsetCursor()
+
+    def _single_resizable_item(self, page: Page) -> Graph | Box | None:
+        sel = self._view.selected_ids
+        if len(sel) != 1:
+            return None
+        for item in page.items:
+            if item.id == sel[0] and isinstance(item, (Graph, Box)) and not item.locked and not item.hidden:
+                return item
+        return None
+
+    def mouse_press(self, event: QMouseEvent) -> bool:
+        if event.button() != Qt.MouseButton.LeftButton:
+            return False
+        doc = self._view.document
+        page = self._view.page
+        if doc is None or page is None:
+            return False
+        # ページIDが Document と一致しない場合(set_page 単独呼び出し等)は安全にスキップする。
+        if _find_page(doc, page.id) is None:
+            return False
+
+        vp_pos = event.position()
+        scene_pt = self._view.scene_pos_from_viewport(vp_pos)
+        pt_mm = (scene_pt.x(), scene_pt.y())
+        px_per_mm = self._view.px_per_mm
+        shift = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+
+        self._orig_doc = doc
+        self._orig_page = page
+        self._preview_doc = None
+        self._start_vp = QPointF(vp_pos)
+        self._start_mm = pt_mm
+        self._changed = False
+
+        handle = self._view.overlay_layer.hit_test_handle(pt_mm, px_per_mm)
+        resizable = self._single_resizable_item(page) if handle is not None else None
+        if handle is not None and resizable is not None:
+            self._mode = "pending_resize"
+            self._resize_item = resizable
+            self._resize_handle = handle
+            self._resize_orig_rect = item_bounds(resizable)
+            self._view.viewport().setCursor(_HANDLE_CURSORS[handle])
+            return True
+
+        text_sizes = self._view.measure_page_text_sizes(page)
+        hit = hit_test_item(page, pt_mm, 4.0 / px_per_mm, text_sizes=text_sizes)
+        if hit is not None:
+            expanded = expand_group_selection(page, (hit.id,))
+            current = self._view.selected_ids
+            if shift:
+                if hit.id in current:
+                    drop = set(expanded)
+                    self._view.set_selected_ids(tuple(i for i in current if i not in drop))
+                else:
+                    self._view.set_selected_ids(_merge_unique(current, expanded))
+                self._reset_state()
+                return True
+            if hit.id not in current:
+                self._view.set_selected_ids(expanded)
+                current = self._view.selected_ids
+            by_id = {item.id: item for item in page.items}
+            movable = tuple(i for i in current if i in by_id and not by_id[i].locked and not by_id[i].hidden)
+            if movable:
+                self._moving_ids = movable
+                self._mode = "pending_move"
+            else:
+                self._reset_state()
+            return True
+
+        self._marquee_shift = shift
+        if shift:
+            self._marquee_base_ids = self._view.selected_ids
+        else:
+            self._view.clear_selection()
+            self._marquee_base_ids = ()
+        self._mode = "pending_marquee"
+        return True
+
+    def mouse_move(self, event: QMouseEvent) -> bool:
+        vp_pos = event.position()
+        scene_pt = self._view.scene_pos_from_viewport(vp_pos)
+        pt_mm = (scene_pt.x(), scene_pt.y())
+        px_per_mm = self._view.px_per_mm
+
+        if self._mode == "idle":
+            self._update_hover_cursor(pt_mm, px_per_mm)
+            return False
+
+        if self._mode in ("pending_move", "pending_resize", "pending_marquee"):
+            if math.hypot(vp_pos.x() - self._start_vp.x(), vp_pos.y() - self._start_vp.y()) < DRAG_THRESHOLD_PX:
+                return True
+            if self._mode == "pending_move":
+                self._mode = "moving"
+                self._view.viewport().setCursor(Qt.CursorShape.SizeAllCursor)
+            elif self._mode == "pending_resize":
+                self._mode = "resizing"
+            else:
+                self._mode = "marquee"
+
+        if self._mode == "moving":
+            self._update_move(pt_mm, px_per_mm, event.modifiers())
+            return True
+        if self._mode == "resizing":
+            self._update_resize(pt_mm, px_per_mm, event.modifiers())
+            return True
+        if self._mode == "marquee":
+            self._update_marquee(pt_mm)
+            return True
+        return False
+
+    def _update_move(self, pt_mm: tuple[float, float], px_per_mm: float, modifiers: Qt.KeyboardModifier) -> None:
+        if self._orig_doc is None or self._orig_page is None:
+            return
+        raw_dx = pt_mm[0] - self._start_mm[0]
+        raw_dy = pt_mm[1] - self._start_mm[1]
+        text_sizes = self._view.measure_page_text_sizes(self._orig_page)
+        if modifiers & Qt.KeyboardModifier.AltModifier:
+            dx, dy = raw_dx, raw_dy
+            guides: tuple[SnapGuide, ...] = ()
+        else:
+            snap = compute_move_snap(
+                self._orig_page,
+                self._moving_ids,
+                raw_dx,
+                raw_dy,
+                snap_threshold_mm(px_per_mm),
+                text_sizes=text_sizes,
+            )
+            dx, dy, guides = snap.dx, snap.dy, snap.guides
+
+        new_doc = move_items(self._orig_doc, self._orig_page.id, self._moving_ids, dx, dy, respect_lock=True)
+        new_page = _find_page(new_doc, self._orig_page.id)
+        if new_page is None:
+            return
+        self._preview_doc = new_doc
+        self._changed = new_doc != self._orig_doc
+        self._view.render_preview_page(new_page)
+
+        by_id = {item.id: item for item in new_page.items}
+        moving = [by_id[i] for i in self._moving_ids if i in by_id and not by_id[i].hidden]
+        dim_rect = selection_bounds(moving, items_by_id=by_id, text_sizes=text_sizes) if moving else None
+        self._view.overlay_layer.set_interaction_feedback(
+            guides=guides,
+            dimension_mode="xy" if dim_rect is not None else "",
+            dimension_rect=dim_rect,
+            marquee_rect=None,
+        )
+
+    def _update_resize(self, pt_mm: tuple[float, float], px_per_mm: float, modifiers: Qt.KeyboardModifier) -> None:
+        if (
+            self._orig_doc is None
+            or self._orig_page is None
+            or self._resize_item is None
+            or self._resize_handle is None
+            or self._resize_orig_rect is None
+        ):
+            return
+        keep_ratio = bool(modifiers & Qt.KeyboardModifier.ShiftModifier) or self._resize_item.keep_ratio
+        text_sizes = self._view.measure_page_text_sizes(self._orig_page)
+        if modifiers & Qt.KeyboardModifier.AltModifier:
+            new_rect = resize_rect(
+                self._resize_orig_rect,
+                self._resize_handle,
+                pt_mm[0],
+                pt_mm[1],
+                keep_ratio=keep_ratio,
+                min_size=MIN_ITEM_SIZE_MM,
+            )
+            guides: tuple[SnapGuide, ...] = ()
+        else:
+            new_rect, guides = compute_resize_snap(
+                self._orig_page,
+                self._resize_item,
+                self._resize_handle,
+                pt_mm[0],
+                pt_mm[1],
+                snap_threshold_mm(px_per_mm),
+                keep_ratio=keep_ratio,
+                min_size=MIN_ITEM_SIZE_MM,
+                text_sizes=text_sizes,
+            )
+
+        updated = resize_item(self._resize_item, new_rect)
+        new_doc = replace_item(self._orig_doc, self._orig_page.id, updated)
+        new_page = _find_page(new_doc, self._orig_page.id)
+        if new_page is None:
+            return
+        self._preview_doc = new_doc
+        self._changed = new_doc != self._orig_doc
+        self._view.render_preview_page(new_page)
+        self._view.overlay_layer.set_interaction_feedback(
+            guides=guides,
+            dimension_mode="wh",
+            dimension_rect=new_rect,
+            marquee_rect=None,
+        )
+
+    def _update_marquee(self, pt_mm: tuple[float, float]) -> None:
+        if self._orig_page is None:
+            return
+        x0, y0 = self._start_mm
+        x1, y1 = pt_mm
+        marquee = Rect(min(x0, x1), min(y0, y1), abs(x1 - x0), abs(y1 - y0))
+        by_id = {item.id: item for item in self._orig_page.items}
+        text_sizes = self._view.measure_page_text_sizes(self._orig_page)
+        hits: list[tuple[float, float, str]] = []
+        for item in self._orig_page.items:
+            if item.hidden:
+                continue
+            bounds = item_bounds(item, items_by_id=by_id, text_sizes=text_sizes)
+            if marquee.contains_rect(bounds):
+                hits.append((bounds.left, bounds.top, item.id))
+        hits.sort(key=lambda entry: (entry[0], entry[1]))
+        expanded = expand_group_selection(self._orig_page, (entry[2] for entry in hits))
+        final_ids = _merge_unique(self._marquee_base_ids, expanded) if self._marquee_shift else expanded
+        self._view.set_selected_ids(final_ids)
+        self._view.overlay_layer.set_interaction_feedback(
+            guides=(),
+            dimension_mode="",
+            dimension_rect=None,
+            marquee_rect=marquee,
+        )
+
+    def mouse_release(self, event: QMouseEvent) -> bool:
+        if event.button() != Qt.MouseButton.LeftButton or self._mode == "idle":
+            return False
+        prev_mode = self._mode
+        preview_doc = self._preview_doc
+        changed = self._changed
+        self._reset_state()
+        self._view.overlay_layer.clear_feedback()
+
+        if prev_mode in ("moving", "resizing") and changed and preview_doc is not None:
+            self._view.commit_document(preview_doc)
+
+        scene_pt = self._view.scene_pos_from_viewport(event.position())
+        self._update_hover_cursor((scene_pt.x(), scene_pt.y()), self._view.px_per_mm)
+        return True
+
+    def cancel(self) -> bool:
+        """ドラッグ中ならプレビューを破棄して元に戻す。ドラッグ中でなければ False。"""
+        was_dragging = self.is_dragging
+        orig_page = self._orig_page
+        self._reset_state()
+        self._view.overlay_layer.clear_feedback()
+        if was_dragging and orig_page is not None:
+            self._view.render_preview_page(orig_page)
+            self._view.viewport().unsetCursor()
+            return True
+        return False

@@ -1,0 +1,322 @@
+"""選択枠・リサイズハンドル・囲み矩形・ガイド線・寸法表示を管理するオーバーレイ層。"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Iterable, Mapping
+from typing import Literal
+
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QPainter, QPen
+from PySide6.QtWidgets import (
+    QGraphicsItem,
+    QGraphicsLineItem,
+    QGraphicsRectItem,
+    QGraphicsScene,
+    QStyleOptionGraphicsItem,
+    QWidget,
+)
+
+from folica.model.align import SnapGuide
+from folica.model.document import Box, Graph, Id, Item, Page
+from folica.model.geometry import HandleName, Rect, graph_frame, item_bounds, selection_bounds
+
+DimensionMode = Literal["", "xy", "wh"]
+
+SELECTION_COLOR = "#2563EB"
+ACCENT_GUIDE_COLOR = "#DB2777"
+MARQUEE_FILL_COLOR = QColor(0x25, 0x63, 0xEB, 0x26)
+HANDLE_SIZE_PX = 7.0
+HANDLE_HIT_RADIUS_PX = 7.0
+OVERLAY_Z_BASE = 1000.0
+
+_HANDLE_FRACTIONS: tuple[tuple[HandleName, float, float], ...] = (
+    ("nw", 0.0, 0.0),
+    ("n", 0.5, 0.0),
+    ("ne", 1.0, 0.0),
+    ("e", 1.0, 0.5),
+    ("se", 1.0, 1.0),
+    ("s", 0.5, 1.0),
+    ("sw", 0.0, 1.0),
+    ("w", 0.0, 0.5),
+)
+
+
+def _cosmetic_pen(color: str, width_px: float, *, dash: bool = False) -> QPen:
+    pen = QPen(QColor(color))
+    pen.setWidthF(width_px)
+    pen.setCosmetic(True)
+    if dash:
+        pen.setStyle(Qt.PenStyle.DashLine)
+    return pen
+
+
+class _DimensionBadgeItem(QGraphicsItem):
+    """拡大率にかかわらず画面上で一定の px サイズで描かれる寸法ラベル。"""
+
+    def __init__(self, text: str, bg_color: str = ACCENT_GUIDE_COLOR) -> None:
+        super().__init__()
+        self._text = text
+        self._bg_color = QColor(bg_color)
+        self._font = QFont("Yu Gothic UI")
+        self._font.setPixelSize(11)
+        self._font.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
+        fm = QFontMetricsF(self._font)
+        tw = fm.horizontalAdvance(text)
+        th = fm.height()
+        self._rect = QRectF(-(tw / 2.0 + 5.0), -(th / 2.0 + 2.0), tw + 10.0, th + 4.0)
+        self._baseline = fm.ascent() - (fm.ascent() + fm.descent()) / 2.0
+        self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
+        self.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+
+    def boundingRect(self) -> QRectF:
+        return self._rect.adjusted(-1.0, -1.0, 1.0, 1.0)
+
+    def paint(self, painter: QPainter, option: QStyleOptionGraphicsItem, widget: QWidget | None = None) -> None:
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(self._bg_color)
+        painter.drawRoundedRect(self._rect, 3.0, 3.0)
+        painter.setFont(self._font)
+        painter.setPen(QColor("#FFFFFF"))
+        painter.drawText(QPointF(-self._rect.width() / 2.0 + 5.0, self._baseline), self._text)
+        painter.restore()
+
+
+class CanvasOverlay:
+    """選択枠・8点ハンドル・囲み枠・吸い付き線・寸法線を表示する管理クラス。"""
+
+    def __init__(self, scene: QGraphicsScene) -> None:
+        self._scene = scene
+        self._page: Page | None = None
+        self._selected_items: tuple[Item, ...] = ()
+        self._items_by_id: dict[Id, Item] = {}
+        self._text_sizes: dict[Id, tuple[float, float]] = {}
+        self._px_per_mm = 96.0 / 25.4
+        self._marquee_rect: Rect | None = None
+        self._guides: tuple[SnapGuide, ...] = ()
+        self._dimension_mode: DimensionMode = ""
+        self._dimension_rect: Rect | None = None
+        self._dimension_labels: dict[str, str] = {}
+        self._handle_positions: dict[HandleName, tuple[float, float]] = {}
+        self._gfx_items: list[QGraphicsItem] = []
+
+    @property
+    def marquee_rect(self) -> Rect | None:
+        return self._marquee_rect
+
+    @property
+    def guides(self) -> tuple[SnapGuide, ...]:
+        return self._guides
+
+    @property
+    def dimension_mode(self) -> DimensionMode:
+        return self._dimension_mode
+
+    @property
+    def dimension_rect(self) -> Rect | None:
+        return self._dimension_rect
+
+    @property
+    def dimension_labels(self) -> dict[str, str]:
+        return dict(self._dimension_labels)
+
+    @property
+    def handle_positions(self) -> dict[HandleName, tuple[float, float]]:
+        return dict(self._handle_positions)
+
+    def clear(self) -> None:
+        """全オーバーレイ表示と状態を消去する。"""
+        self._selected_items = ()
+        self._marquee_rect = None
+        self._guides = ()
+        self._dimension_mode = ""
+        self._dimension_rect = None
+        self._dimension_labels = {}
+        self._handle_positions = {}
+        self._remove_gfx()
+
+    def clear_feedback(self) -> None:
+        """選択枠・ハンドルを残したまま、ガイド線・寸法線・囲み矩形を消す。"""
+        self._marquee_rect = None
+        self._guides = ()
+        self._dimension_mode = ""
+        self._dimension_rect = None
+        self._rebuild()
+
+    def set_selection(
+        self,
+        page: Page | None,
+        selected_items: Iterable[Item],
+        *,
+        text_sizes: Mapping[Id, tuple[float, float]] | None = None,
+        px_per_mm: float | None = None,
+    ) -> None:
+        """選択中の要素群を更新してオーバーレイを再構築する。"""
+        self._page = page
+        self._items_by_id = {item.id: item for item in page.items} if page is not None else {}
+        self._selected_items = tuple(item for item in selected_items if not item.hidden)
+        self._text_sizes = dict(text_sizes) if text_sizes is not None else {}
+        if px_per_mm is not None and math.isfinite(px_per_mm) and px_per_mm > 0.0:
+            self._px_per_mm = px_per_mm
+        self._rebuild()
+
+    def set_marquee(self, rect: Rect | None) -> None:
+        """囲み選択矩形を更新する。"""
+        self._marquee_rect = rect
+        self._rebuild()
+
+    def set_guides(self, guides: Iterable[SnapGuide]) -> None:
+        """吸い付きガイド線を更新する。"""
+        self._guides = tuple(guides)
+        self._rebuild()
+
+    def set_dimensions(self, mode: DimensionMode, rect: Rect | None) -> None:
+        """操作中の寸法線と数値表示を更新する。"""
+        self._dimension_mode = mode
+        self._dimension_rect = rect
+        self._rebuild()
+
+    def set_interaction_feedback(
+        self,
+        *,
+        guides: Iterable[SnapGuide] = (),
+        dimension_mode: DimensionMode = "",
+        dimension_rect: Rect | None = None,
+        marquee_rect: Rect | None = None,
+    ) -> None:
+        """ドラッグ中のフィードバック要素を一括更新して再描画回数を抑える。"""
+        self._guides = tuple(guides)
+        self._dimension_mode = dimension_mode
+        self._dimension_rect = dimension_rect
+        self._marquee_rect = marquee_rect
+        self._rebuild()
+
+    def refresh_scale(self, px_per_mm: float) -> None:
+        """ズーム倍率変更時にハンドル・バッジ・突き抜け長を px 一定に保って再構築する。"""
+        if not math.isfinite(px_per_mm) or px_per_mm <= 0.0:
+            return
+        if abs(self._px_per_mm - px_per_mm) <= 1e-9:
+            return
+        self._px_per_mm = px_per_mm
+        self._rebuild()
+
+    def hit_test_handle(self, point_mm: tuple[float, float], px_per_mm: float) -> HandleName | None:
+        """ハンドル中心から画面距離 7 px 以内の最寄りハンドル名を返す。"""
+        if not math.isfinite(px_per_mm) or px_per_mm <= 0.0 or not self._handle_positions:
+            return None
+        best_handle: HandleName | None = None
+        best_dist = HANDLE_HIT_RADIUS_PX
+        px, py = point_mm
+        for handle, (hx, hy) in self._handle_positions.items():
+            dist_px = math.hypot((px - hx) * px_per_mm, (py - hy) * px_per_mm)
+            if dist_px <= best_dist:
+                best_dist = dist_px
+                best_handle = handle
+        return best_handle
+
+    def _remove_gfx(self) -> None:
+        for gfx in self._gfx_items:
+            if gfx.scene() is self._scene:
+                self._scene.removeItem(gfx)
+        self._gfx_items.clear()
+
+    def _add(self, item: QGraphicsItem, z_value: float) -> None:
+        item.setZValue(z_value)
+        item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+        self._scene.addItem(item)
+        self._gfx_items.append(item)
+
+    def _add_rect(self, rect: Rect, pen: QPen, brush: QBrush, z_value: float) -> None:
+        box = QGraphicsRectItem(QRectF(rect.x, rect.y, rect.w, rect.h))
+        box.setPen(pen)
+        box.setBrush(brush)
+        self._add(box, z_value)
+
+    def _add_line(self, x1: float, y1: float, x2: float, y2: float, pen: QPen, z_value: float) -> None:
+        line = QGraphicsLineItem(x1, y1, x2, y2)
+        line.setPen(pen)
+        self._add(line, z_value)
+
+    def _build_selection_and_handles(self) -> None:
+        if not self._selected_items or self._page is None:
+            return
+        sel_pen = _cosmetic_pen(SELECTION_COLOR, 1.5)
+        frame_pen = _cosmetic_pen(ACCENT_GUIDE_COLOR, 1.2, dash=True)
+        no_brush = QBrush(Qt.BrushStyle.NoBrush)
+
+        grouped: dict[Id, list[Item]] = {}
+        for item in self._selected_items:
+            if item.group is not None:
+                grouped.setdefault(item.group, []).append(item)
+            else:
+                bounds = item_bounds(item, items_by_id=self._items_by_id, text_sizes=self._text_sizes)
+                self._add_rect(bounds, sel_pen, no_brush, OVERLAY_Z_BASE)
+            if isinstance(item, Graph):
+                self._add_rect(graph_frame(item), frame_pen, no_brush, OVERLAY_Z_BASE + 1.0)
+
+        for members in grouped.values():
+            u_bounds = selection_bounds(members, items_by_id=self._items_by_id, text_sizes=self._text_sizes)
+            self._add_rect(u_bounds, sel_pen, no_brush, OVERLAY_Z_BASE)
+
+        if len(self._selected_items) == 1:
+            target = self._selected_items[0]
+            if isinstance(target, (Graph, Box)) and not target.locked:
+                rect = item_bounds(target, items_by_id=self._items_by_id, text_sizes=self._text_sizes)
+                size_mm = HANDLE_SIZE_PX / self._px_per_mm
+                half = size_mm / 2.0
+                h_pen = _cosmetic_pen(SELECTION_COLOR, 1.2)
+                h_brush = QBrush(QColor("#FFFFFF"))
+                for handle, fx, fy in _HANDLE_FRACTIONS:
+                    hx = rect.x + rect.w * fx
+                    hy = rect.y + rect.h * fy
+                    self._handle_positions[handle] = (hx, hy)
+                    self._add_rect(Rect(hx - half, hy - half, size_mm, size_mm), h_pen, h_brush, OVERLAY_Z_BASE + 10.0)
+
+    def _build_guides(self) -> None:
+        if not self._guides or self._page is None:
+            return
+        pen = _cosmetic_pen(ACCENT_GUIDE_COLOR, 1.2)
+        overshoot = 12.0 / self._px_per_mm
+        for guide in self._guides:
+            if guide.axis == "x":
+                self._add_line(guide.value, -overshoot, guide.value, self._page.height + overshoot, pen, OVERLAY_Z_BASE + 30.0)
+            else:
+                self._add_line(-overshoot, guide.value, self._page.width + overshoot, guide.value, pen, OVERLAY_Z_BASE + 30.0)
+
+    def _add_dim_pair(self, key: str, x1: float, y1: float, x2: float, y2: float, value: float, pen: QPen) -> None:
+        label = f"{value:.1f} mm"
+        self._dimension_labels[key] = label
+        self._add_line(x1, y1, x2, y2, pen, OVERLAY_Z_BASE + 40.0)
+        badge = _DimensionBadgeItem(label)
+        badge.setPos((x1 + x2) / 2.0, (y1 + y2) / 2.0)
+        self._add(badge, OVERLAY_Z_BASE + 41.0)
+
+    def _build_dimensions(self) -> None:
+        if not self._dimension_mode or self._dimension_rect is None:
+            return
+        rect = self._dimension_rect
+        pen = _cosmetic_pen(ACCENT_GUIDE_COLOR, 1.4)
+        if self._dimension_mode == "xy":
+            self._add_dim_pair("x", 0.0, rect.cy, rect.left, rect.cy, rect.x, pen)
+            self._add_dim_pair("y", rect.cx, 0.0, rect.cx, rect.top, rect.y, pen)
+        elif self._dimension_mode == "wh":
+            offset = 14.0 / self._px_per_mm
+            self._add_dim_pair("w", rect.left, rect.top - offset, rect.right, rect.top - offset, rect.w, pen)
+            self._add_dim_pair("h", rect.left - offset, rect.top, rect.left - offset, rect.bottom, rect.h, pen)
+
+    def _rebuild(self) -> None:
+        self._remove_gfx()
+        self._handle_positions = {}
+        self._dimension_labels = {}
+        self._build_selection_and_handles()
+        if self._marquee_rect is not None:
+            self._add_rect(
+                self._marquee_rect,
+                _cosmetic_pen(SELECTION_COLOR, 1.2),
+                QBrush(MARQUEE_FILL_COLOR),
+                OVERLAY_Z_BASE + 20.0,
+            )
+        self._build_guides()
+        self._build_dimensions()

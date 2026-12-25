@@ -155,7 +155,9 @@ QToolButton[role="tool"] {{
     border-radius: 8px; padding: 4px 1px 2px 1px; font-size: 8pt;
 }}
 QToolButton[role="tool"]:hover {{ background-color: {p.soft}; color: {p.text}; }}
-QToolButton[role="tool"]:checked {{ background-color: {p.accent}; color: {p.on_accent}; }}
+QToolButton[role="tool"]:checked, QToolButton[role="tool"][active="true"], QToolButton[role="tool"][active="true"]:hover {{
+    background-color: {p.accent}; color: {p.on_accent};
+}}
 
 QFrame#canvasCard {{
     background-color: {p.surface}; border: 1px solid {p.border}; border-radius: 12px;
