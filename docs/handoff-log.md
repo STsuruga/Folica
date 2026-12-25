@@ -17,6 +17,20 @@
 
 ## 記録
 
+### T6 の点検 — 2026-12-26 — Claude
+- コミット: この記録の1つ前と、この記録
+- 結果: 欄の作りと計算は指示どおりで、そのまま使える。351 件通過も、動かし直して同じだった。
+- 見つけて直した不具合(どれもテスト付き。直す前のコードで失敗することを確かめた):
+  - 数を打ちかけたまま、一覧・色・印を選ぶと、打った数が消えた(例: 線の太さに 3 と打ち、線の種類を選ぶ)
+  - 一覧の上でホイールを回すと、書体やそろえが変わった
+  - 値が違うグラフをまとめて変える欄に、打って消すと、全部が「Graphica のまま」になった
+  - 名前が長いと、欄が右へはみ出して、位置と大きさの数字が見えなかった。名前の `<b>` が飾りになった
+  - Enter で決めると、まだ欄にいるのに、寸法の線が消えた
+- 作りを変えた所: つなぎを `main_window.py` から `inspector_controller.py` に分けた。同じ中身の知らせ `preview_page_changed` を消し、`page_previewed` だけにした。値が違うときは「複数」と薄く出す。一覧の矢印と、灰色の囲みの伸びを直した
+- `main` を合わせた(PowerPoint の D1・D2、GitHub の決まり)。`pyproject.toml` に部品が増えたので、ほかの PC では `pip install -e ".[dev]"` をやり直す
+- check.py の結果: 下のコミット前に、ruff と全テストが通過(件数は Pull Request に書く)
+- できていないこと: 本物のマウスと、表示の倍率 150%・200% での確認
+
 ### T6 設定の欄 — 2026-12-26 — Antigravity
 - コミット: 4998389
 - 作ったもの: 複数要素一括更新と `locked` ジオメトリ保護(`src/folica/model/edit.py` `update_items`)、`ui/inspector.py` のパッケージ分割(`ui/inspector/__init__.py`, `fields.py`, `sections.py`, `panel.py`)、共通入力部品(`NumberField`/`ColorField`/`FontField`/`ChoiceField`/`CheckField`/`SectionCard`)、全選択種別(なし/グラフ/文字/四角・丸/矢印/曲線/同種複数/異種・まとまり)の設定欄と遅延生成、1本寸法ガイド(`ui/canvas/overlay.py`)、ドラッグ中数値追従と選択変更前確定フック(`ui/canvas/view.py`, `tools/select.py`)、同一QSS再適用スキップ(`theme.py`)・SVGアイコンキャッシュ(`icons.py`)、本体接続(`main_window.py`)、確定方針4点の追記(`docs/tasks-t5-t10.md`)、テスト(`tests/model/test_edit.py`, `tests/ui/test_inspector.py`, `tests/ui/test_align_bar.py`)

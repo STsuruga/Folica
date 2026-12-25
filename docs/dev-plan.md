@@ -40,6 +40,7 @@ A に入れないものは、試しで難しさが分かっている所(別の�
 | テスト | pytest。画面の操作は `PySide6.QtTest` |
 | 点検 | ruff(1行 140 字まで) |
 | A で足してよい部品 | 上の3つだけ。ほかが要るときは、入れる前にユーザーに聞く |
+| D で使う部品 | python-pptx、lxml、Pillow、pywin32(Windows だけ)。`powerpoint/` の中だけで使う |
 
 matplotlib と Graphica の部品は読み込まない。AGPL のコードは写さない(Tavotto を含む)。
 
@@ -62,9 +63,10 @@ src/folica/
   render/
     base.py            グラフを描く人の口(GraphRenderer)
     fake.py            仮の絵を描く人
+  powerpoint/          グラフと図を PowerPoint に渡す(D。Claude が作る。画面の作業では変えない)
   ui/
     main_window.py  header.py  tool_rail.py  align_bar.py  arrange_controller.py  page_tabs.py  shortcuts.py  file_ops.py  theme.py  icons.py
-    inspector.py(T6 で inspector/ に分ける)  layers.py(T10)
+    inspector/(panel.py  fields.py  sections.py)  inspector_controller.py  layers.py(T10)
     canvas/  view.py  items.py  overlay.py  text_layout.py(T7)  text_edit.py(T7)
     tools/   base.py(道具の共通の形)  select.py  shape.py  arrow.py  curve.py  text.py  direct.py  graph.py
   assets/icons/        Tabler Icons(MIT)
