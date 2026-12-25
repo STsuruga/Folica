@@ -24,7 +24,7 @@ Folica は、Graphica で作ったグラフを並べ、図形や文字を足し�
 - このフォルダの外を書き換えない。**隣の `../Graphica` と `../Graphica-*` には、書き込み・コミット・枝の切り替えをしない。**
 - `.claude/` の中は、別の AI の作業場所。読まない・変えない・コミットしない。
 - push してよいのは、自分の作業の枝だけ(下の「GitHub」)。`main` への push、`--force`、GitHub の設定の変更、公開への切り替え、タグ、リリースはしない。
-- `main` に直接コミットしない。たたき台は `draft/antigravity` で作る。`git reset --hard`、`git clean`、履歴の書き換えをしない。
+- `main` に直接コミットしない。作業は自分の枝で行う(Antigravity は `draft/antigravity`、Claude は `claude/…`)。`git reset --hard`、`git clean`、履歴の書き換えをしない。
 - `docs/dev-plan.md` の3章に無い部品を、聞かずに入れない。AGPL のコードを使わない(Tavotto のコードも見ない)。
 - 研究データ、メールアドレス、名前、この PC のフォルダの場所を、コード・テスト・見本・コミット文に書かない。データは作り物だけを使う。
 - 自分で起動していないプログラムを止めない。
