@@ -54,9 +54,14 @@ def _as_str(value: object, label: str) -> str:
 
 
 def _as_float(value: object, label: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-        raise StorageError(f"ファイル内の{label}が有効な数値ではありません。{_CORRUPT_HINT}")
-    return float(value)
+    if not isinstance(value, bool) and isinstance(value, (int, float)):
+        try:
+            number = float(value)
+        except OverflowError:
+            number = math.inf
+        if math.isfinite(number):
+            return number
+    raise StorageError(f"ファイル内の{label}が有効な数値ではありません。{_CORRUPT_HINT}")
 
 
 def _as_bool(value: object, label: str) -> bool:
@@ -301,7 +306,8 @@ def save_document(doc: dm.Document, path: Path | str) -> None:
     tmp_path: Path | None = None
     tmp_file = None
     try:
-        payload = json.dumps(_document_to_dict(doc), ensure_ascii=False, allow_nan=False).encode("utf-8")
+        # 片割れの文字(貼り付けで紛れ込む)が 1 つあるだけで保存できなくならないよう、ASCII で書く。
+        payload = json.dumps(_document_to_dict(doc), ensure_ascii=True, allow_nan=False).encode("ascii")
         tmp_file = tempfile.NamedTemporaryFile(mode="wb", dir=target.parent, prefix=".folica-tmp-", suffix=".tmp", delete=False)
         tmp_path = Path(tmp_file.name)
         with zipfile.ZipFile(tmp_file, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
@@ -327,8 +333,16 @@ def save_document(doc: dm.Document, path: Path | str) -> None:
 
 
 def load_document(path: Path | str) -> dm.Document:
-    """Folica ファイル(.folica)を検証しながら読み込み、Document を返す。"""
-    target = Path(path)
+    """Folica ファイル(.folica)を検証しながら読み込み、Document を返す。失敗は必ず StorageError になる。"""
+    try:
+        return _load_document(Path(path))
+    except StorageError:
+        raise
+    except Exception as exc:
+        raise StorageError(f"ファイルを読み取れませんでした。{_CORRUPT_HINT}") from exc
+
+
+def _load_document(target: Path) -> dm.Document:
     if not target.is_file():
         raise StorageError("指定されたファイルが見つかりません。ファイルの場所を確認してください。")
     try:

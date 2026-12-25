@@ -7,6 +7,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import replace
 
 from folica.model.document import (
+    MAX_PAGE_SIZE_MM,
     PAGE_KINDS,
     Arrow,
     Box,
@@ -22,6 +23,7 @@ from folica.model.document import (
     is_safe_project_id,
     new_id,
 )
+from folica.model.geometry import arrow_endpoints
 
 
 def _require_finite(value: object, label: str) -> float:
@@ -118,6 +120,19 @@ def _step_order(doc: Document, page_id: Id, item_ids: Iterable[Id], *, forward: 
     return _replace_page_items(doc, idx, page, tuple(items))
 
 
+def _freeze_arrow_ends(arrow: Arrow, items_by_id: Mapping[Id, Item]) -> Arrow:
+    """見えている端の位置を矢印自身に書き込む(つながりを外しても動かないように)。"""
+    (x1, y1), (x2, y2) = arrow_endpoints(arrow, items_by_id)
+    return replace(arrow, x1=x1, y1=y1, x2=x2, y2=y2)
+
+
+def _require_page_size(value: object, label: str) -> float:
+    num = _require_positive(value, label)
+    if num > MAX_PAGE_SIZE_MM:
+        raise ValueError(f"{label}は {MAX_PAGE_SIZE_MM:g} mm までにしてください。")
+    return num
+
+
 def _shift_item(item: Item, dx: float, dy: float) -> Item:
     if isinstance(item, Arrow):
         return replace(item, x1=item.x1 + dx, y1=item.y1 + dy, x2=item.x2 + dx, y2=item.y2 + dy)
@@ -172,9 +187,9 @@ def update_page(
             raise ValueError("ページ名は文字列にしてください。")
         changes["name"] = name
     if width is not None:
-        changes["width"] = _require_positive(width, "ページの幅")
+        changes["width"] = _require_page_size(width, "ページの幅")
     if height is not None:
-        changes["height"] = _require_positive(height, "ページの高さ")
+        changes["height"] = _require_page_size(height, "ページの高さ")
     if kind is not None:
         if kind not in PAGE_KINDS:
             raise ValueError(f"ページの種類「{kind}」は指定できません。")
@@ -251,16 +266,14 @@ def move_items(
     return _replace_page_items(doc, idx, page, new_items)
 
 
-def delete_items(
-    doc: Document, page_id: Id, item_ids: Iterable[Id], *,
-    detached_arrows: Mapping[Id, tuple[tuple[float, float], tuple[float, float]]] | None = None,
-) -> Document:
-    """指定要素を削除し、消された要素につながっていた矢印の接続を外す。"""
+def delete_items(doc: Document, page_id: Id, item_ids: Iterable[Id]) -> Document:
+    """指定要素を削除し、消された要素につながっていた矢印は、今の位置に残して接続だけ外す。"""
     idx = _find_page_index(doc, page_id)
     removed = set(item_ids)
     if not removed:
         return doc
     page = doc.pages[idx]
+    by_id = {item.id: item for item in page.items}
     new_items: list[Item] = []
     changed = False
     for item in page.items:
@@ -273,13 +286,7 @@ def delete_items(
                 updates["from_id"] = None
             if item.to_id in removed:
                 updates["to_id"] = None
-            if detached_arrows is not None and item.id in detached_arrows:
-                (x1, y1), (x2, y2) = detached_arrows[item.id]
-                updates["x1"] = _require_finite(x1, f"矢印({item.id})の始点の横位置")
-                updates["y1"] = _require_finite(y1, f"矢印({item.id})の始点の縦位置")
-                updates["x2"] = _require_finite(x2, f"矢印({item.id})の終点の横位置")
-                updates["y2"] = _require_finite(y2, f"矢印({item.id})の終点の縦位置")
-            item = replace(item, **updates)
+            item = replace(_freeze_arrow_ends(item, by_id), **updates)
             changed = True
         new_items.append(item)
     return doc if not changed else _replace_page_at(doc, idx, replace(page, items=tuple(new_items)))
@@ -369,9 +376,11 @@ def duplicate_items(
     for item in sources:
         if item.group is not None and item.group not in group_map:
             group_map[item.group] = _unique_new_id(used_groups)
+    by_id = {item.id: item for item in page.items}
     copies: list[Item] = []
     for item in sources:
-        shifted = _shift_item(item, dx_val, dy_val)
+        visible = _freeze_arrow_ends(item, by_id) if isinstance(item, Arrow) else item
+        shifted = _shift_item(visible, dx_val, dy_val)
         new_group = group_map[item.group] if item.group is not None else None
         if isinstance(shifted, Arrow):
             new_from = id_map.get(item.from_id) if item.from_id is not None else None

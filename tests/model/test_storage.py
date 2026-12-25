@@ -22,6 +22,7 @@ from folica.model.document import (
     Run,
     Stroke,
     Text,
+    default_document,
 )
 from folica.model.storage import StorageError, load_document, save_document
 
@@ -358,3 +359,42 @@ def test_rejects_uncompressed_size_limit_header_and_stream(tmp_path: Path, monke
     monkeypatch.setattr(storage, "_READ_CHUNK_SIZE", 4)
     with pytest.raises(StorageError, match="大きすぎる"):
         load_document(target)
+
+
+def _write_with_width(path: Path, width: str) -> None:
+    save_document(default_document(), path)
+    with zipfile.ZipFile(path) as zf:
+        text = zf.read("folica.json").decode("utf-8")
+    assert '"width": 180.0' in text
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr("folica.json", text.replace('"width": 180.0', f'"width": {width}'))
+
+
+@pytest.mark.parametrize("width", ["1" + "0" * 400, "1e999", "1e300", "5000.5"])
+def test_rejects_too_large_numbers_with_reason(tmp_path: Path, width: str) -> None:
+    path = tmp_path / "big.folica"
+    _write_with_width(path, width)
+    with pytest.raises(StorageError):
+        load_document(path)
+
+
+def test_any_damaged_byte_is_a_storage_error_not_a_crash(tmp_path: Path) -> None:
+    path, damaged = tmp_path / "ok.folica", tmp_path / "damaged.folica"
+    save_document(default_document(), path)
+    raw = path.read_bytes()
+    for pos in range(len(raw)):
+        for value in (0x00, 0xFF, raw[pos] ^ 0x40):
+            damaged.write_bytes(raw[:pos] + bytes([value]) + raw[pos + 1 :])
+            try:
+                load_document(damaged)
+            except StorageError:
+                pass
+
+
+def test_text_with_half_of_a_character_pair_can_be_saved(tmp_path: Path) -> None:
+    rich = RichText(paragraphs=((Run("a\ud83d b 😀 ħ"),),), font="Arial", size_pt=8.0, color="#111111")
+    page = Page(id="p1", name="図", width=180.0, height=100.0, items=(Text(id="t1", name="文字", x=0.0, y=0.0, text=rich),))
+    doc = Document(pages=(page,))
+    path = tmp_path / "half.folica"
+    save_document(doc, path)
+    assert load_document(path) == doc

@@ -23,6 +23,8 @@ TEXT_ALIGNS: tuple[TextAlign, ...] = ("left", "center", "right")
 BOX_KINDS: tuple[BoxKind, ...] = ("rect", "ellipse")
 PAGE_KINDS: tuple[PageKind, ...] = ("paper", "slide")
 
+MAX_PAGE_SIZE_MM = 5000.0
+
 _COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
 
@@ -163,7 +165,7 @@ def is_safe_project_id(value: object) -> bool:
         return False
     if "/" in value or "\\" in value or ".." in value or ":" in value:
         return False
-    return not any(ord(ch) < 32 or ord(ch) == 127 for ch in value)
+    return not any(ord(ch) < 32 or ord(ch) == 127 or 0xD800 <= ord(ch) <= 0xDFFF for ch in value)
 
 
 def _require_finite(value: object, label: str) -> float:
@@ -339,6 +341,8 @@ def validate_document(doc: Document) -> None:
             raise ValueError(f"{page_idx + 1} 枚目のページ名は文字列にしてください。")
         _require_positive(page.width, f"{page_label}の幅")
         _require_positive(page.height, f"{page_label}の高さ")
+        if max(page.width, page.height) > MAX_PAGE_SIZE_MM:
+            raise ValueError(f"{page_label}が大きすぎます。{MAX_PAGE_SIZE_MM:g} mm までにしてください。")
         if page.kind not in PAGE_KINDS:
             raise ValueError(f"{page_label}の種類が不正です。")
         if not isinstance(page.items, tuple):

@@ -135,20 +135,16 @@ def test_move_items_respects_lock_and_shifts_all_types() -> None:
 
 
 def test_delete_items_detaches_connected_arrows_with_frozen_ends() -> None:
-    doc = _base_doc()
-    deleted = delete_items(
-        doc,
-        "p1",
-        ("b1",),
-        detached_arrows={"a1": ((19.0, 4.0), (41.0, 6.0))},
-    )
+    # 矢印自身の座標は古いまま(0, 0)でも、見えている端 (20, 5)-(40, 5) に残る
+    doc = update_item(_base_doc(), "p1", "a1", x1=0.0, y1=0.0, x2=0.0, y2=0.0)
+    deleted = delete_items(doc, "p1", ("b1",))
     items = {i.id: i for i in get_page(deleted, "p1").items}
     assert "b1" not in items
     arrow = items["a1"]
     assert isinstance(arrow, Arrow)
     assert arrow.from_id is None
     assert arrow.to_id == "b2"
-    assert (arrow.x1, arrow.y1, arrow.x2, arrow.y2) == (19.0, 4.0, 41.0, 6.0)
+    assert (arrow.x1, arrow.y1, arrow.x2, arrow.y2) == (20.0, 5.0, 40.0, 5.0)
     validate_document(deleted)
 
     deleted_both = delete_items(doc, "p1", ("b1", "b2"))
@@ -227,3 +223,17 @@ def test_duplicate_items_reconnects_or_detaches_and_regroups() -> None:
     assert part_a1.to_id is None
     assert part_b1.group is not None and part_b1.group != "grp1"
     assert len(get_page(doc, "p1").items) == 4
+
+
+def test_duplicate_arrow_without_its_boxes_keeps_visible_position() -> None:
+    doc = update_item(_base_doc(), "p1", "a1", x1=0.0, y1=0.0, x2=0.0, y2=0.0)
+    dup, (new_id,) = duplicate_items(doc, "p1", ("a1",), dx=4.0, dy=4.0)
+    copy = next(i for i in get_page(dup, "p1").items if i.id == new_id)
+    assert isinstance(copy, Arrow)
+    assert (copy.from_id, copy.to_id) == (None, None)
+    assert (copy.x1, copy.y1, copy.x2, copy.y2) == (24.0, 9.0, 44.0, 9.0)
+
+
+def test_page_size_has_an_upper_limit() -> None:
+    with pytest.raises(ValueError, match="5000"):
+        update_page(_base_doc(), "p1", width=5000.1)

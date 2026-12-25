@@ -7,7 +7,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Literal
 
-from folica.model.document import Box, Graph, Id, Page
+from folica.model.document import Arrow, Box, Graph, Id, Page
 from folica.model.geometry import (
     MIN_ITEM_SIZE_MM,
     HandleName,
@@ -69,6 +69,9 @@ def collect_snap_targets(
     items_by_id = {item.id: item for item in page.items}
     for item in page.items:
         if item.hidden or item.id in excluded:
+            continue
+        # 動かすものにつながった矢印は一緒に動くので、元の位置を候補にしない。
+        if isinstance(item, Arrow) and (item.from_id in excluded or item.to_id in excluded):
             continue
         bounds = item_bounds(item, items_by_id=items_by_id, text_sizes=text_sizes)
         xs.extend((bounds.left, bounds.cx, bounds.right))
@@ -165,31 +168,42 @@ def compute_resize_snap(
         frame = graph_frame(item, rendered)
     targets = collect_snap_targets(page, exclude_ids=(item.id,), graph_frames=graph_frames, text_sizes=text_sizes)
 
-    snapped_x = target_x
-    snapped_y = target_y
-    guides: list[SnapGuide] = []
+    # 外側の辺と、グラフなら軸の枠の辺。pt が変わらない限り、両者の差は大きさを変えても一定。
+    edge_x = "right" if "e" in handle else "left" if "w" in handle else None
+    edge_y = "bottom" if "s" in handle else "top" if "n" in handle else None
+    offsets_x = [0.0] + ([getattr(frame, edge_x) - getattr(orig, edge_x)] if frame is not None and edge_x else [])
+    offsets_y = [0.0] + ([getattr(frame, edge_y) - getattr(orig, edge_y)] if frame is not None and edge_y else [])
 
-    if "e" in handle or "w" in handle:
-        cand_xs = [target_x]
-        if frame is not None:
-            offset = (frame.right - orig.right) if "e" in handle else (frame.left - orig.left)
-            cand_xs.append(target_x + offset)
-        x_hit = snap_axis(cand_xs, targets.xs, threshold_mm)
+    base_x, base_y = target_x, target_y
+    if keep_ratio:
+        raw = resize_rect(orig, handle, target_x, target_y, keep_ratio=True, min_size=min_size)
+        base_x = getattr(raw, edge_x) if edge_x else target_x
+        base_y = getattr(raw, edge_y) if edge_y else target_y
+    x_hit = snap_axis([base_x + o for o in offsets_x], targets.xs, threshold_mm) if edge_x else None
+    y_hit = snap_axis([base_y + o for o in offsets_y], targets.ys, threshold_mm) if edge_y else None
+
+    if keep_ratio and x_hit is not None and y_hit is not None:
+        # 比を保つと両方の辺を同時には合わせられないので、近い方だけに合わせる。
+        if abs(x_hit[0]) <= abs(y_hit[0]):
+            y_hit = None
+        else:
+            x_hit = None
+    snapped_x = base_x + (x_hit[0] if x_hit is not None else 0.0)
+    snapped_y = base_y + (y_hit[0] if y_hit is not None else 0.0)
+    if keep_ratio and edge_x and edge_y:
+        ratio = orig.w / orig.h
+        anchor_x = orig.left if edge_x == "right" else orig.right
+        anchor_y = orig.top if edge_y == "bottom" else orig.bottom
         if x_hit is not None:
-            dx, gx = x_hit
-            snapped_x = target_x + dx
-            guides.append(SnapGuide(axis="x", value=gx))
-
-    if "s" in handle or "n" in handle:
-        cand_ys = [target_y]
-        if frame is not None:
-            offset = (frame.bottom - orig.bottom) if "s" in handle else (frame.top - orig.top)
-            cand_ys.append(target_y + offset)
-        y_hit = snap_axis(cand_ys, targets.ys, threshold_mm)
-        if y_hit is not None:
-            dy, gy = y_hit
-            snapped_y = target_y + dy
-            guides.append(SnapGuide(axis="y", value=gy))
-
+            snapped_y = anchor_y + math.copysign(abs(snapped_x - anchor_x) / ratio, base_y - anchor_y)
+        elif y_hit is not None:
+            snapped_x = anchor_x + math.copysign(abs(snapped_y - anchor_y) * ratio, base_x - anchor_x)
     new_rect = resize_rect(orig, handle, snapped_x, snapped_y, keep_ratio=keep_ratio, min_size=min_size)
+
+    # 最小の大きさで止まったときなど、実際には合っていない線は出さない。
+    guides: list[SnapGuide] = []
+    if x_hit is not None and any(abs(getattr(new_rect, edge_x) + o - x_hit[1]) < 1e-6 for o in offsets_x):
+        guides.append(SnapGuide(axis="x", value=x_hit[1]))
+    if y_hit is not None and any(abs(getattr(new_rect, edge_y) + o - y_hit[1]) < 1e-6 for o in offsets_y):
+        guides.append(SnapGuide(axis="y", value=y_hit[1]))
     return new_rect, tuple(guides)

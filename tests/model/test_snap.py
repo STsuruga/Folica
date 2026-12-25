@@ -12,7 +12,7 @@ from folica.model.align import (
     snap_axis,
     snap_threshold_mm,
 )
-from folica.model.document import Box, Graph, Page
+from folica.model.document import Arrow, Box, Graph, Page
 from folica.model.geometry import Rect, graph_frame
 
 
@@ -107,3 +107,38 @@ def test_resize_snap_edge_and_graph_frame_offset() -> None:
     # 109 + (-10) = 99 が anchor 左端 100 に吸い付く → 外側右端は 110
     assert g_rect.right == pytest.approx(110.0)
     assert any(gd.axis == "x" and gd.value == pytest.approx(100.0) for gd in g_guides)
+
+
+def test_resize_snap_with_ratio_shows_only_the_line_it_really_meets() -> None:
+    box = Box(id="b1", name="B", kind="rect", x=10.0, y=10.0, w=40.0, h=30.0)
+    other = Box(id="a1", name="A", kind="rect", x=100.0, y=70.0, w=20.0, h=10.0)
+    page = Page(id="p1", name="論文", width=180.0, height=100.0, items=(box, other))
+
+    # マウスは y=70 の近くにあるが、比から決まる下辺は 77.5。合っていない y=70 の線は出さない
+    rect, guides = compute_resize_snap(page, box, "se", 99.6, 69.8, threshold_mm=1.0, keep_ratio=True)
+    assert (rect.right, rect.bottom) == pytest.approx((100.0, 77.5))
+    assert [(g.axis, g.value) for g in guides] == [("x", 100.0)]
+
+    # 下辺が 70 に近いとき。右辺は比から決まり 90(ページの中心)に合う
+    rect, guides = compute_resize_snap(page, box, "se", 89.0, 69.8, threshold_mm=0.5, keep_ratio=True)
+    assert rect.w / rect.h == pytest.approx(40.0 / 30.0)
+    for guide in guides:
+        assert (rect.right if guide.axis == "x" else rect.bottom) == pytest.approx(guide.value)
+
+
+def test_no_guide_when_minimum_size_stops_before_the_target() -> None:
+    box = Box(id="b1", name="B", kind="rect", x=10.0, y=10.0, w=20.0, h=20.0)
+    other = Box(id="a1", name="A", kind="rect", x=11.0, y=60.0, w=20.0, h=10.0)
+    page = Page(id="p1", name="論文", width=180.0, height=100.0, items=(box, other))
+    rect, guides = compute_resize_snap(page, box, "e", 11.2, 20.0, threshold_mm=1.0)
+    assert rect.w == pytest.approx(4.0)
+    assert guides == ()
+
+
+def test_arrow_connected_to_moving_item_is_not_a_target() -> None:
+    b1 = Box(id="b1", name="1", kind="rect", x=10.0, y=10.0, w=20.0, h=10.0)
+    b2 = Box(id="b2", name="2", kind="rect", x=67.0, y=43.0, w=20.0, h=10.0)
+    arrow = Arrow(id="r1", name="矢印", x1=0.0, y1=0.0, x2=1.0, y2=1.0, from_id="b1", to_id="b2")
+    page = Page(id="p1", name="論文", width=180.0, height=100.0, items=(b1, b2, arrow))
+    without_arrow = Page(id="p1", name="論文", width=180.0, height=100.0, items=(b1, b2))
+    assert collect_snap_targets(page, exclude_ids=("b1",)) == collect_snap_targets(without_arrow, exclude_ids=("b1",))
