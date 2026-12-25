@@ -17,6 +17,19 @@
 
 ## 記録
 
+### T6 設定の欄 — 2026-12-26 — Antigravity
+- コミット: 4998389
+- 作ったもの: 複数要素一括更新と `locked` ジオメトリ保護(`src/folica/model/edit.py` `update_items`)、`ui/inspector.py` のパッケージ分割(`ui/inspector/__init__.py`, `fields.py`, `sections.py`, `panel.py`)、共通入力部品(`NumberField`/`ColorField`/`FontField`/`ChoiceField`/`CheckField`/`SectionCard`)、全選択種別(なし/グラフ/文字/四角・丸/矢印/曲線/同種複数/異種・まとまり)の設定欄と遅延生成、1本寸法ガイド(`ui/canvas/overlay.py`)、ドラッグ中数値追従と選択変更前確定フック(`ui/canvas/view.py`, `tools/select.py`)、同一QSS再適用スキップ(`theme.py`)・SVGアイコンキャッシュ(`icons.py`)、本体接続(`main_window.py`)、確定方針4点の追記(`docs/tasks-t5-t10.md`)、テスト(`tests/model/test_edit.py`, `tests/ui/test_inspector.py`, `tests/ui/test_align_bar.py`)
+- check.py の結果: `351 passed in 17.85s` / `check.py: OK (ruff + pytest passed)`
+- 手で確かめたこと: 自動テスト（`windows` プラットフォーム）により、ページ/各要素/同種複数/異種・まとまりの設定変更、位置と大きさの別囲みとアイコン、1本寸法線、打ちかけのまま別選択および「重ね順」タブ切替での確定、混在空欄・小数3桁超の非丸め保護、`locked` 選択での位置・大きさ無効化とモデル側保護、グラフ「Graphica のまま」・PC未導入書体表記・「Graphica とは、まだつながっていません」通知、ドラッグ中追従、`TabFocus`、非Qt維持を確認（本物のマウス操作と 150%/200% 実機 DPI での目視確認は未実施）
+- できていないこと・分かっている不具合:
+  - T7 以降の機能（文字その場編集、図形・矢印・曲線描画、まとめる・ばらすの実動作、仮のグラフと `FakeRenderer`、重ね順一覧）は未実装。
+  - `ui/canvas/view.py` に T5 点検の `page_previewed` と T6 の `preview_page_changed` が両方存在しており、同じ `preview_page` を通知している（今後 `page_previewed` へ一本化可能）。
+  - 400 行目安を超えているファイル（`view.py` 459 行、`storage.py` 410 行、`arrange.py` 405 行、`items.py` 405 行）は今後の機能追加時に分割を検討。
+  - スナップ移動時の浮動小数点微差（例 `59.99999999999999` vs `60.0`、差 `7.1e-15 mm`）があるため、`test_inspector.py` では他属性の完全一致＋座標 `abs=1e-12` で検証。
+- 計画と変えた所と、その理由: ユーザー方針4点を `docs/tasks-t5-t10.md` T6 に反映して実装。また初回 QA 時にテスト時間が 112.49s へ増加したため、セクション遅延生成・`apply_theme` の同一 QSS 再適用スキップ・`icons.py` キャッシュを追加し、17.85s まで高速化。設定タブから重ね順タブへ切り替えた際の打ちかけ保護抜けも `isVisibleTo(self)` とタブ切替前 `commit_pending()` で修正しテストを追加。
+- 足した部品(あれば、ライセンスも): なし
+
 ### T5 の点検 — 2026-12-26 — Claude
 - コミット: この記録と同じコミット
 - 結果: 計算は指示どおりで、そのまま使える。342 件通過も、動かし直して同じだった。
