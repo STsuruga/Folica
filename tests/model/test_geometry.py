@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 import pytest
 
 from folica.model.document import Arrow, Box, Curve, Graph, Page, RichText, Run, Text
@@ -74,7 +76,17 @@ def test_item_bounds_all_five_types() -> None:
     assert item_bounds(b1) == Rect(0.0, 0.0, 20.0, 10.0)
     assert item_bounds(a_free) == Rect(10.0, 5.0, 20.0, 15.0)
     assert item_bounds(a_conn, items_by_id=by_id) == Rect(20.0, 5.0, 20.0, 0.0)
-    assert item_bounds(c) == Rect(5.0, 2.0, 20.0, 28.0)
+    # T9: 曲線は 3 次ベジェのふくらみ(極値)を含む外接矩形になる
+    # 区間 0 y: P0=10, C1=40/3, C2=94/3, P3=30 → 51 t^2 - 44 t - 5 = 0 の解 t_y=(44+sqrt(2956))/102
+    # 区間 1 x: P0=25, C1=80/3, C2=50/3, P3=15 → 12 t^2 - 14 t + 1 = 0 の解 t_x=(7-sqrt(37))/12
+    t_y = (44.0 + math.sqrt(2956.0)) / 102.0
+    m_y = 1.0 - t_y
+    exp_max_y = 10.0 * m_y**3 + 40.0 * m_y**2 * t_y + 94.0 * m_y * t_y**2 + 30.0 * t_y**3
+    t_x = (7.0 - math.sqrt(37.0)) / 12.0
+    m_x = 1.0 - t_x
+    exp_max_x = 25.0 * m_x**3 + 80.0 * m_x**2 * t_x + 50.0 * m_x * t_x**2 + 15.0 * t_x**3
+    cb = item_bounds(c)
+    assert (cb.left, cb.top, cb.right, cb.bottom) == pytest.approx((5.0, 2.0, exp_max_x, exp_max_y), abs=1e-9)
 
     t_est = item_bounds(t)
     assert t_est.x == 5.0 and t_est.y == 6.0 and t_est.w > 1.0 and t_est.h > 1.0

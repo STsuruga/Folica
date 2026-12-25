@@ -10,7 +10,15 @@ from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QCloseEvent, QKeyEvent, QKeySequence, QResizeEvent
 
 from folica.model.document import Document, Page, PageKind, default_document, new_id
-from folica.model.edit import add_page, delete_items, duplicate_items, move_items, update_page
+from folica.model.edit import (
+    add_page,
+    delete_items,
+    duplicate_items,
+    group_items,
+    move_items,
+    ungroup_items,
+    update_page,
+)
 from folica.model.history import History
 
 from . import file_ops
@@ -291,6 +299,7 @@ class MainWindow(_W.QMainWindow):
         return None if dlg.exec() != _W.QDialog.DialogCode.Accepted else self.add_page_from_preset(*dlg.selected_preset())
 
     def delete_selected(self) -> bool:
+        self.finish_editing()
         if not (ids := self.selected_ids):
             return False
         changed = self.apply_document(delete_items(self.document, self._current_page_id, ids), fit=False)
@@ -298,6 +307,7 @@ class MainWindow(_W.QMainWindow):
         return changed
 
     def duplicate_selected(self) -> bool:
+        self.finish_editing()
         if not (ids := self.selected_ids):
             return False
         new_doc, new_ids = duplicate_items(self.document, self._current_page_id, ids, dx=4.0, dy=4.0)
@@ -307,9 +317,20 @@ class MainWindow(_W.QMainWindow):
         return changed
 
     def nudge_selected(self, dx: float, dy: float) -> bool:
+        self.finish_editing()
         return False if not self.selected_ids or (dx == 0 and dy == 0) else self.apply_document(
             move_items(self.document, self._current_page_id, self.selected_ids, dx, dy), fit=False,
         )
+
+    def group_selected(self) -> bool:
+        if not self.finish_editing() or not (ids := self.selected_ids):
+            return False
+        return self.apply_document(group_items(self.document, self._current_page_id, ids), fit=False)
+
+    def ungroup_selected(self) -> bool:
+        if not self.finish_editing() or not (ids := self.selected_ids):
+            return False
+        return self.apply_document(ungroup_items(self.document, self._current_page_id, ids), fit=False)
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
         if watched is self.canvas_view and event.type() == QEvent.Type.KeyPress and isinstance(event, QKeyEvent):
@@ -357,6 +378,7 @@ class MainWindow(_W.QMainWindow):
         """打ちかけのものを確定する。中身を変える・保存する・閉じる前に必ず呼ぶ。使えない値なら False。"""
         numbers_ok = self.inspector.commit_pending()
         self.canvas_view.text_editor.finish()
+        self.canvas_view.finish_active_tool()
         return numbers_ok
 
     def _step_history(self, step: Callable[[], Document | None]) -> bool:

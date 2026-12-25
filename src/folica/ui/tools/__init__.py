@@ -2,16 +2,30 @@
 
 from .arrow import ArrowTool
 from .base import CanvasTool
+from .curve import CurveTool
+from .direct import DirectTool
 from .select import SelectTool
 from .shape import EllipseTool, RectTool
 from .text import TextTool
 
 TOOL_CLASSES: dict[str, type[CanvasTool]] = {
     "select": SelectTool,
+    "direct": DirectTool,
     "text": TextTool,
     "arrow": ArrowTool,
     "rect": RectTool,
     "ellipse": EllipseTool,
+    "curve": CurveTool,
 }
 
-__all__ = ["TOOL_CLASSES", "ArrowTool", "CanvasTool", "EllipseTool", "RectTool", "SelectTool", "TextTool"]
+__all__ = [
+    "TOOL_CLASSES",
+    "ArrowTool",
+    "CanvasTool",
+    "CurveTool",
+    "DirectTool",
+    "EllipseTool",
+    "RectTool",
+    "SelectTool",
+    "TextTool",
+]

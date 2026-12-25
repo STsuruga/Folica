@@ -320,6 +320,9 @@ def group_items(doc: Document, page_id: Id, item_ids: Iterable[Id], *, group_id:
     if len(member_ids) < 2:
         return doc
     if group_id is None:
+        member_groups = {item.group for item in page.items if item.id in member_ids}
+        if len(member_groups) == 1 and None not in member_groups:
+            return doc
         gid = _unique_new_id(_all_group_ids(doc))
     else:
         if not isinstance(group_id, str) or not group_id:

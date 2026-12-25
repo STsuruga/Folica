@@ -27,16 +27,24 @@ class InspectorController(QObject):
         self._panel.items_update_requested.connect(self._update_items)
         self._panel.dimension_focus_changed.connect(self._show_dimension)
         self._panel.select_all_graphs_requested.connect(self.select_all_graphs)
+        self._panel.group_requested.connect(window.group_selected)
+        self._panel.ungroup_requested.connect(window.ungroup_selected)
         self._panel.feature_requested.connect(self._on_feature)
         self._view.page_previewed.connect(lambda page: self._panel.update_preview(page, self._view.selected_ids))
         self._panel.before_change = self._settle_text
         self._view.text_editor.active_changed.connect(lambda _active: self.sync())
+        self._view.active_tool_changed.connect(lambda _name: self.sync())
         self._view.set_before_selection_change(lambda: window.finish_editing())
 
     def sync(self) -> None:
         """今の中身と選んだものに、欄と寸法の線を合わせる。"""
         window = self._window
-        self._panel.set_state(window.shown_page, self._view.selected_ids, projects=window.document.projects)
+        self._panel.set_state(
+            window.shown_page,
+            self._view.selected_ids,
+            projects=window.document.projects,
+            ungrouped=self._view.active_tool_name == "direct",
+        )
         self._show_dimension(self._panel.focused_axis())
 
     def select_all_graphs(self) -> None:

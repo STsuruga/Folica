@@ -39,6 +39,14 @@ class CanvasTool:
         """窓のキー操作より先に呼ばれる(曲線の Enter や Backspace など)。"""
         return False
 
+    def finish(self) -> bool:
+        """描きかけのものを確定する(曲線の途中など)。確定したら True。"""
+        return False
+
+    def document_replaced(self, *, same_page: bool) -> None:
+        """途中で中身が変わったとき。古い中身をもとにした続きをさせない(消したものがよみがえる)。"""
+        self.cancel()
+
     def cancel(self) -> bool:
         """途中の操作をやめて元に戻す。やめるものがあったら True。"""
         return False

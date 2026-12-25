@@ -17,6 +17,50 @@
 
 ## 記録
 
+### T9 の点検 — 2026-12-26 — Claude(統括)
+- 結果: 4つ直して合格。直した不具合には、前の動きだと失敗するテストを付けた(ボタンの見た目を除く)
+- 直した不具合:
+  - **描いている途中の曲線が、設定の欄で数や印を変えると全部消えた。** 数を確定するとページが作り直され、道具の `cancel()` が呼ばれていた。道具に `document_replaced(same_page=…)` を足し、曲線は同じページなら描きかけを続ける(ほかの道具は今までどおり取り消す)
+  - 点を足す・消すの後に「元に戻す」と、同じ番号の別の点が選ばれたまま残り、次の Delete で違う点が消えた。点の数が変わったら、選んだ点を外す
+  - 選択の道具でまとまりを選んでからダイレクトに替えて中の1つを押しても、1つにならなかった。持ってきたまとまりのときは、押した1つだけを選ぶ。ダイレクトで自分でいくつか選んだときは、今までどおり基準が変わる
+  - 押せない「まとめる」「ばらす」が、押せるように見えた。薄くした
+- 自分で試したこと: でたらめな操作を2通りで計 9,660 回(全部戻すと最初の状態。保存して開いても同じ)、曲線 400 本で範囲と見えている線のずれが最大 0.0006 mm(線を 300 分割して比べた粗さ)、明るい配色の絵
+- 分かっていて残したこと:
+  - まとまりの1つだけを複製する、または1つを残して消すと、1つだけの「まとまり」が残る。選択の道具では設定が出ないので、「ばらす」を押すかダイレクトで選ぶ。T10 の重ね順を作るときに決める
+  - `overlay.py` が 500 行、`geometry.py` が 490 行になった。T10 では足さず、新しいファイルに分ける
+  - **画面のテストを全部通した後、プロセスの終了のところで、たまに落ちる**(20 回中 3 回。全部通ってから `Segmentation fault`、終了の番号が 0 でない)。アプリは、本物の起動口(`main()`)から 48 回起動して閉じても落ちない。最後に窓を消して `app.shutdown()` を呼ぶ形も試したが、変わらなかったので入れていない。原因は調べている。自動テストがこれで落ちたら、「passed」の行を見てからやり直す
+  - 本物のマウスと、暗い配色の絵(B4 で見る)
+- 下の T9 の「決めたこと」は、全部そのまま採用した
+
+### T9 曲線・ダイレクト選択・まとめる — 2026-12-26 — Antigravity
+- コミット: 未コミット(指示によりコマンド・テスト・コミット・push 未実施。統括の Claude 側で実施予定)
+- 作ったもの:
+  - `src/folica/model/geometry.py`: `curve_segments(points, closed)`・`eval_cubic`・`curve_bounds`(3 次ベジェ極値まで含めた外接矩形、線の太さなし)・`curve_has_nonzero_span`・`curve_nearest_point` を追加し、`item_bounds` の `Curve` 計算を `curve_bounds` に統一(Qt なし)
+  - `src/folica/model/edit.py`: `group_items` が、すでに 1 つのまとまりだけの選択(引数 `group_id=None`)では何も変えず元の `Document` を返すように修正(重ね順不変)
+  - `src/folica/ui/canvas/items.py`: `make_catmull_rom_path`・`_FolicaShapeItem._compute_bounding_rect`・`_hit_curve` をすべて `geometry.curve_segments` 系に統一(`make_catmull_rom_path` の名前は維持、`shows()` は `Curve` の不変性から変更時に再生成されることを確認)
+  - `src/folica/ui/canvas/curve_overlay.py`・`overlay.py`: ダイレクト選択時の曲線点ハンドル(四角印・選択点強調)と描きかけ曲線プレビュー(次の線の薄い予告・閉じる輪印)を別ファイルへ分離して追加。ダイレクト選択時はまとまり枠を広げず 1 つずつ選択枠を出すように対応
+  - `src/folica/ui/tools/base.py`・`select.py`・`curve.py`・`direct.py`・`__init__.py`: `CanvasTool.finish()` を追加し、`CurveTool`(点クリック・吸い付き・同一点/長さ 0 防止・8 px 以内で閉じる・Enter/ダブルクリック確定・Backspace で 1 点戻る・Esc キャンセル・保存/閉じる/ページ切替/道具切替で 2 点以上確定)と `DirectTool`(`SelectTool` 継承、`ArrowEndpointSession` 共有、まとまり内単独選択・移動・囲み・そろえる `ungrouped=True`、曲線点の移動/線ダブルクリックで追加/選択点 Delete 削除(開 2 点・閉 3 点保護)、文字/箱ダブルクリックで `view.text_editor.start_at` 編集、選択道具復帰でまとまり全体を選択)を実装・登録
+  - `src/folica/ui/canvas/view.py`・`text_edit.py`・`shortcuts.py`・`arrange_controller.py`・`inspector/sections.py`・`inspector/panel.py`・`inspector_controller.py`・`main_window.py`: `finish_editing()` に `finish_active_tool()` を追加、`Ctrl+G`/`Ctrl+Shift+G` と設定欄の「まとめる」「ばらす」ボタンを接続、`ArrangeController`/`InspectorController` をダイレクト選択の `ungrouped=True` と連動、`TextEditor._begin` でダイレクト選択時の単独選択を維持、`delete_selected`/`duplicate_selected`/`nudge_selected`/`group_selected`/`ungroup_selected` の先頭で `finish_editing()` を呼ぶように統一
+  - テスト: `tests/model/test_t9_curve_group.py`・`tests/ui/test_curve_direct_group.py` を追加。既存テストは仕様変更に合わせて最小限更新(`tests/model/test_geometry.py` の曲線外接範囲を極値込みに更新、`tests/ui/test_main_window.py` の未実装一覧から実装済みの「ダイレクト」「曲線」を除外、`tests/ui/test_inspector.py` のまとめる/ばらす確認を実動作検証へ更新)
+- check.py の結果: 未実行(指示によりコマンド・テスト未実行)
+- 手で確かめたこと: なし(自動テスト・実機確認とも未実施)
+- できていないこと・分かっている不具合:
+  - `scripts/check.py`(ruff と pytest)の実行、実機でのマウス・キーボード・表示倍率確認、コミット・push は未実施(統括の Claude 側で実施予定)
+  - T10 の機能(仮のグラフ・`FakeRenderer`・(a)(b) 番号・重ね順一覧・見本ファイル)は未実装
+- 計画と変えた所と、文書に無く決めたこと:
+  - `overlay.py` の肥大化を抑えるため、曲線の点ハンドルと描きかけ曲線プレビューの描画を `arrow_overlay.py` と同様に `ui/canvas/curve_overlay.py` に分離した
+  - `powerpoint/item_shapes.py` は自前の `curve_segments` を持っており `items.py` を参照していなかった(指示により `powerpoint/` 配下は変更していない)。`items.py` の `make_catmull_rom_path` の名前は互換性のため残し、中身を `geometry.curve_segments` 呼び出しに一本化した
+  - `CurveTool` で 3 点以上から最初の点 8 px 以内を押して閉じたときの塗りは、`tasks-t5-t10.md` T9 の「最初の値は `#1F77B4` 1.5 pt、塗りなし」を正として `fill=None` にした(見本では閉じると薄い青で塗るが文書を優先)
+  - 描きかけ曲線で 1 点しか無いときに Enter・ダブルクリック・保存・ページ切替・道具切替を行った場合は、長さ 0 の見えない要素を作らないため何も確定せず描きかけを破棄する
+  - 曲線の連続する点や吸い付き先が前の点から 0.1 mm 未満になる場合は吸い付きを外し、それでも 0.1 mm 未満なら重複点を足さない。確定時・点移動時・点削除時にも広がりが 0.1 mm 未満の退化曲線を作らないようにした
+  - 曲線の描きかけ中に `Delete` を押しても、背景で選ばれている要素を誤って消さないよう無視する(`Backspace` は 1 つ前の点に戻す)
+  - ダイレクト選択で曲線 1 つだけを選んだとき(非ロック)は外接枠の代わりに全点の四角ハンドルを出し、選んだ点だけ青く塗りつぶす。点が選ばれている間の `Esc` はまず点の選択を外し、次の `Esc` で要素の選択を外す
+  - ダイレクト選択で線の上をダブルクリックしたとき、既存の点ハンドル上または隣接点から 0.1 mm 未満なら重複点を足さず、それ以外は `curve_nearest_point` で求めた曲線上の最寄り点(区間番号 + 1 の位置)に点を挿入してその点を選ぶ
+  - ダイレクト選択でまとまり内の要素を 1 つだけ選んだときは、設定欄もその要素単体の設定(位置・大きさ・塗り・線等)を開けるようにし、`TextEditor` でダブルクリック編集したときもまとまりへ広げずその要素だけの選択を保つようにした
+  - 設定欄の「まとめる」「ばらす」ボタンは、1 つのまとまりだけのときは「まとめる」を無効・まとまりが無いときは「ばらす」を無効にした
+  - `tests/ui/test_main_window.py` の未実装確認一覧には残りの未実装ボタン 8 件がすべて既に入っていたため、実装済みの「ダイレクト」「曲線」の 2 行を外した
+- 足した部品(あれば、ライセンスも): なし
+
 ### T8 の点検 — 2026-12-26 — Claude(統括)
 - 結果: 2つ直して合格。ruff と 658 件のテストが通過
 - 直した不具合(どちらも、前の動きだと失敗するテストを付けた):

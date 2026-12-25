@@ -11,7 +11,16 @@ from PySide6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen, QPolygon
 from PySide6.QtWidgets import QGraphicsItem, QStyleOptionGraphicsItem, QWidget
 
 from folica.model.document import Arrow, Box, Curve, Graph, Id, Item, Page, Stroke, Text
-from folica.model.geometry import PT_TO_MM, Rect, arrow_endpoints, graph_frame, item_bounds
+from folica.model.geometry import (
+    PT_TO_MM,
+    Rect,
+    arrow_endpoints,
+    curve_bounds,
+    curve_nearest_point,
+    curve_segments,
+    graph_frame,
+    item_bounds,
+)
 from folica.ui.canvas.text_layout import layout_for_item, make_rich_text_font, measure_text_size_mm
 
 ITEM_ID_ROLE = int(Qt.ItemDataRole.UserRole)
@@ -48,22 +57,12 @@ def _make_cosmetic_pen(color: str, width_px: float = 1.0) -> QPen:
 def make_catmull_rom_path(points: Sequence[tuple[float, float]], closed: bool) -> QPainterPath:
     """点列から Catmull-Rom 相当の 3次ベジェ曲線の QPainterPath を構築する。"""
     path = QPainterPath()
-    count = len(points)
-    if count == 0:
+    if not points:
         return path
     path.moveTo(points[0][0], points[0][1])
-    if count < 2:
-        return path
-
-    def _at(index: int) -> tuple[float, float]:
-        return points[index % count] if closed else points[max(0, min(count - 1, index))]
-
-    for i in range(count if closed else count - 1):
-        p0, p1, p2, p3 = _at(i - 1), _at(i), _at(i + 1), _at(i + 2)
-        c1 = (p1[0] + (p2[0] - p0[0]) / 6.0, p1[1] + (p2[1] - p0[1]) / 6.0)
-        c2 = (p2[0] - (p3[0] - p1[0]) / 6.0, p2[1] - (p3[1] - p1[1]) / 6.0)
+    for _p1, c1, c2, p2 in curve_segments(points, closed):
         path.cubicTo(c1[0], c1[1], c2[0], c2[1], p2[0], p2[1])
-    if closed:
+    if closed and len(points) >= 2:
         path.closeSubpath()
     return path
 
@@ -203,7 +202,8 @@ class _FolicaShapeItem(QGraphicsItem):
             return QRectF(min(x1, x2) - pad, min(y1, y2) - pad, abs(x2 - x1) + 2.0 * pad, abs(y2 - y1) + 2.0 * pad)
         if isinstance(item, Curve):
             pad = max(1.0, item.stroke.width_pt * PT_TO_MM)
-            return make_catmull_rom_path(item.points, item.closed).boundingRect().adjusted(-pad, -pad, pad, pad)
+            rect = curve_bounds(item.points, item.closed)
+            return QRectF(rect.x, rect.y, rect.w, rect.h).adjusted(-pad, -pad, pad, pad)
         rect = item_bounds(
             item,
             items_by_id=self._items_by_id,
@@ -280,17 +280,10 @@ def _point_to_segment_distance(px: float, py: float, x1: float, y1: float, x2: f
 
 
 def _hit_curve(item: Curve, px: float, py: float, tolerance_mm: float) -> bool:
-    path = make_catmull_rom_path(item.points, item.closed)
-    if item.closed and item.fill is not None and path.contains(QPointF(px, py)):
+    if item.closed and item.fill is not None and make_catmull_rom_path(item.points, item.closed).contains(QPointF(px, py)):
         return True
-    poly_count = max(16, len(item.points) * 16)
-    prev = path.pointAtPercent(0.0)
-    for step in range(1, poly_count + 1):
-        curr = path.pointAtPercent(step / poly_count)
-        if _point_to_segment_distance(px, py, prev.x(), prev.y(), curr.x(), curr.y()) <= tolerance_mm:
-            return True
-        prev = curr
-    return False
+    hit = curve_nearest_point(item.points, item.closed, (px, py))
+    return hit is not None and hit[3] <= tolerance_mm
 
 
 def _hit_box(item: Box, px: float, py: float) -> bool:

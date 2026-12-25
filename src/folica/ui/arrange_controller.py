@@ -38,12 +38,18 @@ class ArrangeController(QObject):
         self._bar.use_frames_changed.connect(lambda _checked: self.sync())
         self._view.page_previewed.connect(self._sync_basis)
         self._view.text_editor.active_changed.connect(lambda _active: self.sync())
+        self._view.active_tool_changed.connect(lambda _name: self.sync())
+
+    @property
+    def _ungrouped(self) -> bool:
+        return self._view.active_tool_name == "direct"
 
     def _plan(self, op: AlignOp) -> ArrangePlan | None:
         page = self._window.shown_page
         return plan_arrange(
             page, self._view.selected_ids, op, to_page=self._bar.to_page, use_frames=self._bar.use_frames,
             graph_frames=self._view.graph_frames(page), text_sizes=self._view.measure_page_text_sizes(page),
+            ungrouped=self._ungrouped,
         )
 
     def preview(self, op: AlignOp) -> None:
@@ -62,22 +68,25 @@ class ArrangeController(QObject):
         """選択と中身に合わせて、帯と基準の印を更新する。"""
         self.clear_preview()
         page = self._window.shown_page
-        units = selection_units(page, self._view.selected_ids)
+        ungrouped = self._ungrouped
+        units = selection_units(page, self._view.selected_ids, ungrouped=ungrouped)
         self._bar.update_state(
             unit_count=len(units),
-            basis_name=unit_label(page, units[0]) if units else None,
-            has_graph=has_graph_unit(page, units),
+            basis_name=unit_label(page, units[0], ungrouped=ungrouped) if units else None,
+            has_graph=has_graph_unit(page, units, ungrouped=ungrouped),
         )
         self._sync_basis(page)
 
     def _sync_basis(self, page: Page) -> None:
         """page での基準の範囲に印を出す。引いている途中は、仮のページを受け取る。"""
-        units = selection_units(page, self._view.selected_ids)
+        ungrouped = self._ungrouped
+        units = selection_units(page, self._view.selected_ids, ungrouped=ungrouped)
         rect: Rect | None = None
         if len(units) >= 2 and not self._bar.to_page:
             rect = unit_bounds(
                 page, units[0], use_frames=self._bar.use_frames,
                 graph_frames=self._view.graph_frames(page), text_sizes=self._view.measure_page_text_sizes(page),
+                ungrouped=ungrouped,
             )
         self._view.overlay_layer.set_basis_rect(rect)
 
@@ -89,7 +98,7 @@ class ArrangeController(QObject):
         page = self._window.current_page
         plan = self._plan(op)
         if plan is None:
-            if op in ("sw", "sh") and len(selection_units(page, self._view.selected_ids)) >= 2:
+            if op in ("sw", "sh") and len(selection_units(page, self._view.selected_ids, ungrouped=self._ungrouped)) >= 2:
                 name = "幅" if op == "sw" else "高さ"
                 self._window.show_toast(f"{name}を変えられるのは、グラフと四角と丸だけです")
             return False
