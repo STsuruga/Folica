@@ -136,13 +136,15 @@ QPushButton[role="action"] {{
 QPushButton[role="action"]:hover {{ background-color: {p.soft}; }}
 QPushButton[role="action"]:focus {{ border-color: {p.selection}; }}
 
-QPushButton#exportButton {{
+QPushButton#exportButton, QPushButton[role="primary"] {{
     background-color: {p.accent}; color: {p.on_accent};
     border: 1px solid {p.accent}; border-radius: 8px; padding: 0px 12px; font-size: 9pt; font-weight: 600;
 }}
-QPushButton#exportButton:hover {{ background-color: {accent_hover}; border-color: {accent_hover}; }}
-QPushButton#exportButton:pressed {{ background-color: {accent_pressed}; border-color: {accent_pressed}; }}
-QPushButton#exportButton:focus {{ border-color: {p.selection}; }}
+QPushButton#exportButton:hover, QPushButton[role="primary"]:hover {{ background-color: {accent_hover}; border-color: {accent_hover}; }}
+QPushButton#exportButton:pressed, QPushButton[role="primary"]:pressed {{
+    background-color: {accent_pressed}; border-color: {accent_pressed};
+}}
+QPushButton#exportButton:focus, QPushButton[role="primary"]:focus {{ border-color: {p.selection}; }}
 
 QFrame[orientation="verticalDivider"], QFrame[orientation="horizontalDivider"] {{
     background-color: {p.strong}; border: none;
@@ -189,8 +191,30 @@ QPushButton[role="inspectorTab"]:checked {{
     color: {p.text}; font-weight: 600; border-bottom: 2px solid {p.accent};
 }}
 QLabel#inspectorHeading {{ background: transparent; color: {p.text}; font-size: 10pt; font-weight: 600; }}
-QFrame#inspectorNoteCard {{ background-color: {p.surface2}; border: none; border-radius: 8px; }}
+QFrame#inspectorGroupCard {{ background: transparent; border: 1px solid {p.border}; border-radius: 10px; }}
+QLabel#inspectorGroupTitle {{ background: transparent; color: {p.text}; font-size: 9.5pt; font-weight: 600; }}
+QFrame#inspectorNoteCard, QFrame#presetOptionCard {{ background-color: {p.surface2}; border: none; border-radius: 8px; }}
 QLabel#inspectorHint {{ background: transparent; color: {p.sub}; font-size: 9pt; }}
+QLabel[role="fieldLabel"] {{ background: transparent; color: {p.sub}; font-size: 9pt; }}
+QLabel[role="unitLabel"] {{ background: transparent; color: {p.muted}; font-size: 8.5pt; }}
+QLabel[role="errorNote"] {{ background: transparent; color: {p.danger}; font-size: 8.5pt; }}
+
+QPushButton[role="pageTab"] {{
+    background-color: transparent; color: {p.sub};
+    border: none; border-radius: 8px; padding: 4px 10px; font-size: 9pt;
+}}
+QPushButton[role="pageTab"]:hover {{ background-color: {p.soft}; color: {p.text}; }}
+QPushButton[role="pageTab"][active="true"] {{ background-color: {p.soft}; color: {p.text}; font-weight: 600; }}
+
+QLineEdit {{
+    background-color: {p.surface}; color: {p.text};
+    border: 1px solid {p.strong}; border-radius: 7px; padding: 0px 8px; min-height: 28px; font-size: 9pt;
+}}
+QLineEdit:focus {{ border: 1px solid {p.selection}; }}
+QLineEdit[error="true"] {{ border: 1.5px solid {p.danger}; }}
+
+QDialog {{ background-color: {p.surface}; color: {p.text}; }}
+QRadioButton {{ background: transparent; color: {p.text}; font-size: 9.5pt; spacing: 6px; }}
 
 QPushButton#themeToggleButton {{
     background-color: transparent; color: {p.sub};

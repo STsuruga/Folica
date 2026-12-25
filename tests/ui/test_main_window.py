@@ -151,21 +151,21 @@ def test_theme_toggle_updates_signal_labels_menu_and_keeps_page_white(qapp) -> N
     assert window.theme_toggle_button.text() == "明るい配色"
     assert window._dark_theme_action.isChecked()
 
-    page = window.page_placeholder
-    assert page.isVisible()
-    pixmap = page.grab()
-    center_color = pixmap.toImage().pixelColor(pixmap.width() // 2, pixmap.height() // 2)
+    page = window.current_page
+    view = window.canvas_view
+    assert view.isVisible()
+    vp = view.viewport()
+    vp_img = vp.grab().toImage()
+    center_px = view.mapFromScene(page.width / 2.0, page.height / 2.0)
+    center_color = vp_img.pixelColor(center_px.x(), center_px.y())
     assert (center_color.red(), center_color.green(), center_color.blue()) == (255, 255, 255), (
         f"暗い配色時のページ背景が白ではありません: {center_color.name()}"
     )
 
-    stage = window.findChild(QFrame, "stageArea")
-    assert stage is not None
-    stage_img = stage.grab().toImage()
-    edge_color = stage_img.pixelColor(4, 4)
+    edge_color = vp_img.pixelColor(4, 4)
     expected_stage = QColor(window.palette_colors.surface2)
     assert edge_color.name().upper() == expected_stage.name().upper(), (
-        f"暗い配色時のステージ背景色が期待値と異なります: {edge_color.name()} != {expected_stage.name()}"
+        f"暗い配色時のステージ余白が surface2 と異なります: {edge_color.name()} != {expected_stage.name()}"
     )
 
     QTest.mouseClick(window.theme_toggle_button, Qt.MouseButton.LeftButton)
@@ -202,7 +202,8 @@ def test_inspector_tabs_switch_by_click(qapp) -> None:
     assert window._inspector_stack.currentIndex() == 0
     current_page = window._inspector_stack.currentWidget()
     heading = current_page.findChild(QLabel, "inspectorHeading")
-    assert heading is not None and heading.text() == "設定"
+    assert heading is not None and heading.text() == f"{window.current_page.name}のページ"
+    assert heading.text() == "論文用のページ"
 
 
 @pytest.mark.parametrize(
