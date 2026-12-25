@@ -12,14 +12,13 @@ from PySide6.QtGui import QCloseEvent, QKeyEvent, QKeySequence, QResizeEvent
 from folica.model.document import Document, Page, PageKind, default_document, new_id
 from folica.model.edit import (
     add_page,
-    delete_items,
-    duplicate_items,
     group_items,
     move_items,
     ungroup_items,
     update_page,
 )
 from folica.model.history import History
+from folica.model.layers import delete_unlocked_visible_items, duplicate_visible_items, expand_move_ids
 from folica.render.base import GraphRenderer
 from folica.render.fake import FakeRenderer
 
@@ -32,6 +31,7 @@ from .graph_drop import GraphDropHandler
 from .header import HeaderBar
 from .inspector import InspectorPanel
 from .inspector_controller import InspectorController
+from .layers_controller import LayersController
 from .page_tabs import AddPageDialog, PageTabBar
 from .shortcuts import handle_key
 from .text_bar_controller import TextBarController
@@ -164,9 +164,10 @@ class MainWindow(_W.QMainWindow):
         self.page_tabs, self.align_bar, self.canvas_view = PageTabBar(), AlignBar(), PageCanvasView()
         self.page_tabs.page_selected.connect(lambda pid: self.select_page(pid, fit=True))
         self.page_tabs.add_page_requested.connect(self.open_add_page_dialog)
-        self.page_tabs.number_clicked.connect(lambda: self.show_not_implemented("(a)(b) を付ける"))
         self.arrange = ArrangeController(self)
         self.inspector_link = InspectorController(self)
+        self.layers_link = LayersController(self)
+        self.page_tabs.number_clicked.connect(self.layers_link.number_graphs)
         self.text_bar_link = TextBarController(self.canvas_view)
         self.graph_controller = GraphController(self._graph_renderer, self.canvas_view, parent=self)
         self.graph_controller.visuals_updated.connect(self.arrange.refresh_basis)
@@ -235,6 +236,7 @@ class MainWindow(_W.QMainWindow):
         self.selection_count_label.setText(f"{len(ids)} 個を選択")
         self.inspector_link.sync()
         self.arrange.sync()
+        self.layers_link.sync_selection()
 
     def _position_toast(self) -> None:
         if self.toast_label.text():
@@ -313,15 +315,20 @@ class MainWindow(_W.QMainWindow):
         self.finish_editing()
         if not (ids := self.selected_ids):
             return False
-        changed = self.apply_document(delete_items(self.document, self._current_page_id, ids), fit=False)
-        self.canvas_view.clear_selection()
+        ungrouped = self.canvas_view.active_tool_name == "direct"
+        new_doc, deleted, skipped_locked = delete_unlocked_visible_items(
+            self.document, self._current_page_id, ids, ungrouped=ungrouped,
+        )
+        changed = self.apply_document(new_doc, fit=False) if deleted else False
+        if skipped_locked:
+            self.show_toast("動かないようにしたものは消していません")
         return changed
 
     def duplicate_selected(self) -> bool:
         self.finish_editing()
         if not (ids := self.selected_ids):
             return False
-        new_doc, new_ids = duplicate_items(self.document, self._current_page_id, ids, dx=4.0, dy=4.0)
+        new_doc, new_ids = duplicate_visible_items(self.document, self._current_page_id, ids, dx=4.0, dy=4.0)
         changed = self.apply_document(new_doc, fit=False)
         if changed and new_ids:
             self.canvas_view.set_selected_ids(new_ids)
@@ -329,8 +336,13 @@ class MainWindow(_W.QMainWindow):
 
     def nudge_selected(self, dx: float, dy: float) -> bool:
         self.finish_editing()
-        return False if not self.selected_ids or (dx == 0 and dy == 0) else self.apply_document(
-            move_items(self.document, self._current_page_id, self.selected_ids, dx, dy), fit=False,
+        if not self.selected_ids or (dx == 0 and dy == 0):
+            return False
+        move_ids = expand_move_ids(
+            self.current_page, self.selected_ids, ungrouped=self.canvas_view.active_tool_name == "direct",
+        )
+        return False if not move_ids else self.apply_document(
+            move_items(self.document, self._current_page_id, move_ids, dx, dy), fit=False,
         )
 
     def group_selected(self) -> bool:
@@ -388,6 +400,7 @@ class MainWindow(_W.QMainWindow):
     def finish_editing(self) -> bool:
         """打ちかけのものを確定する。中身を変える・保存する・閉じる前に必ず呼ぶ。使えない値なら False。"""
         numbers_ok = self.inspector.commit_pending()
+        self.inspector.layers_panel.finish_editing()
         self.canvas_view.text_editor.finish()
         self.canvas_view.finish_active_tool()
         return numbers_ok

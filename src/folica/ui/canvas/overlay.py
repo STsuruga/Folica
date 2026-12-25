@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 from folica.model.align import SnapGuide
 from folica.model.document import Box, Graph, Id, Item, Page
 from folica.model.geometry import HandleName, Point, Rect, graph_frame, item_bounds, selection_bounds
+from folica.model.layers import is_item_locked_for_edit
 from folica.ui.canvas.arrow_overlay import ArrowHandleName, ArrowOverlayPart
 from folica.ui.canvas.curve_overlay import CurveOverlayPart
 
@@ -387,10 +388,17 @@ class CanvasOverlay:
             self._arrow_part.handle_connected = {}
             return
         self._curve_part.point_positions = ()
-        if self._arrow_part.build_handles(
+        arrow_locked_group = (
+            len(self._selected_items) == 1
+            and is_item_locked_for_edit(self._page, self._selected_items[0].id, ungrouped=self._direct_mode)
+        )
+        if not arrow_locked_group and self._arrow_part.build_handles(
             self._selected_items, self._items_by_id, self._px_per_mm, self._add, SELECTION_COLOR, OVERLAY_Z_BASE + 12.0
         ):
             return
+        if arrow_locked_group:
+            self._arrow_part.handle_positions = {}
+            self._arrow_part.handle_connected = {}
         sel_pen = _cosmetic_pen(SELECTION_COLOR, 1.5)
         frame_pen = _cosmetic_pen(ACCENT_GUIDE_COLOR, 1.2, dash=True)
         no_brush = QBrush(Qt.BrushStyle.NoBrush)
@@ -413,7 +421,7 @@ class CanvasOverlay:
 
         if len(self._selected_items) == 1:
             target = self._selected_items[0]
-            if isinstance(target, (Graph, Box)) and not target.locked:
+            if isinstance(target, (Graph, Box)) and not target.locked and (self._direct_mode or target.group is None):
                 rect = item_bounds(target, items_by_id=self._items_by_id, text_sizes=self._text_sizes)
                 size_mm = HANDLE_SIZE_PX / self._px_per_mm
                 half = size_mm / 2.0

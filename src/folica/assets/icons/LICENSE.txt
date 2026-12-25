@@ -32,9 +32,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-2. Folica Custom Icons (19 icons)
+2. Folica Custom Icons (23 icons)
 ---------------------------------
-The following 19 SVG icons were created originally for Folica:
+The following 23 SVG icons were created originally for Folica:
 
   pointer2, arrow, rect, circle, curve, photo, crop, pos, size,
-  al, ac, ar, at, am, ab, dh, dv, sw, sh
+  al, ac, ar, at, am, ab, dh, dv, sw, sh, eye, eye-off, lock, lock-open

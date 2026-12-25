@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 
 from folica.model.document import MAX_PAGE_SIZE_MM, Arrow, Box, Curve, Graph, Id, Item, Page, Project, Text
 
+from ..layers import LayersPanel
 from ..theme import ThemePalette
 from .sections import BaseSection, ItemSection, SelectionKind, _common, action_button, error_label, note_card
 
@@ -200,8 +201,9 @@ class InspectorPanel(QFrame):
             tab_group.addButton(btn, index)
             tab_layout.addWidget(btn)
 
+        self.layers_panel = LayersPanel()
         self.stack.addWidget(self._build_props_page())
-        self.stack.addWidget(self._build_layers_page())
+        self.stack.addWidget(self.layers_panel)
         tab_layout.addStretch(1)
         tab_group.idClicked.connect(self._on_tab_clicked)
         layout.addWidget(tab_bar)
@@ -209,6 +211,7 @@ class InspectorPanel(QFrame):
 
     def _on_tab_clicked(self, index: int) -> None:
         self.commit_pending()
+        self.layers_panel.finish_editing()
         self.stack.setCurrentIndex(index)
 
     def _register_section(self, section: BaseSection) -> None:
@@ -259,17 +262,6 @@ class InspectorPanel(QFrame):
         layout.addStretch(1)
         scroll.setWidget(content)
         return scroll
-
-    @staticmethod
-    def _build_layers_page() -> QWidget:
-        page = QWidget()
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(14, 14, 14, 14)
-        layout.setSpacing(10)
-        layout.addWidget(QLabel("重ね順", objectName="inspectorHeading"))
-        layout.addWidget(note_card("ページに置いたものがここに並びます"))
-        layout.addStretch(1)
-        return page
 
     def set_page(self, page: Page | None) -> None:
         self.set_state(page, ())
@@ -325,3 +317,4 @@ class InspectorPanel(QFrame):
         self._palette = palette
         for section in self._sections.values():
             section.update_icons(palette)
+        self.layers_panel.update_icons(palette)

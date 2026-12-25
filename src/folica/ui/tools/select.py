@@ -23,6 +23,7 @@ from folica.model.geometry import (
     resize_rect,
     selection_bounds,
 )
+from folica.model.layers import expand_move_ids, is_item_locked_for_edit
 from folica.ui.canvas.items import hit_test_item
 from folica.ui.tools.arrow import ArrowEndpointSession
 from folica.ui.tools.base import CanvasTool
@@ -138,7 +139,13 @@ class SelectTool(CanvasTool):
         if len(sel) != 1:
             return None
         for item in page.items:
-            if item.id == sel[0] and isinstance(item, (Graph, Box)) and not item.locked and not item.hidden:
+            if (
+                item.id == sel[0]
+                and isinstance(item, (Graph, Box))
+                and not item.locked
+                and not item.hidden
+                and (self._ungrouped or item.group is None)
+            ):
                 return item
         return None
 
@@ -146,7 +153,16 @@ class SelectTool(CanvasTool):
         sel = self._view.selected_ids
         if len(sel) != 1:
             return None
-        return next((i for i in page.items if i.id == sel[0] and isinstance(i, Arrow) and not i.locked and not i.hidden), None)
+        return next(
+            (
+                i for i in page.items
+                if i.id == sel[0]
+                and isinstance(i, Arrow)
+                and not i.hidden
+                and not is_item_locked_for_edit(page, i.id, ungrouped=self._ungrouped)
+            ),
+            None,
+        )
 
     def mouse_press(self, event: QMouseEvent) -> bool:
         if event.button() != Qt.MouseButton.LeftButton:
@@ -209,14 +225,7 @@ class SelectTool(CanvasTool):
                 current = self._view.selected_ids
             else:
                 self._clicked_selected_id = hit.id
-            by_id = {item.id: item for item in page.items}
-            movable = tuple(
-                i for i in current
-                if i in by_id
-                and not by_id[i].locked
-                and not by_id[i].hidden
-                and not (isinstance(by_id[i], Arrow) and by_id[i].from_id is not None and by_id[i].to_id is not None)
-            )
+            movable = expand_move_ids(page, current, ungrouped=self._ungrouped)
             if movable or self._clicked_selected_id is not None:
                 self._moving_ids = movable
                 self._mode = "pending_move"
