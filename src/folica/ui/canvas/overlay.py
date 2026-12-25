@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 from folica.model.align import SnapGuide
 from folica.model.document import Box, Graph, Id, Item, Page
 from folica.model.geometry import HandleName, Rect, graph_frame, item_bounds, selection_bounds
+from folica.ui.canvas.arrow_overlay import ArrowHandleName, ArrowOverlayPart
 
 DimensionMode = Literal["", "xy", "wh", "x", "y", "w", "h"]
 
@@ -117,6 +118,7 @@ class CanvasOverlay:
         self._dimension_rect: Rect | None = None
         self._dimension_labels: dict[str, str] = {}
         self._handle_positions: dict[HandleName, tuple[float, float]] = {}
+        self._arrow_part = ArrowOverlayPart()
         self._gfx_items: list[QGraphicsItem] = []
 
     @property
@@ -136,6 +138,15 @@ class CanvasOverlay:
 
     @property
     def handle_positions(self) -> dict[HandleName, tuple[float, float]]: return dict(self._handle_positions)
+
+    @property
+    def arrow_handle_positions(self) -> dict[ArrowHandleName, tuple[float, float]]: return dict(self._arrow_part.handle_positions)
+
+    @property
+    def arrow_handle_connected(self) -> dict[ArrowHandleName, bool]: return dict(self._arrow_part.handle_connected)
+
+    @property
+    def connect_target_ids(self) -> tuple[Id, ...]: return tuple(b.id for b in self._arrow_part.connect_targets)
 
     @property
     def basis_rect(self) -> Rect | None: return self._basis_rect
@@ -158,6 +169,7 @@ class CanvasOverlay:
         self._dimension_mode = ""
         self._dimension_labels = {}
         self._handle_positions = {}
+        self._arrow_part.clear()
         self._remove_gfx()
 
     def clear_feedback(self) -> None:
@@ -165,6 +177,7 @@ class CanvasOverlay:
         self._marquee_rect = self._dimension_rect = None
         self._guides = ()
         self._dimension_mode = ""
+        self._arrow_part.clear_feedback()
         self._rebuild()
 
     def set_selection(
@@ -223,6 +236,14 @@ class CanvasOverlay:
         self._dimension_rect = rect
         self._rebuild()
 
+    def set_connect_targets(self, boxes: Iterable[Box]) -> None:
+        """矢印の接続先候補(四角・丸)の青い強調枠を更新する。"""
+        new_targets = tuple(boxes)
+        if new_targets == self._arrow_part.connect_targets:
+            return
+        self._arrow_part.connect_targets = new_targets
+        self._rebuild()
+
     def set_interaction_feedback(
         self,
         *,
@@ -230,12 +251,14 @@ class CanvasOverlay:
         dimension_mode: DimensionMode = "",
         dimension_rect: Rect | None = None,
         marquee_rect: Rect | None = None,
+        connect_targets: Iterable[Box] = (),
     ) -> None:
         """ドラッグ中のフィードバック要素を一括更新して再描画回数を抑える。"""
         self._guides = tuple(guides)
         self._dimension_mode = dimension_mode
         self._dimension_rect = dimension_rect
         self._marquee_rect = marquee_rect
+        self._arrow_part.connect_targets = tuple(connect_targets)
         self._rebuild()
 
     def refresh_scale(self, px_per_mm: float) -> None:
@@ -266,6 +289,10 @@ class CanvasOverlay:
                 best_handle = handle
         return best_handle
 
+    def hit_test_arrow_handle(self, point_mm: tuple[float, float], px_per_mm: float) -> ArrowHandleName | None:
+        """矢印端点ハンドルから画面距離内の最寄りハンドル名を返す。"""
+        return self._arrow_part.hit_test_handle(point_mm, px_per_mm)
+
     def _remove_gfx(self) -> None:
         for gfx in self._gfx_items:
             if gfx.scene() is self._scene:
@@ -291,6 +318,12 @@ class CanvasOverlay:
 
     def _build_selection_and_handles(self) -> None:
         if not self._selected_items or self._page is None:
+            self._arrow_part.handle_positions = {}
+            self._arrow_part.handle_connected = {}
+            return
+        if self._arrow_part.build_handles(
+            self._selected_items, self._items_by_id, self._px_per_mm, self._add, SELECTION_COLOR, OVERLAY_Z_BASE + 12.0
+        ):
             return
         sel_pen = _cosmetic_pen(SELECTION_COLOR, 1.5)
         frame_pen = _cosmetic_pen(ACCENT_GUIDE_COLOR, 1.2, dash=True)
@@ -392,6 +425,7 @@ class CanvasOverlay:
         self._dimension_labels = {}
         self._build_selection_and_handles()
         self._build_basis()
+        self._arrow_part.build_connect_targets(self._add, SELECTION_COLOR, OVERLAY_Z_BASE + 18.0)
         if self._marquee_rect is not None:
             self._add_rect(self._marquee_rect, _cosmetic_pen(SELECTION_COLOR, 1.2), QBrush(MARQUEE_FILL_COLOR), OVERLAY_Z_BASE + 20.0)
         self._build_arrange_preview()

@@ -1,0 +1,191 @@
+"""四角・丸を引いて描く道具。"""
+
+from __future__ import annotations
+
+import math
+from typing import TYPE_CHECKING, Literal
+
+from PySide6.QtCore import QPointF, Qt
+from PySide6.QtGui import QMouseEvent
+
+from folica.model.align import SnapGuide, compute_box_draw_snap, compute_point_snap, snap_threshold_mm
+from folica.model.document import Box, BoxKind, Document, Id, Page, Stroke, new_id
+from folica.model.edit import add_item
+from folica.model.geometry import MIN_ITEM_SIZE_MM, drag_box_rect
+from folica.ui.tools.base import CanvasTool
+
+if TYPE_CHECKING:
+    from folica.ui.canvas.view import PageCanvasView
+
+DRAG_THRESHOLD_PX = 3.0
+DEFAULT_BOX_FILL = "#E6EEF0"
+DEFAULT_BOX_STROKE = Stroke(color="#0F4C5C", width_pt=1.0, dash="solid")
+DEFAULT_RECT_RADIUS_MM = 1.5
+
+_Mode = Literal["idle", "pending", "drawing"]
+
+
+def _find_page(doc: Document, page_id: Id) -> Page | None:
+    return next((page for page in doc.pages if page.id == page_id), None)
+
+
+def _unused_item_id(doc: Document) -> Id:
+    used = {item.id for page in doc.pages for item in page.items}
+    while (candidate := new_id()) in used:
+        pass
+    return candidate
+
+
+class _BoxDrawTool(CanvasTool):
+    """四角と丸の描画で共通のドラッグ・吸い付き・寸法表示・確定処理。"""
+
+    cursor = Qt.CursorShape.CrossCursor
+    kind: BoxKind = "rect"
+    item_name: str = "四角"
+    default_radius: float = 0.0
+
+    def __init__(self, view: PageCanvasView) -> None:
+        super().__init__(view)
+        self._mode: _Mode = "idle"
+        self._orig_doc: Document | None = None
+        self._orig_page: Page | None = None
+        self._preview_doc: Document | None = None
+        self._new_id: Id | None = None
+        self._start_vp = QPointF()
+        self._start_mm = (0.0, 0.0)
+
+    def _reset_state(self) -> None:
+        self._mode = "idle"
+        self._orig_doc = None
+        self._orig_page = None
+        self._preview_doc = None
+        self._new_id = None
+
+    def mouse_press(self, event: QMouseEvent) -> bool:
+        if event.button() != Qt.MouseButton.LeftButton:
+            return False
+        self._view.notify_before_selection_change()
+        doc, page = self._view.document, self._view.page
+        if doc is None or page is None or _find_page(doc, page.id) is None:
+            return False
+
+        vp_pos = event.position()
+        scene_pt = self._view.scene_pos_from_viewport(vp_pos)
+        pt_mm = (scene_pt.x(), scene_pt.y())
+        if event.modifiers() & Qt.KeyboardModifier.AltModifier:
+            start_mm = pt_mm
+        else:
+            start_mm, _ = compute_point_snap(
+                page,
+                pt_mm,
+                snap_threshold_mm(self._view.px_per_mm),
+                graph_frames=self._view.graph_frames(page),
+                text_sizes=self._view.measure_page_text_sizes(page),
+            )
+
+        self._mode = "pending"
+        self._orig_doc = doc
+        self._orig_page = page
+        self._preview_doc = None
+        self._new_id = _unused_item_id(doc)
+        self._start_vp = QPointF(vp_pos)
+        self._start_mm = start_mm
+        return True
+
+    def mouse_move(self, event: QMouseEvent) -> bool:
+        if self._mode == "idle":
+            return False
+        vp_pos = event.position()
+        if self._mode == "pending":
+            if math.hypot(vp_pos.x() - self._start_vp.x(), vp_pos.y() - self._start_vp.y()) < DRAG_THRESHOLD_PX:
+                return True
+            self._mode = "drawing"
+
+        if self._orig_doc is None or self._orig_page is None or self._new_id is None:
+            return True
+        scene_pt = self._view.scene_pos_from_viewport(vp_pos)
+        pt_mm = (scene_pt.x(), scene_pt.y())
+        mods = event.modifiers()
+        square = bool(mods & Qt.KeyboardModifier.ShiftModifier)
+        if mods & Qt.KeyboardModifier.AltModifier:
+            rect = drag_box_rect(self._start_mm, pt_mm, square=square, min_size=MIN_ITEM_SIZE_MM)
+            guides: tuple[SnapGuide, ...] = ()
+        else:
+            rect, guides = compute_box_draw_snap(
+                self._orig_page,
+                self._start_mm,
+                pt_mm,
+                snap_threshold_mm(self._view.px_per_mm),
+                square=square,
+                min_size=MIN_ITEM_SIZE_MM,
+                graph_frames=self._view.graph_frames(self._orig_page),
+                text_sizes=self._view.measure_page_text_sizes(self._orig_page),
+            )
+
+        box = Box(
+            id=self._new_id,
+            name=self.item_name,
+            kind=self.kind,
+            x=rect.x,
+            y=rect.y,
+            w=rect.w,
+            h=rect.h,
+            radius=self.default_radius,
+            fill=DEFAULT_BOX_FILL,
+            stroke=DEFAULT_BOX_STROKE,
+        )
+        new_doc = add_item(self._orig_doc, self._orig_page.id, box)
+        new_page = _find_page(new_doc, self._orig_page.id)
+        if new_page is None:
+            return True
+        self._preview_doc = new_doc
+        self._view.render_preview_page(new_page)
+        self._view.overlay_layer.set_interaction_feedback(
+            guides=guides,
+            dimension_mode="wh",
+            dimension_rect=rect,
+            marquee_rect=None,
+        )
+        return True
+
+    def mouse_release(self, event: QMouseEvent) -> bool:
+        if event.button() != Qt.MouseButton.LeftButton or self._mode == "idle":
+            return False
+        prev_mode = self._mode
+        preview_doc = self._preview_doc
+        new_id = self._new_id
+        self._reset_state()
+        self._view.overlay_layer.clear_feedback()
+        if prev_mode == "drawing" and preview_doc is not None and new_id is not None:
+            self._view.commit_document(preview_doc)
+            self._view.set_selected_ids((new_id,))
+            self._view.tool_finished.emit()
+        return True
+
+    def cancel(self) -> bool:
+        was_drawing = self._mode == "drawing"
+        orig_page = self._orig_page
+        self._reset_state()
+        self._view.overlay_layer.clear_feedback()
+        if was_drawing and orig_page is not None:
+            self._view.render_preview_page(orig_page)
+            return True
+        return False
+
+
+class RectTool(_BoxDrawTool):
+    """引いて角丸四角を描く道具。Shift で正方形。"""
+
+    kind: BoxKind = "rect"
+    item_name = "四角"
+    default_radius = DEFAULT_RECT_RADIUS_MM
+    status_hint = "引いて四角を描く。Shift で正方形、Alt で吸い付きを切る"
+
+
+class EllipseTool(_BoxDrawTool):
+    """引いて丸を描く道具。Shift で正円。"""
+
+    kind: BoxKind = "ellipse"
+    item_name = "丸"
+    default_radius = 0.0
+    status_hint = "引いて丸を描く。Shift で正円、Alt で吸い付きを切る"
