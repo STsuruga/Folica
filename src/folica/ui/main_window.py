@@ -22,6 +22,7 @@ from .inspector import InspectorPanel
 from .inspector_controller import InspectorController
 from .page_tabs import AddPageDialog, PageTabBar
 from .shortcuts import handle_key
+from .text_bar_controller import TextBarController
 from .theme import ThemeName, ThemePalette, apply_theme, build_stylesheet, get_palette
 from .tool_rail import ToolRail
 
@@ -101,6 +102,12 @@ class MainWindow(_W.QMainWindow):
     def current_page(self) -> Page:
         return next((p for p in self.document.pages if p.id == self._current_page_id), self.document.pages[0])
 
+    @property
+    def shown_page(self) -> Page:
+        """打ちかけの文字も入った、今見えているページ。"""
+        page = self.canvas_view.page if self.canvas_view.is_editing_text else None
+        return page if page is not None else self.current_page
+
     def _build_menu(self) -> _W.QMenu:
         menu, acts = _W.QMenu(self), {}
         for label, keys, fn in (
@@ -147,6 +154,7 @@ class MainWindow(_W.QMainWindow):
         self.page_tabs.number_clicked.connect(lambda: self.show_not_implemented("(a)(b) を付ける"))
         self.arrange = ArrangeController(self)
         self.inspector_link = InspectorController(self)
+        self.text_bar_link = TextBarController(self.canvas_view)
         self.canvas_view.zoom_changed.connect(self._on_zoom_changed)
         self.canvas_view.document_committed.connect(lambda d: self.apply_document(d, fit=False))
         self.canvas_view.selection_changed.connect(self._on_selection_changed)
@@ -347,7 +355,9 @@ class MainWindow(_W.QMainWindow):
 
     def finish_editing(self) -> bool:
         """打ちかけのものを確定する。中身を変える・保存する・閉じる前に必ず呼ぶ。使えない値なら False。"""
-        return self.inspector.commit_pending()
+        numbers_ok = self.inspector.commit_pending()
+        self.canvas_view.text_editor.finish()
+        return numbers_ok
 
     def _step_history(self, step: Callable[[], Document | None]) -> bool:
         self.finish_editing()

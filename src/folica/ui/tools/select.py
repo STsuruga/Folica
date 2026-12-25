@@ -199,6 +199,9 @@ class SelectTool(CanvasTool):
         self._mode = "pending_marquee"
         return True
 
+    def mouse_double_click(self, event: QMouseEvent) -> bool:
+        return event.button() == Qt.MouseButton.LeftButton and self._view.text_editor.start_at(event.position())
+
     def mouse_move(self, event: QMouseEvent) -> bool:
         vp_pos = event.position()
         scene_pt = self._view.scene_pos_from_viewport(vp_pos)

@@ -23,6 +23,7 @@ from folica.model.geometry import PT_TO_MM as PT_TO_MM
 from folica.model.geometry import Rect, graph_frame, item_bounds
 from folica.ui.canvas.items import build_page_item_graphics, measure_text_size_mm
 from folica.ui.canvas.overlay import CanvasOverlay
+from folica.ui.canvas.text_edit import TextEditor
 from folica.ui.theme import ThemePalette
 from folica.ui.tools import TOOL_CLASSES, CanvasTool
 
@@ -99,6 +100,8 @@ class PageCanvasView(QGraphicsView):
         self.setMouseTracking(True)
         self.setTransform(QTransform.fromScale(MM_TO_PX_BASE, MM_TO_PX_BASE))
 
+        self._text_editor = TextEditor(self)
+
         self._page_rect_item = QGraphicsRectItem()
         self._page_rect_item.setZValue(-100.0)
         self._page_rect_item.setBrush(QBrush(QColor(_PAGE_FILL_COLOR)))
@@ -133,6 +136,10 @@ class PageCanvasView(QGraphicsView):
     def active_tool_name(self) -> str: return self._active_tool_name
     @property
     def overlay_layer(self) -> CanvasOverlay: return self._overlay
+    @property
+    def text_editor(self) -> TextEditor: return self._text_editor
+    @property
+    def is_editing_text(self) -> bool: return self._text_editor.is_active
     @property
     def item_graphics(self) -> dict[str, QGraphicsItem]: return dict(self._item_graphics)
     @property
@@ -170,6 +177,13 @@ class PageCanvasView(QGraphicsView):
         self._document = doc
         self._page_id = page_id
         self._apply_page(target, fit=fit)
+        self._text_editor.on_document_replaced()
+
+    def show_document_page(self) -> None:
+        """仮のページをやめて、Document のページを見せる。"""
+        target = next((p for p in self._document.pages if p.id == self._page_id), None) if self._document is not None else None
+        if target is not None:
+            self._apply_page(target, fit=False)
 
     def set_page(self, page: Page, *, fit: bool = False) -> None:
         """表示対象のページを設定する(Document を渡さない T3 互換呼び出しも維持)。"""
@@ -243,6 +257,7 @@ class PageCanvasView(QGraphicsView):
         """使用するツールを切り替える。"""
         if name not in self._tools:
             raise ValueError(f"未定義の道具です: {name}")
+        self._text_editor.finish()
         self.cancel_active_interaction()
         self._active_tool_name = name
         self.reset_cursor()

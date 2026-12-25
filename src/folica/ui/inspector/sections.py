@@ -14,6 +14,7 @@ from folica.model.document import Arrow, Box, Curve, Graph, Id, Item, Page, Proj
 
 from ..theme import ThemePalette
 from .fields import CheckField, ChoiceField, ColorField, FontField, NumberField, SectionCard
+from .missing import MissingNote
 
 SelectionKind = Literal["page", "graph", "text", "box", "arrow", "curve", "group_or_mixed"]
 DASH_OPTIONS = (("solid", "実線"), ("dash", "破線"), ("dot", "点線"))
@@ -77,6 +78,8 @@ class BaseSection(QWidget):
         self._layout.setSpacing(10)
         self._cards: list[SectionCard] = []
         self._number_fields: list[NumberField] = []
+        # 変更を作る前に呼ぶ。打っている途中の文字を確定させないと、古い文字で上書きしてしまう
+        self.before_change: Callable[[], None] = lambda: None
         self._items: tuple[Item, ...] = ()
         self._page: Page | None = None
 
@@ -88,6 +91,7 @@ class BaseSection(QWidget):
 
     def _num(self, card: SectionCard, label: str, unit: str, lo: float, hi: float, **kw) -> NumberField:
         field = NumberField(label, unit, lo, hi, **kw)
+        field.before_commit = lambda: self.before_change()
         self._number_fields.append(field)
         card.body_layout.addWidget(field)
         return field
@@ -119,6 +123,7 @@ class BaseSection(QWidget):
 
     def _commit_numbers(self) -> list[tuple[NumberField, str]]:
         pending = [(f, f.line_edit.text()) for f in self._number_fields if f.isVisibleTo(self) and f.has_pending()]
+        self.before_change()
         errors: list[tuple[NumberField, str]] = []
         for field, raw in pending:
             if field.line_edit.text() != raw:
@@ -224,7 +229,8 @@ class ItemSection(BaseSection):
         self._text_font = FontField("書体", object_name="textFontCombo")
         self._text_color = ColorField("色", object_name="textColorButton")
         self._text_align = ChoiceField("そろえ", ALIGN_OPTIONS, object_name="textAlignCombo")
-        for w in (self._text_font, self._text_color, self._text_align, err):
+        self._missing_note = MissingNote()
+        for w in (self._text_font, self._text_color, self._text_align, err, self._missing_note):
             card.body_layout.addWidget(w)
         self._text_pt.committed.connect(lambda v: self._emit_text_attr("size_pt", v))
         self._connect_choice(self._text_font.font_committed, lambda v: self._emit_text_attr("font", v))
@@ -242,6 +248,8 @@ class ItemSection(BaseSection):
         self._box_text_pt = self._num(card, "文字", "pt", 1.0, 500.0, object_name="boxTextSizeInput", error_label=txt_err)
         card.body_layout.addWidget(txt_err)
         self._box_text_pt.committed.connect(self._emit_box_text_pt)
+        self._missing_note = MissingNote()
+        card.body_layout.addWidget(self._missing_note)
 
     def _build_arrow_extra(self) -> None:
         card = self._card("線と矢じり")
@@ -342,6 +350,8 @@ class ItemSection(BaseSection):
     def bind(self, page: Page, items: tuple[Item, ...], projects: dict[Id, Project]) -> None:
         del projects
         self._page, self._items = page, items
+        if self._kind in ("text", "box"):
+            self._missing_note.show_for(items)
         has_locked, is_single = any(i.locked for i in items), len(items) == 1
         if self._pos_card is not None and self._x_field is not None and self._y_field is not None:
             self._pos_card.setVisible(is_single)
@@ -412,6 +422,8 @@ class ItemSection(BaseSection):
         items = tuple(by_id[iid] for iid in selected_ids if iid in by_id)
         if not items:
             return
+        if self._kind in ("text", "box"):
+            self._missing_note.show_for(items)
         if len(items) == 1 and self._x_field is not None and self._y_field is not None:
             for attr, field in (("x", self._x_field), ("y", self._y_field)):
                 if not field.line_edit.hasFocus():

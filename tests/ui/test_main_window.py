@@ -218,7 +218,7 @@ def test_inspector_tabs_switch_by_click(qapp) -> None:
         ("tool_text", "グラフ"),
         ("tool_text", "画像"),
         ("tool_text", "部品集"),
-        ("tool_text", "文字"),
+        ("tool_text", "丸"),
         ("tool_text", "四角"),
     ],
 )

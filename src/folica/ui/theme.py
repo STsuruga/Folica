@@ -166,6 +166,16 @@ QToolButton[role="tool"]:checked, QToolButton[role="tool"][active="true"], QTool
     background-color: {p.accent}; color: {p.on_accent};
 }}
 
+QFrame#textBar {{ background-color: {p.surface}; border: 1px solid {p.strong}; border-radius: 10px; }}
+QFrame#textBar QWidget {{ background: transparent; }}
+QToolButton[role="textStyle"], QToolButton[role="textSymbol"] {{
+    background-color: transparent; color: {p.text}; border: none; border-radius: 6px; font-size: 10pt;
+}}
+QToolButton[role="textStyle"] {{ min-height: 26px; padding: 0px 9px; }}
+QToolButton[role="textSymbol"] {{ padding: 0px; font-size: 11pt; }}
+QFrame#textBar QToolButton:hover {{ background-color: {p.soft}; }}
+QFrame#textBar QToolButton:checked {{ background-color: {p.accent}; color: {p.on_accent}; }}
+
 QFrame#canvasCard {{
     background-color: {p.surface}; border: 1px solid {p.border}; border-radius: 12px;
 }}

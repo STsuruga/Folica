@@ -2,9 +2,11 @@
 
 from .base import CanvasTool
 from .select import SelectTool
+from .text import TextTool
 
 TOOL_CLASSES: dict[str, type[CanvasTool]] = {
     "select": SelectTool,
+    "text": TextTool,
 }
 
-__all__ = ["TOOL_CLASSES", "CanvasTool", "SelectTool"]
+__all__ = ["TOOL_CLASSES", "CanvasTool", "SelectTool", "TextTool"]
