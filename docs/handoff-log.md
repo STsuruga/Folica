@@ -17,6 +17,19 @@
 
 ## 記録
 
+### C2 仮の絵を本物に替える(その1) — 2026-12-26 — Claude(統括)
+- **アプリのグラフは、本物の Graphica が描く絵になった。** 仮の絵(`fake.py`)は、テストだけが使う
+- Graphica 側: G1・G2・G3・G6 が Graphica の master に入った(公開はまだ)。約束の正は、Graphica のリポジトリの `docs/render_protocol/README.md`。plan.md 8章の下書きより、こちらが正しい
+- 作ったもの: `render/locate.py`、`scripts/check_graphica.py`(本物とつないで、約束の見本 14 件を確かめる)、`samples/graphs/`(計算で作ったグラフ。Graphica の見本と同じ)
+- 自分で試したこと: 本物とつないで、見本 14 件すべて約束どおり。`first.folica` を開いて約 6 秒で、論文(8 pt)とスライド(18 pt)のグラフが出た
+- 動かし方(公開前): 環境変数 `FOLICA_GRAPHICA` に、Graphica のソースの `Graphica_project` フォルダを入れて起動する
+- 文書に無く決めたこと:
+  - Graphica が見つからないときは、仮の絵を出さず、理由を出す(本物と見間違えないため)
+  - 描く役の登録が無い版と、登録とインストーラーの記録の版が違うときは、起動しない(古い版は、ふつうの窓が開くため)
+  - 絵は出たが知らせること(書体に無い文字など)は、グラフの右上の橙の印と、その説明で出す
+  - 背景は透明(plan.md 8章のとおり)。長い辺が 677 mm を超えるグラフだけ、300 dpi より粗くする
+- できていないこと: PDF を裏で作ること、最後の絵をファイルに入れること(次に作る)。zip 版の Graphica の場所を選ぶ画面(E4 で考える)
+
 ### E2 自動保存と復旧 — 2026-12-26 — Claude(統括)
 - 順番: Graphica 側の用意を待つ間に、ユーザーの返事をもらって C2 より先に作った
 - 作ったもの: `model/backup.py`(控えの読み書き)、`ui/backup_controller.py`、`ui/backup_dialog.py`、`tests/model/test_backup_files.py`、`tests/ui/test_backup.py`
