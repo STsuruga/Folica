@@ -12,7 +12,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QPoint, Qt, QTimer
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QProgressDialog, QPushButton
 
 from folica.model.edit import add_page
@@ -95,6 +96,9 @@ def window(qapp, site, tmp_path, monkeypatch):
 
     monkeypatch.setattr(updates, "ask", ask)
     window.show()
+    # QTest のダブルクリックは「押したまま」の印を残す。前のテストのものが残っていると、知らせがいつまでも待つ
+    QTest.mouseRelease(window.windowHandle(), Qt.MouseButton.LeftButton, pos=QPoint(1, 1))
+    assert not update_controller.hands_full()
     yield window
     window.confirm_discard_or_save = lambda: True
     window.close()
