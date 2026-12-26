@@ -2,13 +2,15 @@
 
 [Graphica](https://github.com/STsuruga/Graphica) のグラフを並べ、番号・文字・矢印・図形を足して、論文の図や PowerPoint の図に仕上げる Windows のアプリです。
 
-![Folica の画面](docs/site/images/main_window.png)
+![Folica の紹介。同じグラフから作った論文用とスライド用の図](docs/site/images/poster.png)
 
 - グラフの大きさを変えても、文字の大きさは変わりません。
 - グラフをダブルクリックすると Graphica で開きます。直して保存すれば、図の中のグラフが替わります。
 - 論文用とスライド用を、1つのファイルで作れます。
 - PowerPoint に貼った後も、文字や線を直せます。グラフだけを新しくすることもできます。
 - PDF・TIFF・PNG・SVG・PowerPoint に書き出せます。
+
+![Folica の画面](docs/site/images/main_window.png)
 
 [公式サイト](https://stsuruga.github.io/Folica/) ・ [使い方(Wiki)](https://github.com/STsuruga/Folica/wiki) ・ [変更点](CHANGELOG.md)
 
