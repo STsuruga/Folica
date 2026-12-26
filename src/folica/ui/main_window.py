@@ -423,6 +423,7 @@ class MainWindow(_W.QMainWindow):
     def closeEvent(self, event: QCloseEvent) -> None:
         if self.confirm_discard_or_save():
             self.graph_controller.shutdown()
+            self._graph_renderer.close()
             event.accept()
         else:
             event.ignore()
