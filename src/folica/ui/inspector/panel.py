@@ -24,6 +24,7 @@ from folica.model.sync import SyncState
 
 from ..layers import LayersPanel
 from ..theme import ThemePalette
+from .fields import FontField
 from .sections import BaseSection, ItemSection, SelectionKind, _common, action_button, error_label, note_card
 
 _MARGIN = 14
@@ -67,7 +68,10 @@ class PageSection(BaseSection):
             placeholder="Graphica のまま", object_name="allGraphsFontPtInput", error_label=self._graphs_error,
         )
         graphs_card.body_layout.addWidget(self._graphs_error)
-        self.all_graphs_pt.committed.connect(self._emit_all_graphs_pt)
+        self.all_graphs_pt.committed.connect(lambda v: self._emit_all_graphs("font_pt", v))
+        self.all_graphs_font = FontField("書体", allow_empty=True, empty_label="Graphica のまま", object_name="allGraphsFontCombo")
+        self._connect_choice(self.all_graphs_font.font_committed, lambda v: self._emit_all_graphs("font", v))
+        graphs_card.body_layout.addWidget(self.all_graphs_font)
         self.select_all_graphs_btn = action_button("グラフを全部選ぶ", "selectAllGraphsButton")
         self.select_all_graphs_btn.clicked.connect(lambda _c=False: self.select_all_graphs_requested.emit())
         graphs_card.body_layout.addWidget(self.select_all_graphs_btn)
@@ -80,12 +84,12 @@ class PageSection(BaseSection):
                 self._page.height if height is None else height,
             )
 
-    def _emit_all_graphs_pt(self, value: float | None) -> None:
+    def _emit_all_graphs(self, name: str, value: object) -> None:
         if self._page is None:
             return
         graphs = [item for item in self._page.items if isinstance(item, Graph)]
         if graphs:
-            self.items_update_requested.emit({g.id: {"font_pt": value} for g in graphs})
+            self.items_update_requested.emit({g.id: {name: value} for g in graphs})
 
     def bind(self, page: Page | None) -> None:
         self._page = page
@@ -94,15 +98,20 @@ class PageSection(BaseSection):
             self.height_field.set_value(None)
             self.all_graphs_pt.set_value(None)
             self.all_graphs_pt.setEnabled(False)
+            self.all_graphs_font.set_value(None)
+            self.all_graphs_font.setEnabled(False)
             self.select_all_graphs_btn.setEnabled(False)
             return
         self.width_field.set_value(page.width)
         self.height_field.set_value(page.height)
         graphs = [item for item in page.items if isinstance(item, Graph)]
         self.all_graphs_pt.setEnabled(bool(graphs))
+        self.all_graphs_font.setEnabled(bool(graphs))
         self.select_all_graphs_btn.setEnabled(bool(graphs))
         val, mixed = _common([g.font_pt for g in graphs]) if graphs else (None, False)
         self.all_graphs_pt.set_value(val, mixed=mixed)
+        font, mixed = _common([g.font for g in graphs]) if graphs else (None, False)
+        self.all_graphs_font.set_value(font, mixed=mixed, extra_fonts=tuple(g.font for g in graphs if g.font))
 
 
 class GroupOrMixedSection(BaseSection):

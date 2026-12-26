@@ -52,6 +52,28 @@ def _rich(text: str, size_pt: float = 8.0, font: str = "Arial", color: str = "#1
     return RichText(((Run(text),),), font, size_pt, color)
 
 
+def test_font_of_all_graphs_on_the_page(qapp) -> None:
+    graphs = tuple(
+        Graph(id=f"g{i}", name="グラフ", x=10.0 + i * 60, y=10.0, w=50.0, h=40.0, project="j1", font=font, locked=i == 1)
+        for i, font in enumerate(("Meiryo", None)))
+    note = Text("t", "文字", 5.0, 80.0, _rich("説明"))
+    window = _make_window((*graphs, note), projects={"j1": Project(id="j1", file_name="a.gra", data=b"g")})
+    combo = window.inspector.findChild(QComboBox, "allGraphsFontCombo")
+    assert combo is not None and combo.isEnabled() and combo.currentIndex() == -1  # 違う書体が混ざっている
+
+    window.inspector.width_input.setText("170")  # 打ちかけの値も捨てない
+    window.inspector.width_input.setModified(True)
+    combo.setCurrentIndex(combo.findData("Arial"))
+    assert [_by_id(window, g.id).font for g in graphs] == ["Arial", "Arial"] and window.current_page.width == 170.0
+    assert combo.currentData() == "Arial" and _by_id(window, "t") == note
+    assert window.undo() and [_by_id(window, g.id).font for g in graphs] == ["Meiryo", None]
+
+    combo.setCurrentIndex(combo.findData(None))
+    assert [_by_id(window, g.id).font for g in graphs] == [None, None] and combo.currentText() == "Graphica のまま"
+    window._replace_document(Document(pages=(Page(id="p", name="空", width=100.0, height=100.0),)), None)
+    assert not combo.isEnabled()
+
+
 def test_page_graph_and_text_sections(qapp, monkeypatch) -> None:
     monkeypatch.setattr(ColorField, "_pick_color", lambda _self, _init: QColor("#123456"))
     proj = Project(id="j1", file_name="a.gra", data=b"g")
