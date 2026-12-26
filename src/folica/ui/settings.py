@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+from dataclasses import fields
+
 from PySide6.QtCore import QSettings
 
 from folica.model.sheet_style import SheetStyle, styles_from_text, styles_to_text
+from folica.model.snap_points import SnapKinds
 
 _OWN_STYLES = "sheet/ownStyles"
+_SNAP = "snap/"
 
 
 def user_settings() -> QSettings:
@@ -20,3 +24,15 @@ def own_styles() -> tuple[SheetStyle, ...]:
 
 def keep_own_styles(styles: tuple[SheetStyle, ...]) -> None:
     user_settings().setValue(_OWN_STYLES, styles_to_text(styles))
+
+
+def snap_kinds() -> SnapKinds:
+    """吸い付く相手。覚えていないものは、入れておく。"""
+    kept = user_settings()
+    return SnapKinds(**{f.name: str(kept.value(_SNAP + f.name, "true")).lower() != "false" for f in fields(SnapKinds)})
+
+
+def keep_snap_kinds(kinds: SnapKinds) -> None:
+    kept = user_settings()
+    for f in fields(SnapKinds):
+        kept.setValue(_SNAP + f.name, "true" if getattr(kinds, f.name) else "false")

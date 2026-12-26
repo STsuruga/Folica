@@ -11,6 +11,11 @@ if TYPE_CHECKING:
     from folica.ui.canvas.view import PageCanvasView
 
 
+def is_free(modifiers: Qt.KeyboardModifier) -> bool:
+    """Ctrl か Alt を押している間は、吸い付かない。"""
+    return bool(modifiers & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier))
+
+
 class CanvasTool:
     """道具の土台。どの操作も、自分が使ったら True を返す(返した操作はほかで使われない)。"""
 

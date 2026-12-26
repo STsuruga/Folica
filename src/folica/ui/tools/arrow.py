@@ -9,12 +9,12 @@ from typing import TYPE_CHECKING, Literal
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QMouseEvent
 
-from folica.model.align import SnapGuide, compute_arrow_end_snap, compute_point_snap, snap_threshold_mm
+from folica.model.align import SnapMark, compute_arrow_end_snap, compute_point_snap, snap_threshold_mm
 from folica.model.document import Arrow, Box, Document, Id, Page, Stroke, new_id
 from folica.model.edit import add_item, replace_item
 from folica.model.geometry import arrow_endpoints, constrain_angle_45, hit_test_box, item_bounds
 from folica.ui.canvas.arrow_overlay import ArrowHandleName
-from folica.ui.tools.base import CanvasTool
+from folica.ui.tools.base import CanvasTool, is_free
 
 if TYPE_CHECKING:
     from folica.ui.canvas.view import PageCanvasView
@@ -57,7 +57,7 @@ def _resolve_end(
     *,
     other_box_id: Id | None,
     exclude_snap_ids: tuple[Id, ...] = (),
-) -> tuple[tuple[float, float], Box | None, tuple[SnapGuide, ...]] | None:
+) -> tuple[tuple[float, float], Box | None, tuple[SnapMark, ...]] | None:
     """矢印の移動先の座標・接続先 Box・吸い付き補助線を決める。長さが無くなるなら None。"""
     constrain_45 = bool(modifiers & Qt.KeyboardModifier.ShiftModifier)
     candidate = constrain_angle_45(origin_mm, raw_pt_mm) if constrain_45 else raw_pt_mm
@@ -65,7 +65,7 @@ def _resolve_end(
     if target_box is not None:
         return _box_center(target_box), target_box, ()
     free_end = (candidate, None, ()) if _visible_length(page, other_box_id, origin_mm, candidate) >= MIN_ARROW_LENGTH_MM else None
-    if modifiers & Qt.KeyboardModifier.AltModifier:
+    if is_free(modifiers):
         return free_end
     snapped, guides = compute_arrow_end_snap(
         page,
@@ -76,6 +76,7 @@ def _resolve_end(
         exclude_ids=exclude_snap_ids,
         graph_frames=view.graph_frames(page),
         text_sizes=view.measure_page_text_sizes(page),
+        kinds=view.snap_kinds,
     )
     # 吸い付いた先がもう片方の端と重なると、見えない矢印ができてしまう
     if _visible_length(page, other_box_id, origin_mm, snapped) < max(MIN_ARROW_LENGTH_MM, DRAG_THRESHOLD_PX / px_per_mm):
@@ -133,7 +134,7 @@ class ArrowTool(CanvasTool):
         start_box = hit_test_box(page, pt_mm)
         if start_box is not None:
             start_mm = _box_center(start_box)
-        elif event.modifiers() & Qt.KeyboardModifier.AltModifier:
+        elif is_free(event.modifiers()):
             start_mm = pt_mm
         else:
             start_mm, _ = compute_point_snap(
@@ -142,6 +143,7 @@ class ArrowTool(CanvasTool):
                 snap_threshold_mm(self._view.px_per_mm),
                 graph_frames=self._view.graph_frames(page),
                 text_sizes=self._view.measure_page_text_sizes(page),
+                kinds=self._view.snap_kinds,
             )
 
         self._mode = "pending"

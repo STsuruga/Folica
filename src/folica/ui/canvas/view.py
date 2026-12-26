@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 from folica.model.document import NO_MARGINS, Box, Document, Graph, Id, Page, Text
 from folica.model.geometry import PT_TO_MM as PT_TO_MM
 from folica.model.geometry import Rect, item_bounds, page_area
+from folica.model.snap_points import SnapKinds
 from folica.ui.canvas.graph_item import GraphVisual
 from folica.ui.canvas.items import build_page_item_graphics, hit_test_item, measure_text_size_mm
 from folica.ui.canvas.marks import MARGIN_COLOR, CrispRectItem, mark_pen
@@ -89,6 +90,7 @@ class PageCanvasView(QGraphicsView):
         self._pan_key_active = False
         self._panning = False
         self._pan_last_pos: QPoint | None = None
+        self.snap_kinds = SnapKinds()
         self._before_selection_change: Callable[[], None] | None = None
         self._notifying_before_selection = False
 

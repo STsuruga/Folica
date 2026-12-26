@@ -22,6 +22,7 @@ from folica.model.geometry import (
     drag_box_rect,
     hit_test_box,
 )
+from folica.model.snap_points import PointMark, SnapKinds
 from folica.model.storage import load_document, save_document
 
 TOL = 1e-9
@@ -105,6 +106,9 @@ def test_draw_snapping_and_no_mismatched_guides() -> None:
     page = Page(id="p1", name="論文用", width=180.0, height=100.0, items=(anchor,))
 
     pt, guides = compute_point_snap(page, (99.2, 50.6), threshold_mm=1.5)
+    assert pt == pytest.approx((100.0, 50.0), abs=TOL)
+    assert guides == (PointMark(100.0, 50.0, "角"),)
+    pt, guides = compute_point_snap(page, (99.2, 50.6), threshold_mm=1.5, kinds=SnapKinds(points=False, paths=False))
     assert pt == pytest.approx((100.0, 50.0), abs=TOL)
     assert {(g.axis, g.value) for g in guides} == {("x", 100.0), ("y", 50.0)}
 

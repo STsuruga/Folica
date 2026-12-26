@@ -20,6 +20,17 @@ from folica.model.geometry import (
     resize_rect,
     union_rects,
 )
+from folica.model.snap_points import (
+    ALL_KINDS,
+    GapMark,
+    PointMark,
+    SnapKinds,
+    marks_of,
+    moving_units,
+    near_snap,
+    nearest_mark,
+    spacing_snap,
+)
 
 SNAP_THRESHOLD_PX = 6.0
 
@@ -30,6 +41,9 @@ class SnapGuide:
 
     axis: Literal["x", "y"]
     value: float
+
+
+SnapMark = SnapGuide | PointMark | GapMark  # 吸い付いたときに見せるもの
 
 
 @dataclass(frozen=True)
@@ -46,7 +60,7 @@ class SnapResult:
 
     dx: float
     dy: float
-    guides: tuple[SnapGuide, ...]
+    guides: tuple[SnapMark, ...]
 
 
 def snap_threshold_mm(px_per_mm: float, threshold_px: float = SNAP_THRESHOLD_PX) -> float:
@@ -73,8 +87,11 @@ def collect_snap_targets(
     *,
     graph_frames: Mapping[Id, tuple[Rect, ...]] | None = None,
     text_sizes: Mapping[Id, tuple[float, float]] | None = None,
+    kinds: SnapKinds = ALL_KINDS,
 ) -> SnapTargets:
     """ページの端・中心と、除外されない非表示でない要素(グラフは軸枠も)の候補座標を集める。"""
+    if not kinds.lines:
+        return SnapTargets((), ())
     excluded = set(exclude_ids)
     xs: list[float] = [0.0, page.width / 2.0, page.width]
     ys: list[float] = [0.0, page.height / 2.0, page.height]
@@ -147,16 +164,28 @@ def compute_move_snap(
     raw_dy: float,
     threshold_mm: float,
     *,
+    grabbed: PointMark | None = None,
     graph_frames: Mapping[Id, tuple[Rect, ...]] | None = None,
     text_sizes: Mapping[Id, tuple[float, float]] | None = None,
+    kinds: SnapKinds = ALL_KINDS,
 ) -> SnapResult:
-    """移動対象の外接矩形(およびグラフの軸枠)を候補に吸い付き補正する。"""
+    """移動対象の外接矩形(およびグラフの軸枠)を候補に吸い付き補正する。
+
+    grabbed は、つかんだ点(動かす前の位置)。近くに合わせる点があれば、縦横の線より先に合わせる。
+    """
     moving_set = set(moving_ids)
     items_by_id = {item.id: item for item in page.items}
     # まとまりと一緒に動く隠した要素は、外側の枠・吸い付き計算には入れない。
     moving_items = [item for item in page.items if item.id in moving_set and not item.hidden]
     if not moving_items:
         return SnapResult(dx=raw_dx, dy=raw_dy, guides=())
+
+    if grabbed is not None:
+        mark = near_snap(
+            page, (grabbed.x + raw_dx, grabbed.y + raw_dy), threshold_mm, exclude_ids=moving_set, kinds=kinds,
+            graph_frames=graph_frames, text_sizes=text_sizes)
+        if mark is not None:
+            return SnapResult(mark.x - grabbed.x, mark.y - grabbed.y, (mark,))
 
     rects = [
         rect
@@ -176,19 +205,41 @@ def compute_move_snap(
                 move_xs.extend((moved_frame.left, moved_frame.cx, moved_frame.right))
                 move_ys.extend((moved_frame.top, moved_frame.cy, moved_frame.bottom))
 
-    targets = collect_snap_targets(page, exclude_ids=moving_set, graph_frames=graph_frames, text_sizes=text_sizes)
-    guides: list[SnapGuide] = []
-    sx = 0.0
-    sy = 0.0
+    targets = collect_snap_targets(page, exclude_ids=moving_set, graph_frames=graph_frames, text_sizes=text_sizes, kinds=kinds)
     x_hit = snap_axis(move_xs, targets.xs, threshold_mm)
-    if x_hit is not None:
-        sx, gx = x_hit
-        guides.append(SnapGuide(axis="x", value=gx))
     y_hit = snap_axis(move_ys, targets.ys, threshold_mm)
+    sx, sy = (hit[0] if hit is not None else 0.0 for hit in (x_hit, y_hit))
+    if kinds.spacing:
+        # 間隔は、となりとの重なりで数えるので、もう一方の向きを合わせてから見る
+        units = moving_units(page, moving_set, text_sizes)
+        x_gap = spacing_snap(units, union.translated(0.0, sy), "x", threshold_mm)
+        if x_gap is not None and (x_hit is None or abs(x_gap[0]) < abs(sx) - 1e-9):
+            x_hit, sx = None, x_gap[0]
+        y_gap = spacing_snap(units, union.translated(sx, 0.0), "y", threshold_mm)
+        if y_gap is not None and (y_hit is None or abs(y_gap[0]) < abs(sy) - 1e-9):
+            y_hit, sy = None, y_gap[0]
+    guides: list[SnapMark] = []
+    if x_hit is not None:
+        guides.append(SnapGuide(axis="x", value=x_hit[1]))
     if y_hit is not None:
-        sy, gy = y_hit
-        guides.append(SnapGuide(axis="y", value=gy))
+        guides.append(SnapGuide(axis="y", value=y_hit[1]))
+    if kinds.spacing:
+        for axis in ("x", "y"):  # 置いた所で、本当にそろっている間隔だけを見せる
+            held = spacing_snap(units, union.translated(sx, sy), axis, 1e-6)
+            guides.extend(held[1] if held is not None else ())
     return SnapResult(dx=raw_dx + sx, dy=raw_dy + sy, guides=tuple(guides))
+
+
+def grab_point(
+    page: Page, moving_ids: Iterable[Id], at: tuple[float, float], threshold_mm: float, *,
+    graph_frames: Mapping[Id, tuple[Rect, ...]] | None = None,
+    text_sizes: Mapping[Id, tuple[float, float]] | None = None,
+) -> PointMark | None:
+    """動かすものを押した所の近くにある、そのものの点。"""
+    moving, by_id = set(moving_ids), {i.id: i for i in page.items}
+    return nearest_mark(
+        (m for i in page.items if i.id in moving and not i.hidden
+         for m in marks_of(i, by_id, graph_frames=graph_frames, text_sizes=text_sizes)), at, threshold_mm)
 
 
 def _compute_resize_with_offsets(
@@ -246,11 +297,12 @@ def compute_resize_snap(
     min_size: float = MIN_ITEM_SIZE_MM,
     graph_frames: Mapping[Id, tuple[Rect, ...]] | None = None,
     text_sizes: Mapping[Id, tuple[float, float]] | None = None,
-) -> tuple[Rect, tuple[SnapGuide, ...]]:
+    kinds: SnapKinds = ALL_KINDS,
+) -> tuple[Rect, tuple[SnapMark, ...]]:
     """大きさ変更時のハンドル座標を候補(グラフは軸枠の差も含む)に吸着させて新矩形を返す。"""
     orig = item_bounds(item)
     frame = _resolve_graph_frame(item, graph_frames) if isinstance(item, Graph) else None
-    targets = collect_snap_targets(page, exclude_ids=(item.id,), graph_frames=graph_frames, text_sizes=text_sizes)
+    targets = collect_snap_targets(page, exclude_ids=(item.id,), graph_frames=graph_frames, text_sizes=text_sizes, kinds=kinds)
 
     # 外側の辺と、グラフなら軸の枠の辺。pt が変わらない限り、両者の差は大きさを変えても一定。
     edge_x = "right" if "e" in handle else "left" if "w" in handle else None
@@ -259,6 +311,15 @@ def compute_resize_snap(
     frame_oy = (getattr(frame, edge_y) - getattr(orig, edge_y)) if frame is not None and edge_y else None
     margin_sum_x = ((frame.left - orig.left) + (orig.right - frame.right)) if frame is not None else 0.0
     margin_sum_y = ((frame.top - orig.top) + (orig.bottom - frame.bottom)) if frame is not None else 0.0
+
+    if not keep_ratio and edge_x and edge_y:
+        mark = near_snap(
+            page, (target_x, target_y), threshold_mm, exclude_ids=(item.id,), kinds=kinds,
+            graph_frames=graph_frames, text_sizes=text_sizes)
+        if mark is not None:
+            rect = resize_rect(orig, handle, mark.x, mark.y, keep_ratio=False, min_size=min_size)
+            if math.dist((getattr(rect, edge_x), getattr(rect, edge_y)), (mark.x, mark.y)) < 1e-6:
+                return rect, (mark,)
 
     offsets_x = [0.0] + ([frame_ox] if frame_ox is not None else [])
     offsets_y = [0.0] + ([frame_oy] if frame_oy is not None else [])
@@ -297,9 +358,15 @@ def compute_point_snap(
     exclude_ids: Iterable[Id] = (),
     graph_frames: Mapping[Id, tuple[Rect, ...]] | None = None,
     text_sizes: Mapping[Id, tuple[float, float]] | None = None,
-) -> tuple[tuple[float, float], tuple[SnapGuide, ...]]:
+    kinds: SnapKinds = ALL_KINDS,
+) -> tuple[tuple[float, float], tuple[SnapMark, ...]]:
     """1 点の座標を吸い付き候補へ吸着させた位置と補助線を返す。"""
-    targets = collect_snap_targets(page, exclude_ids=exclude_ids, graph_frames=graph_frames, text_sizes=text_sizes)
+    exclude_ids = tuple(exclude_ids)
+    mark = near_snap(
+        page, point_mm, threshold_mm, exclude_ids=exclude_ids, kinds=kinds, graph_frames=graph_frames, text_sizes=text_sizes)
+    if mark is not None:
+        return (mark.x, mark.y), (mark,)
+    targets = collect_snap_targets(page, exclude_ids=exclude_ids, graph_frames=graph_frames, text_sizes=text_sizes, kinds=kinds)
     px, py = point_mm
     guides: list[SnapGuide] = []
     x_hit = snap_axis((px,), targets.xs, threshold_mm)
@@ -323,13 +390,17 @@ def compute_box_draw_snap(
     min_size: float = MIN_ITEM_SIZE_MM,
     graph_frames: Mapping[Id, tuple[Rect, ...]] | None = None,
     text_sizes: Mapping[Id, tuple[float, float]] | None = None,
-) -> tuple[Rect, tuple[SnapGuide, ...]]:
+    kinds: SnapKinds = ALL_KINDS,
+) -> tuple[Rect, tuple[SnapMark, ...]]:
     """四角・丸を引いて描くときの終点吸い付き(正方形・最小サイズ込み)を計算する。"""
-    targets = collect_snap_targets(page, graph_frames=graph_frames, text_sizes=text_sizes)
+    targets = collect_snap_targets(page, graph_frames=graph_frames, text_sizes=text_sizes, kinds=kinds)
     sx = 1.0 if end_mm[0] >= start_mm[0] else -1.0
     sy = 1.0 if end_mm[1] >= start_mm[1] else -1.0
 
     if not square:
+        mark = near_snap(page, end_mm, threshold_mm, kinds=kinds, graph_frames=graph_frames, text_sizes=text_sizes)
+        if mark is not None and abs(mark.x - start_mm[0]) >= min_size and abs(mark.y - start_mm[1]) >= min_size:
+            return drag_box_rect(start_mm, (mark.x, mark.y), square=False, min_size=min_size), (mark,)
         x_hit = snap_axis((end_mm[0],), targets.xs, threshold_mm)
         y_hit = snap_axis((end_mm[1],), targets.ys, threshold_mm)
         snapped = (
@@ -382,15 +453,17 @@ def compute_arrow_end_snap(
     exclude_ids: Iterable[Id] = (),
     graph_frames: Mapping[Id, tuple[Rect, ...]] | None = None,
     text_sizes: Mapping[Id, tuple[float, float]] | None = None,
-) -> tuple[tuple[float, float], tuple[SnapGuide, ...]]:
+    kinds: SnapKinds = ALL_KINDS,
+) -> tuple[tuple[float, float], tuple[SnapMark, ...]]:
     """矢印の終点を吸い付き候補へ吸着させる(45 度制約時は角度を崩さず合致する線だけ出す)。"""
     if not constrain_45:
         return compute_point_snap(
-            page, raw_target_mm, threshold_mm, exclude_ids=exclude_ids, graph_frames=graph_frames, text_sizes=text_sizes
+            page, raw_target_mm, threshold_mm, exclude_ids=exclude_ids, graph_frames=graph_frames, text_sizes=text_sizes,
+            kinds=kinds,
         )
     base = constrain_angle_45(origin_mm, raw_target_mm)
     dx, dy = base[0] - origin_mm[0], base[1] - origin_mm[1]
-    targets = collect_snap_targets(page, exclude_ids=exclude_ids, graph_frames=graph_frames, text_sizes=text_sizes)
+    targets = collect_snap_targets(page, exclude_ids=exclude_ids, graph_frames=graph_frames, text_sizes=text_sizes, kinds=kinds)
 
     if abs(dy) <= 1e-12:
         x_hit = snap_axis((base[0],), targets.xs, threshold_mm)
