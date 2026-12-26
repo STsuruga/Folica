@@ -11,6 +11,7 @@ from folica.model.document import Graph, Id
 from folica.model.edit import update_items
 from folica.model.geometry import item_bounds
 
+from .picture_controller import preview_of
 from .sync_controller import SyncController
 
 if TYPE_CHECKING:
@@ -28,6 +29,8 @@ class InspectorController(QObject):
         self.graph_sync = SyncController(window)
         self._panel.page_size_committed.connect(window.update_current_page_size)
         self._panel.items_update_requested.connect(self._update_items)
+        self._panel.items_preview_requested.connect(
+            lambda changes: self._view.render_preview_page(preview_of(window.current_page, changes)))
         self._panel.dimension_focus_changed.connect(self._show_dimension)
         self._panel.select_all_graphs_requested.connect(self.select_all_graphs)
         self._panel.group_requested.connect(window.group_selected)
@@ -68,7 +71,8 @@ class InspectorController(QObject):
         editor.finish()
         existing = {item.id for item in window.current_page.items}  # 空にして終えた文字は、もう無い
         changes = {item_id: change for item_id, change in changes.items() if item_id in existing}
-        window.apply_document(update_items(window.document, window.current_page.id, changes), fit=False)
+        if not window.apply_document(update_items(window.document, window.current_page.id, changes), fit=False):
+            self._view.show_document_page()  # つまみを元の所で離したとき、仮の見た目を残さない
 
     def _show_dimension(self, axis: str) -> None:
         page, ids = self._window.shown_page, self._view.selected_ids
@@ -87,5 +91,12 @@ class InspectorController(QObject):
         elif name in ("sync_on", "sync_off"):
             if not self.graph_sync.switch(name == "sync_on"):
                 self.sync()  # やめたので、印を元に戻す
+        elif name in ("clear_on", "clear_off"):
+            if not self._window.pictures.set_clear(name == "clear_on"):
+                self.sync()
+        elif name == "pick_clear":
+            self._window.pictures.pick_clear_color()
+        elif name == "crop":
+            self._window.pictures.crop()
         else:
             self._window.show_not_implemented(name)

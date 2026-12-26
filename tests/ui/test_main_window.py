@@ -210,7 +210,6 @@ def test_inspector_tabs_switch_by_click(qapp) -> None:
 @pytest.mark.parametrize(
     "selector",
     [
-        ("tool_text", "画像"),
         ("tool_text", "部品集"),
     ],
 )
@@ -277,6 +276,7 @@ def test_tools_are_plugged_in_through_one_table(qapp, monkeypatch) -> None:
             return True
 
     monkeypatch.setitem(TOOL_CLASSES, "curve", PenTool)
+    monkeypatch.delitem(TOOL_CLASSES, "image")
     window = MainWindow()
     window.show()
     view = window.canvas_view

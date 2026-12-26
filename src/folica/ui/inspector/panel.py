@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from folica.model.document import MAX_PAGE_SIZE_MM, Arrow, Box, Curve, Graph, Id, Item, Page, Project, Text
+from folica.model.document import MAX_PAGE_SIZE_MM, Arrow, Box, Curve, Graph, Id, Item, Page, Picture, Project, Text
 from folica.model.sync import SyncState
 
 from ..layers import LayersPanel
@@ -35,7 +35,7 @@ def classify_selection(items: tuple[Item, ...], *, ungrouped: bool = False) -> S
         return "page"
     if not ungrouped and any(item.group is not None for item in items):
         return "group_or_mixed"
-    for kind, cls in (("graph", Graph), ("text", Text), ("box", Box), ("arrow", Arrow), ("curve", Curve)):
+    for kind, cls in (("graph", Graph), ("text", Text), ("box", Box), ("arrow", Arrow), ("curve", Curve), ("picture", Picture)):
         if all(isinstance(i, cls) for i in items):
             return kind  # type: ignore[return-value]
     return "group_or_mixed"
@@ -152,7 +152,7 @@ def _heading_for(page: Page | None, items: tuple[Item, ...], kind: SelectionKind
         kinds = {i.kind for i in items if isinstance(i, Box)}
         label = "四角" if kinds == {"rect"} else ("丸" if kinds == {"ellipse"} else "図形")
         return f"{label} {len(items)} 個"
-    labels = {"graph": "グラフ", "text": "文字", "arrow": "矢印", "curve": "曲線"}
+    labels = {"graph": "グラフ", "text": "文字", "arrow": "矢印", "curve": "曲線", "picture": "画像"}
     if kind in labels:
         return f"{labels[kind]} {len(items)} 個"
     groups = {i.group for i in items}
@@ -164,6 +164,7 @@ class InspectorPanel(QFrame):
 
     page_size_committed = Signal(float, float)
     items_update_requested = Signal(dict)
+    items_preview_requested = Signal(dict)
     dimension_focus_changed = Signal(str)
     select_all_graphs_requested = Signal()
     group_requested = Signal()
@@ -218,6 +219,7 @@ class InspectorPanel(QFrame):
     def _register_section(self, section: BaseSection) -> None:
         section.before_change = lambda: self.before_change()
         section.page_size_committed.connect(self.page_size_committed.emit)
+        section.items_preview_requested.connect(self.items_preview_requested.emit)
         section.items_update_requested.connect(self.items_update_requested.emit)
         section.dimension_focus_changed.connect(self.dimension_focus_changed.emit)
         section.select_all_graphs_requested.connect(self.select_all_graphs_requested.emit)

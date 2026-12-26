@@ -11,7 +11,7 @@ from PySide6.QtGui import QMouseEvent
 
 from folica.model.align import SnapGuide, compute_move_snap, compute_resize_snap, snap_threshold_mm
 from folica.model.arrange import promote_unit_to_front
-from folica.model.document import Arrow, Box, Document, Graph, Page
+from folica.model.document import Arrow, Box, Document, Graph, Page, Picture
 from folica.model.edit import move_items, replace_item
 from folica.model.geometry import (
     MIN_ITEM_SIZE_MM,
@@ -90,7 +90,7 @@ class SelectTool(CanvasTool):
         self._start_vp = QPointF()
         self._start_mm = (0.0, 0.0)
         self._moving_ids: tuple[str, ...] = ()
-        self._resize_item: Graph | Box | None = None
+        self._resize_item: Graph | Box | Picture | None = None
         self._resize_handle: HandleName | None = None
         self._resize_orig_rect: Rect | None = None
         self._marquee_base_ids: tuple[str, ...] = ()
@@ -134,14 +134,14 @@ class SelectTool(CanvasTool):
                 return
         self._view.viewport().unsetCursor()
 
-    def _single_resizable_item(self, page: Page) -> Graph | Box | None:
+    def _single_resizable_item(self, page: Page) -> Graph | Box | Picture | None:
         sel = self._view.selected_ids
         if len(sel) != 1:
             return None
         for item in page.items:
             if (
                 item.id == sel[0]
-                and isinstance(item, (Graph, Box))
+                and isinstance(item, (Graph, Box, Picture))
                 and not item.locked
                 and not item.hidden
                 and (self._ungrouped or item.group is None)

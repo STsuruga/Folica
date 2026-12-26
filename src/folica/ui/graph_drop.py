@@ -1,4 +1,4 @@
-"""Graphica ファイル(.gra)の安全な読み込み・初期配置計算・窓へのドロップ処理。"""
+"""Graphica ファイル(.gra)の安全な読み込み・初期配置計算・窓へのドロップ処理(画像も受け取る)。"""
 
 from __future__ import annotations
 
@@ -11,8 +11,11 @@ from PySide6.QtCore import QEvent, QObject, QPointF, Qt, QTimer
 from PySide6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent
 from PySide6.QtWidgets import QFileDialog
 
-from folica.model.document import Document, Graph, Id, Page, Project, new_id
+from folica.model.document import Document, Graph, Id, ImageFile, Page, Project, new_id
 from folica.model.edit import add_items, add_project, get_page
+from folica.model.image_data import ImageError, make_image_file
+
+from .picture_controller import MAX_IMAGE_BYTES, add_pictures, is_image
 
 if TYPE_CHECKING:
     from folica.ui.main_window import MainWindow
@@ -47,7 +50,7 @@ def read_gra_file(path: Path) -> tuple[bytes | None, str | None]:
     if stat.S_ISDIR(st.st_mode):
         return None, "フォルダは置けません。.gra ファイルを選んでください。"
     if path.suffix.lower() != ".gra":
-        return None, "Graphica のファイル（.gra）以外は置けません。"
+        return None, "Graphica のファイル（.gra）と、画像（PNG・JPEG・TIFF）のほかは置けません。"
     if not stat.S_ISREG(st.st_mode):
         return None, "通常のファイルではないため置けません。.gra ファイルを選んでください。"
     if st.st_size == 0:
@@ -76,6 +79,22 @@ def read_gra_file(path: Path) -> tuple[bytes | None, str | None]:
     if not data:
         return None, "ファイルが空のため置けません。中身のある .gra ファイルを選んでください。"
     return data, None
+
+
+def read_image_file(path: Path) -> tuple[ImageFile | None, tuple[str, ...], str]:
+    """(画像, 知らせ, 置けない理由)を返す。元のファイルは書き換えない。"""
+    try:
+        if path.stat().st_size > MAX_IMAGE_BYTES:
+            return None, (), "ファイルが大きすぎるため（500 MB 超）、置けませんでした。"
+        return *make_image_file(path.name, path.read_bytes()), ""
+    except FileNotFoundError:
+        return None, (), "ファイルが見つかりません。場所を確認してください。"
+    except OSError as exc:
+        return None, (), f"ファイルを読み込めませんでした（{exc}）。権限や場所を確認してください。"
+    except MemoryError:
+        return None, (), "メモリが足りないため、置けませんでした。ほかのアプリを閉じてから、もう一度試してください。"
+    except ImageError as exc:
+        return None, (), str(exc)
 
 
 def initial_graph_layout(page: Page) -> tuple[float, float, float]:
@@ -205,25 +224,53 @@ class GraphDropHandler(QObject):
 
         valid_files: list[tuple[Path, bytes]] = []
         failures: list[tuple[str, str]] = []
+        images: list[ImageFile] = []
+        told: list[tuple[str, str]] = []
         for raw in paths:
             path = Path(raw)
+            if is_image(path):
+                image, notes, error = read_image_file(path)
+                told.extend((path.name, note) for note in notes)
+                if image is None:
+                    failures.append((path.name, error))
+                else:
+                    images.append(image)
+                continue
             data, error = read_gra_file(path)
             if error is not None or data is None:
                 failures.append((path.name or str(path), error or "ファイルを読み込めませんでした。"))
             else:
                 valid_files.append((path, data))
 
-        placed_ids = self.place_gra_data(valid_files, center_mm=center_mm) if valid_files else ()
+        if images:
+            placed_ids = self._place_with_images(valid_files, images, center_mm)
+        else:
+            placed_ids = self.place_gra_data(valid_files, center_mm=center_mm) if valid_files else ()
+        if told and placed_ids:
+            self._window._show_error("画像を置きました", "\n".join(f"・{name}: {note}" for name, note in told))
 
         if failures:
             details = "\n".join(f"・{name}: {reason}" for name, reason in failures)
             if placed_ids:
-                message = f"置けなかったファイルがあります（置けたグラフは追加しました）:\n{details}"
+                message = f"置けなかったファイルがあります（置けたものは追加しました）:\n{details}"
             else:
                 message = details
-            self._window._show_error("グラフを置けませんでした", message)
+            only_graphs = not images and not any(is_image(Path(name)) for name, _ in failures)
+            self._window._show_error("グラフを置けませんでした" if only_graphs else "置けませんでした", message)
 
         return placed_ids
+
+    def _place_with_images(
+        self, graphs: Sequence[tuple[Path, bytes]], images: Sequence[ImageFile], center_mm: tuple[float, float] | None
+    ) -> tuple[Id, ...]:
+        """グラフと画像を一緒に落としても、1回で元に戻せるように、まとめて置く。"""
+        window = self._window
+        doc, first = build_placed_graphs_doc(window.document, window.current_page_id, graphs, center_mm=center_mm)
+        doc, second = add_pictures(doc, window.current_page_id, images, center_mm=center_mm, unused_id=_unused_id)
+        if not window.apply_document(doc, fit=False):
+            return ()
+        window.canvas_view.set_selected_ids(first + second)
+        return first + second
 
     def _drop_center_mm(self, watched: QObject, pos: QPointF) -> tuple[float, float]:
         view = self._window.canvas_view

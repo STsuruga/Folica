@@ -10,14 +10,15 @@ from typing import Literal
 from PySide6.QtCore import Qt, Signal, SignalInstance
 from PySide6.QtWidgets import QFrame, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
-from folica.model.document import Arrow, Box, Curve, Graph, Id, Item, Page, Project, Stroke, Text
+from folica.model.document import Arrow, Box, Curve, Graph, Id, Item, Page, Picture, Project, Stroke, Text
 
 from ..theme import ThemePalette
 from .fields import CheckField, ChoiceField, ColorField, FontField, NumberField, SectionCard
 from .missing import MissingNote
+from .picture_cards import PictureCards
 from .sync_card import SyncCard
 
-SelectionKind = Literal["page", "graph", "text", "box", "arrow", "curve", "group_or_mixed"]
+SelectionKind = Literal["page", "graph", "text", "box", "arrow", "curve", "picture", "group_or_mixed"]
 DASH_OPTIONS = (("solid", "実線"), ("dash", "破線"), ("dot", "点線"))
 ALIGN_OPTIONS = (("left", "左"), ("center", "中央"), ("right", "右"))
 _DEFAULT_BOX_FILL, _DEFAULT_CURVE_FILL = "#E6EEF0", "#DBE9F4"
@@ -68,6 +69,7 @@ class BaseSection(QWidget):
 
     page_size_committed = Signal(float, float)
     items_update_requested = Signal(dict)
+    items_preview_requested = Signal(dict)  # つまみを動かしている間だけの、仮の見た目
     dimension_focus_changed = Signal(str)
     select_all_graphs_requested = Signal()
     group_requested = Signal()
@@ -160,7 +162,7 @@ class ItemSection(BaseSection):
         self._build_ui()
 
     def _build_ui(self) -> None:
-        if self._kind in ("graph", "text", "box"):
+        if self._kind in ("graph", "text", "box", "picture"):
             self._pos_card = self._card("位置", icon_name="pos")
             pos_err = error_label()
             self._x_field = self._num(self._pos_card, "左から", "mm", -5000.0, 5000.0, object_name="itemXInput", error_label=pos_err)
@@ -169,7 +171,7 @@ class ItemSection(BaseSection):
             for axis, field in (("x", self._x_field), ("y", self._y_field)):
                 field.committed.connect(lambda v, a=axis: self._emit_simple(a, v))
                 field.focus_changed.connect(lambda f, a=axis: self.dimension_focus_changed.emit(a if f else ""))
-        if self._kind in ("graph", "box"):
+        if self._kind in ("graph", "box", "picture"):
             self._size_card = self._card("大きさ", icon_name="size")
             size_err = error_label()
             self._w_field = self._num(self._size_card, "幅", "mm", _SIZE_MIN, _SIZE_MAX, object_name="itemWInput", error_label=size_err)
@@ -177,6 +179,7 @@ class ItemSection(BaseSection):
             self._ratio_check = CheckField("縦と横の比を保つ", object_name="keepRatioCheck")
             self._connect_choice(self._ratio_check.value_committed, lambda v: self._emit_simple("keep_ratio", v))
             self._size_card.body_layout.addWidget(self._ratio_check)
+            self._ratio_check.setVisible(self._kind != "picture")  # 画像は、いつも比を保つ
             self._size_card.body_layout.addWidget(size_err)
             for axis, field in (("w", self._w_field), ("h", self._h_field)):
                 field.committed.connect(lambda v, a=axis: self._emit_resize(a, v))
@@ -231,6 +234,9 @@ class ItemSection(BaseSection):
         self._graphica_btn = action_button("Graphica で直す", "openGraphicaButton")
         self._graphica_btn.clicked.connect(lambda _c=False: self.feature_requested.emit("graphica"))
         self._layout.addWidget(self._graphica_btn)
+
+    def _build_picture_extra(self) -> None:
+        self.picture_cards = PictureCards(self)
 
     def _build_text_extra(self) -> None:
         card, err = self._card("文字"), error_label()
@@ -289,7 +295,7 @@ class ItemSection(BaseSection):
             return
         changes: dict[Id, dict[str, object]] = {}
         for item in self._items:
-            if not isinstance(item, (Graph, Box)) or item.locked:
+            if not isinstance(item, (Graph, Box, Picture)) or item.locked:
                 continue
             if item.keep_ratio and item.w > 0 and item.h > 0:
                 other = "h" if axis == "w" else "w"
@@ -297,7 +303,7 @@ class ItemSection(BaseSection):
                 if not math.isfinite(other_val) or not (_SIZE_MIN <= other_val <= _SIZE_MAX):
                     field = self._w_field if axis == "w" else self._h_field
                     if field is not None:
-                        pv, pm = _common([getattr(i, axis) for i in self._items if isinstance(i, (Graph, Box))])
+                        pv, pm = _common([getattr(i, axis) for i in self._items if isinstance(i, (Graph, Box, Picture))])
                         field.set_value(pv, mixed=pm, clear_error=False)
                         field.set_error(True, "縦横比を保つと、大きさが範囲（4〜5000 mm）を超えます")
                     return
@@ -370,14 +376,14 @@ class ItemSection(BaseSection):
                 self._y_field.set_value(items[0].y)  # type: ignore[attr-defined]
         if self._size_card is not None and self._w_field is not None and self._h_field is not None and self._ratio_check is not None:
             self._size_card.setEnabled(not has_locked)
-            sized = [i for i in items if isinstance(i, (Graph, Box))]
+            sized = [i for i in items if isinstance(i, (Graph, Box, Picture))]
             wv, wm = _common([i.w for i in sized])
             hv, hm = _common([i.h for i in sized])
             rv, rm = _common([i.keep_ratio for i in sized])
             self._w_field.set_value(wv, mixed=wm)
             self._h_field.set_value(hv, mixed=hm)
             self._ratio_check.set_state(None if rm else rv)
-        self._locked_note.setVisible(has_locked and self._kind in ("graph", "text", "box"))
+        self._locked_note.setVisible(has_locked and self._kind in ("graph", "text", "box", "picture"))
 
         if self._kind == "graph":
             graphs = [i for i in items if isinstance(i, Graph)]
@@ -386,6 +392,8 @@ class ItemSection(BaseSection):
             self._graph_pt.set_value(pv, mixed=pm)
             self._graph_font.set_value(fv, mixed=fm, extra_fonts=tuple(i.font for i in graphs if i.font))
             self._graphica_btn.setVisible(is_single)
+        elif self._kind == "picture":
+            self.picture_cards.bind(items, _common)
         elif self._kind == "text":
             texts = [i.text for i in items if isinstance(i, Text)]
             pv, pm = _common([t.size_pt for t in texts])
@@ -438,7 +446,7 @@ class ItemSection(BaseSection):
                 if not field.line_edit.hasFocus():
                     field.set_value(getattr(items[0], attr), clear_error=False)
         if self._w_field is not None and self._h_field is not None:
-            sized = [i for i in items if isinstance(i, (Graph, Box))]
+            sized = [i for i in items if isinstance(i, (Graph, Box, Picture))]
             if sized:
                 for attr, field in (("w", self._w_field), ("h", self._h_field)):
                     if not field.line_edit.hasFocus():
