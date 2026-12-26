@@ -27,7 +27,7 @@ from ..theme import ThemePalette
 from .fields import FontField
 from .sections import BaseSection, ItemSection, SelectionKind, _common, action_button, error_label, note_card
 
-_MARGIN = 14
+_MARGIN = 16
 
 
 def classify_selection(items: tuple[Item, ...], *, ungrouped: bool = False) -> SelectionKind:
@@ -47,7 +47,7 @@ class PageSection(BaseSection):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        size_card = self._card("ページの大きさ")
+        size_card = self._card("シートの大きさ")
         self.page_error_label = error_label("pageErrorLabel")
         self.width_field = self._num(
             size_card, "幅", "mm", 0.0, MAX_PAGE_SIZE_MM, exclusive_min=True,
@@ -58,10 +58,14 @@ class PageSection(BaseSection):
             object_name="pageHeightInput", error_label=self.page_error_label,
         )
         size_card.body_layout.addWidget(self.page_error_label)
+        self.same_size_note = QLabel("", objectName="inspectorHint")
+        self.same_size_note.setWordWrap(True)
+        self.same_size_note.hide()
+        size_card.body_layout.addWidget(self.same_size_note)
         self.width_field.committed.connect(lambda v: self._emit_size(width=v))
         self.height_field.committed.connect(lambda v: self._emit_size(height=v))
 
-        graphs_card = self._card("このページのグラフ全部")
+        graphs_card = self._card("このシートのグラフ全部")
         self._graphs_error = error_label()
         self.all_graphs_pt = self._num(
             graphs_card, "文字", "pt", 1.0, 500.0, allow_empty=True,
@@ -90,6 +94,10 @@ class PageSection(BaseSection):
         graphs = [item for item in self._page.items if isinstance(item, Graph)]
         if graphs:
             self.items_update_requested.emit({g.id: {name: value} for g in graphs})
+
+    def show_sheet_count(self, count: int) -> None:
+        self.same_size_note.setText(f"このタブのシート {count} 枚が、全部この大きさになります")
+        self.same_size_note.setVisible(count > 1)
 
     def bind(self, page: Page | None) -> None:
         self._page = page
@@ -120,7 +128,7 @@ class GroupOrMixedSection(BaseSection):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         row = QHBoxLayout()
-        row.setSpacing(6)
+        row.setSpacing(8)
         self.group_btn = action_button("まとめる", "groupButton")
         self.ungroup_btn = action_button("ばらす", "ungroupButton")
         self.group_btn.clicked.connect(lambda _c=False: self.group_requested.emit())
@@ -153,7 +161,7 @@ def _heading_for(page: Page | None, items: tuple[Item, ...], kind: SelectionKind
     if page is None:
         return "設定"
     if kind == "page":
-        return f"{page.name}のページ"
+        return f"{page.name}のタブ"
     if len(items) == 1:
         item = items[0]
         return "文字" if isinstance(item, Text) else (item.name or "選んだもの")
@@ -198,7 +206,7 @@ class InspectorPanel(QFrame):
 
         tab_bar = QFrame(objectName="inspectorTabs", frameShape=QFrame.Shape.NoFrame)
         tab_layout = QHBoxLayout(tab_bar)
-        tab_layout.setContentsMargins(14, 0, 14, 0)
+        tab_layout.setContentsMargins(16, 0, 14, 0)
         tab_layout.setSpacing(16)
 
         tab_group = QButtonGroup(self)
@@ -254,7 +262,7 @@ class InspectorPanel(QFrame):
         content = QWidget(objectName="inspectorScrollContent")
         layout = QVBoxLayout(content)
         layout.setContentsMargins(_MARGIN, _MARGIN, _MARGIN, _MARGIN)
-        layout.setSpacing(10)
+        layout.setSpacing(16)
 
         # 名前に <b> などが入っていても、そのままの字で出す
         self.props_heading_label = QLabel("設定", objectName="inspectorHeading", textFormat=Qt.TextFormat.PlainText)
@@ -286,6 +294,7 @@ class InspectorPanel(QFrame):
         projects: Mapping[Id, Project] | None = None,
         ungrouped: bool = False,
         sync: SyncState | None = None,
+        sheet_count: int = 1,
     ) -> None:
         self._page, self._selected_ids = page, selected_ids
         if page is None:
@@ -299,6 +308,7 @@ class InspectorPanel(QFrame):
         section = self._get_section(kind)
         if isinstance(section, PageSection):
             section.bind(page)
+            section.show_sheet_count(sheet_count)
         elif isinstance(section, GroupOrMixedSection) and page is not None:
             section.bind(page, items)
         elif isinstance(section, ItemSection) and page is not None:

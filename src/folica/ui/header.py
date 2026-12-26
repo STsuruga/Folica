@@ -13,7 +13,6 @@ class HeaderBar(QFrame):
     """高さ 48 px の帯。押されたことだけを知らせ、何をするかは窓が決める。"""
 
     menu_clicked = Signal()
-    new_clicked = Signal()
     undo_clicked = Signal()
     redo_clicked = Signal()
     save_clicked = Signal()
@@ -30,8 +29,8 @@ class HeaderBar(QFrame):
         self._icon_entries: list[tuple[QAbstractButton, str, int, bool]] = []
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(12, 0, 12, 0)
-        layout.setSpacing(6)
+        layout.setContentsMargins(8, 0, 12, 0)
+        layout.setSpacing(4)
 
         self.menu_button = self._icon_button("menu-2", "メニュー", self.menu_clicked.emit, name="menuButton")
         layout.addWidget(self.menu_button)
@@ -39,17 +38,11 @@ class HeaderBar(QFrame):
         logo.setFixedSize(26, 26)
         layout.addWidget(logo)
         layout.addWidget(QLabel("Folica", objectName="appTitle"))
-        layout.addSpacing(4)
+        layout.addSpacing(12)
 
-        file_tab = QFrame(objectName="fileTab", frameShape=QFrame.Shape.NoFrame)
-        file_tab.setFixedHeight(38)
-        tab_layout = QHBoxLayout(file_tab)
-        tab_layout.setContentsMargins(14, 0, 14, 0)
-        self.file_tab_label = QLabel("無題", objectName="fileTabLabel")
-        self.file_tab_label.setMaximumWidth(260)
-        tab_layout.addWidget(self.file_tab_label)
-        layout.addWidget(file_tab, alignment=Qt.AlignmentFlag.AlignBottom)
-        layout.addWidget(self._icon_button("plus", "新しい図 (Ctrl+N)", self.new_clicked.emit))
+        self.file_tab_label = QLabel("無題", objectName="fileNameLabel", textFormat=Qt.TextFormat.PlainText)
+        self.file_tab_label.setMaximumWidth(320)
+        layout.addWidget(self.file_tab_label)
         layout.addStretch(1)
 
         self.undo_button = self._icon_button("arrow-back-up", "元に戻す (Ctrl+Z)", self.undo_clicked.emit)
@@ -59,8 +52,10 @@ class HeaderBar(QFrame):
             layout.addWidget(button)
         divider = QFrame(frameShape=QFrame.Shape.NoFrame)
         divider.setProperty("orientation", "verticalDivider")
-        divider.setFixedSize(1, 20)
+        divider.setFixedSize(1, 16)
+        layout.addSpacing(4)
         layout.addWidget(divider)
+        layout.addSpacing(4)
 
         layout.addWidget(self._feature_button("スライドのグラフを入れ替える", "swapButton", "refresh", on_click=self.swap_clicked.emit))
         copy_pair = QHBoxLayout()
@@ -69,9 +64,11 @@ class HeaderBar(QFrame):
         copy_menu = self._icon_button(
             "chevron-down", "コピーのしかたを選ぶ", self.copy_way_clicked.emit, name="copyMenuButton", icon_size=16,
         )
-        copy_menu.setFixedSize(24, 32)
+        copy_menu.setFixedSize(32, 32)
         copy_pair.addWidget(copy_menu)
+        layout.addSpacing(4)
         layout.addLayout(copy_pair)
+        layout.addSpacing(4)
         self.export_button = self._feature_button(
             "書き出す", "exportButton", "file-export", primary=True, on_click=self.export_clicked.emit,
         )

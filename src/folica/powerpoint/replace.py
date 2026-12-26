@@ -55,7 +55,7 @@ def find_graphs(page: Page, ids: Collection[Id] | None = None) -> Search:
     """開いている資料すべてから、page のグラフを探す。1つも無ければ PowerPointError。"""
     graphs = {graph_mark(i.id): i for i in page.items if isinstance(i, Graph) and (ids is None or i.id in ids)}
     if not graphs:
-        raise PowerPointError("このページにグラフがありません。グラフを置いてから、やり直してください。")
+        raise PowerPointError("このシートにグラフがありません。グラフを置いてから、やり直してください。")
     with running_powerpoint() as app:
         found = tuple(search(app, graphs))
         protected = app.ProtectedViewWindows.Count > 0
@@ -86,7 +86,7 @@ def replace_graphs(
             packages[key] = pack(shapes)
             notices += shapes.notices
         else:
-            hidden = "このグラフは、Folica のページで隠れているか、消えています。出してから、やり直してください。"
+            hidden = "このグラフは、Folica のシートで隠れているか、消えています。出してから、やり直してください。"
             reasons[key] = shapes.skipped[0].reason if shapes.skipped else hidden
     failed = [Failed(t, t.blocked or reasons[t.graph_id, t.as_picture]) for t in targets if (t.graph_id, t.as_picture) not in packages]
     ready = [t for t in targets if t.blocked is None and (t.graph_id, t.as_picture) in packages]

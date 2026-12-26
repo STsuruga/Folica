@@ -11,7 +11,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QAbstractButton, QApplication, QComboBox, QLabel, QLineEdit, QPushButton
 
 from folica.model.document import Arrow, Box, Curve, Document, Graph, Page, Project, RichText, Run, Stroke, Text
-from folica.ui.inspector.fields import CheckField, ColorField, SectionCard
+from folica.ui.inspector.fields import CheckField, ColorField, SectionCard, installed_fonts
 from folica.ui.inspector.sections import ItemSection
 from folica.ui.main_window import MainWindow
 
@@ -50,6 +50,17 @@ def _vp_pt(window: MainWindow, x_mm: float, y_mm: float) -> QPoint:
 
 def _rich(text: str, size_pt: float = 8.0, font: str = "Arial", color: str = "#111111") -> RichText:
     return RichText(((Run(text),),), font, size_pt, color)
+
+
+def test_every_font_of_this_pc_can_be_chosen(qapp) -> None:
+    everything = installed_fonts()
+    assert len(everything) == len(set(everything)) and not [n for n in everything if n.startswith("@")]
+    window = _make_window((Text(id="t", name="文字", x=10.0, y=10.0, text=_rich("あ", font=everything[-1])),))
+    window.canvas_view.set_selected_ids(("t",))
+    combo = next(c for c in window.inspector.findChildren(QComboBox) if c.isVisible() and c.findData(everything[-1]) >= 0)
+    names = [combo.itemData(i) for i in range(combo.count()) if combo.itemData(i)]
+    assert set(everything) <= set(names) and len(names) == len(set(names))
+    assert combo.currentData() == everything[-1] and names.index("Arial") < 12  # よく使うものは上
 
 
 def test_font_of_all_graphs_on_the_page(qapp) -> None:

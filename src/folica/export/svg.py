@@ -189,4 +189,4 @@ def _verify(path: Path, page: Page) -> None:
     except etree.XMLSyntaxError as exc:
         raise ExportError("書き出した SVG を確認できませんでした。もう一度書き出してください。") from exc
     if (root.tag, root.get("width"), root.get("height")) != (_tag("svg"), f"{page.width:g}mm", f"{page.height:g}mm"):
-        raise ExportError("書き出した SVG の大きさがページと合いませんでした。もう一度書き出してください。")
+        raise ExportError("書き出した SVG の大きさがシートと合いませんでした。もう一度書き出してください。")

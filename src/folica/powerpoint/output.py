@@ -72,4 +72,4 @@ def _need_something(shapes: PageShapes) -> None:
         return
     if shapes.skipped:
         raise PowerPointError(shapes.skipped[0].reason)
-    raise PowerPointError("渡すものがありません。ページに何か置くか、隠したものを出してから、やり直してください。")
+    raise PowerPointError("渡すものがありません。シートに何か置くか、隠したものを出してから、やり直してください。")

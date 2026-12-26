@@ -10,6 +10,7 @@ from PySide6.QtCore import QObject
 from folica.model.document import Graph, Id
 from folica.model.edit import update_items
 from folica.model.geometry import item_bounds
+from folica.model.sheets import sheets_with
 
 from .picture_controller import preview_of
 from .sync_controller import SyncController
@@ -51,6 +52,7 @@ class InspectorController(QObject):
             projects=window.document.projects,
             ungrouped=self._view.active_tool_name == "direct",
             sync=self.graph_sync.state(),
+            sheet_count=len(sheets_with(window.document, window.current_page_id)),
         )
         self._show_dimension(self._panel.focused_axis())
 

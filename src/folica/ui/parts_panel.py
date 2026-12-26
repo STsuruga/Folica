@@ -36,7 +36,7 @@ THUMB_PX = 72
 _PAD_PX = 5
 _PART_ROLE = int(Qt.ItemDataRole.UserRole)
 EMPTY_OWN = "まだ部品がありません。図の上で選んで「選んだものを登録」を押すと、ここに入ります。"
-HINT = "押すとページに置きます"
+HINT = "押すとシートに置きます"
 
 
 def draw_part(part: Page, size: int, ratio: float = 1.0) -> QPixmap:

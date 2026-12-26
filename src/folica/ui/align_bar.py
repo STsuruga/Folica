@@ -20,13 +20,14 @@ from folica.model.arrange import AlignOp, can_run_arrange
 from .icons import load_icon
 from .theme import ThemePalette
 
-_TO_PAGE_TEXT, _USE_FRAMES_TEXT = "ページに合わせる", "グラフは軸の枠でそろえる"
-_TO_PAGE_TIP, _USE_FRAMES_TIP = "基準ではなく、ページに合わせます", "外すと、目盛りの文字まで含めた外側でそろえます"
-# 帯に入りきらないときに、上から順に試す(名前の幅の上限 px、印の文字)。帯の中身で窓を広げない。
+_TO_PAGE_TEXT, _USE_FRAMES_TEXT = "シートに合わせる", "グラフは軸の枠でそろえる"
+_TO_PAGE_TIP, _USE_FRAMES_TIP = "基準ではなく、シートに合わせます", "外すと、目盛りの文字まで含めた外側でそろえます"
+# 帯に入りきらないときに、上から順に試す(名前の幅の上限 px、名前の後、印の文字)。帯の中身で窓を広げない。
 _FIT_LEVELS = (
-    (150, _TO_PAGE_TEXT, _USE_FRAMES_TEXT),
-    (70, _TO_PAGE_TEXT, _USE_FRAMES_TEXT),
-    (70, "ページ", "軸の枠"),
+    (150, "(動かない)", _TO_PAGE_TEXT, _USE_FRAMES_TEXT),
+    (70, "(動かない)", _TO_PAGE_TEXT, _USE_FRAMES_TEXT),
+    (70, "(動かない)", "シート", "軸の枠"),
+    (56, "", "シート", "軸の枠"),
 )
 
 _ALIGN_GROUPS: tuple[tuple[tuple[AlignOp, str, str], ...], ...] = (
@@ -69,14 +70,14 @@ class AlignBar(QFrame):
         self._basis_name: str | None = None
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(10, 5, 10, 5)
-        layout.setSpacing(2)
+        layout.setContentsMargins(12, 4, 12, 4)
+        layout.setSpacing(4)
 
         for group in _ALIGN_GROUPS:
             for align_id, icon_name, tooltip in group:
                 btn = QToolButton()
                 btn.setProperty("role", "icon")
-                btn.setFixedSize(28, 28)
+                btn.setFixedSize(32, 32)
                 btn.setToolTip(tooltip)
                 btn.setFocusPolicy(Qt.FocusPolicy.TabFocus)
                 btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -91,7 +92,7 @@ class AlignBar(QFrame):
             divider = QFrame()
             divider.setFrameShape(QFrame.Shape.NoFrame)
             divider.setProperty("orientation", "verticalDivider")
-            divider.setFixedSize(1, 18)
+            divider.setFixedSize(1, 16)
             layout.addWidget(divider)
 
         self.hint_label = QLabel("そろえるものを選んでください")
@@ -189,16 +190,16 @@ class AlignBar(QFrame):
         layout = self.layout()
         if layout is None:
             return
-        for name_px, page_text, frames_text in _FIT_LEVELS:
+        for name_px, note, page_text, frames_text in _FIT_LEVELS:
             self.to_page_checkbox.setText(page_text)
             self.use_frames_checkbox.setText(frames_text)
             if self._basis_name is None:
-                self.basis_label.setText("基準: ページ")
+                self.basis_label.setText("基準: シート")
                 self.basis_label.setToolTip("")
             else:
                 metrics = self.basis_label.fontMetrics()
                 shown = metrics.elidedText(self._basis_name, Qt.TextElideMode.ElideMiddle, name_px)
-                self.basis_label.setText(f"基準: {shown}(動かない)")
+                self.basis_label.setText(f"基準: {shown}{note}")
                 self.basis_label.setToolTip(f"<qt>{escape(self._basis_name)}</qt>" if shown != self._basis_name else "")
             layout.invalidate()
             if layout.minimumSize().width() <= self.width():

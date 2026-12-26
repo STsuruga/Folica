@@ -130,7 +130,7 @@ class _Builder:
         else:
             far = shape is not None and max(map(abs, shape.ink)) > _FARTHEST
         if far:
-            raise _Skip("位置か大きさが、PowerPoint で使える範囲を超えています。ページの近くに戻してください。")
+            raise _Skip("位置か大きさが、PowerPoint で使える範囲を超えています。シートの近くに戻してください。")
         return shape
 
     def _new_id(self) -> int:

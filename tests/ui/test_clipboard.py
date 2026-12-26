@@ -92,7 +92,7 @@ def test_paste_on_another_page_keeps_the_place_and_comes_inside_a_small_page(win
     window.select_page("p2")
     _press(window, K.Key_V)
     (pasted,) = window.current_page.items
-    assert (pasted.x, pasted.y) == (69.0, 20.0), "ページの外に貼ると、どこへ行ったか分からない"
+    assert (pasted.x, pasted.y) == (69.0, 20.0), "シートの外に貼ると、どこへ行ったか分からない"
 
     _open(window, _doc(_box("a", 60.0)))
     window.canvas_view.set_selected_ids(("a",))

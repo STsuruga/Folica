@@ -84,7 +84,7 @@ def test_saved_pictures_are_shown_without_drawing_again(drawn) -> None:
         assert visual.image is not None and not visual.pending and visual.error is None
     assert window.graph_controller.frames_for_page(window.current_page)["a"][0].x == 5.0
     window.select_page("p2")
-    assert not renderer.asked, "同じ中身と大きさなら、別のページでも同じ絵"
+    assert not renderer.asked, "同じ中身と大きさなら、別のシートでも同じ絵"
     assert window.graph_controller.visual_for("c").image is not None
 
 

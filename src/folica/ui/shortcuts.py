@@ -83,6 +83,11 @@ def _z_order_direction(event: QKeyEvent) -> str | None:
 
 def _handle_ctrl_key(window: MainWindow, event: QKeyEvent, *, shift: bool) -> bool:
     key = event.key()
+    # JIS のキーボードでは、+ は Shift と ; 、US では Shift と =
+    if key in (Qt.Key.Key_Plus, Qt.Key.Key_Equal, Qt.Key.Key_Minus):
+        view = window.canvas_view
+        view.set_zoom(view.zoom_factor * (1 / 1.25 if key == Qt.Key.Key_Minus else 1.25))
+        return True
     if shift:
         if key == Qt.Key.Key_G:
             return window.ungroup_selected()

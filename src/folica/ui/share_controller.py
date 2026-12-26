@@ -39,7 +39,7 @@ class ShareDialog(PlainDialog):
         self.pixels_radio = self._option("グラフの絵だけ残す", "元のデータは残りません。書き出すと、グラフは画素の絵(300 dpi)になります")
         self.lines_radio = self._option("グラフの線と文字も残す", "PDF にくっきり書き出せます。線の元になった点の座標が残ります")
         self.pixels_radio.setChecked(True)
-        self.body.addWidget(small_label("ページに書いた文字や、自分で付けた名前は、そのまま残ります。"))
+        self.body.addWidget(small_label("シートに書いた文字や、自分で付けた名前は、そのまま残ります。"))
         self.add_buttons("保存先を選ぶ")
 
     def _option(self, title: str, text: str) -> QRadioButton:
@@ -110,7 +110,7 @@ class ShareController(QObject):
         except PictureMissing as exc:
             self.show_error(
                 FAILED,
-                f"ページ「{exc.page}」の「{exc.graph}」の絵が、まだ出ていません。そのページを開き、絵が出てから、もう一度やり直してください。",
+                f"シート「{exc.page}」の「{exc.graph}」の絵が、まだ出ていません。そのシートを開き、絵が出てから、もう一度やり直してください。",
             )
             return False
         except (StorageError, ImageError) as exc:

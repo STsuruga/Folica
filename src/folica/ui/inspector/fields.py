@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
+from functools import cache
 
 from PySide6.QtCore import QEvent, QObject, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFontDatabase, QWheelEvent
@@ -25,12 +26,20 @@ from ..theme import ThemePalette
 
 MIXED_TEXT = "複数"  # 選んだものの値が違うとき、空の欄に薄く出す
 STANDARD_FONTS: tuple[str, ...] = ("Arial", "Times New Roman", "Yu Gothic", "Meiryo")
+COMMON_FONTS: tuple[str, ...] = ("Calibri", "Segoe UI", "Yu Mincho", "BIZ UDPGothic", "MS Gothic", "MS Mincho")  # あれば上に出す
 
 
 def format_number(value: float) -> str:
     """小数 3 桁まで表示し、末尾の 0 と小数点を省く。"""
     text = f"{value:.3f}".rstrip("0").rstrip(".")
     return "0" if text in ("", "-0") else text
+
+
+@cache
+def installed_fonts() -> tuple[str, ...]:
+    """この PC の書体。大きさを自由に変えられない古い形と、縦書き用の写しは除く。英字の名前を先に。"""
+    names = (n for n in QFontDatabase.families() if not n.startswith("@") and QFontDatabase.isSmoothlyScalable(n))
+    return tuple(sorted(names, key=lambda n: (not n.isascii(), n.casefold())))
 
 
 def repolish(widget: QWidget) -> None:
@@ -52,7 +61,7 @@ def range_error_message(min_value: float, max_value: float, *, exclusive_min: bo
 def _row_with_label(parent: QWidget, label: str) -> QHBoxLayout:
     layout = QHBoxLayout(parent)
     layout.setContentsMargins(0, 0, 0, 0)
-    layout.setSpacing(6)
+    layout.setSpacing(8)
     lbl = QLabel(label)
     lbl.setProperty("role", "fieldLabel")
     lbl.setFixedWidth(56)
@@ -103,6 +112,8 @@ class NumberField(QWidget):
         layout.addWidget(self.line_edit, stretch=1)
         unit_lbl = QLabel(unit)
         unit_lbl.setProperty("role", "unitLabel")
+        if unit:
+            unit_lbl.setMinimumWidth(24)  # mm・pt・% で、枠の右端をそろえる
         layout.addWidget(unit_lbl)
 
     @property
@@ -267,6 +278,8 @@ class FontField(QWidget):
         layout = _row_with_label(self, label)
         self.combo = _ListBox(object_name)
         self.combo.setPlaceholderText(MIXED_TEXT)
+        self.combo.setMaxVisibleItems(20)
+        self._used: tuple[str, ...] | None = None
         self.combo.currentIndexChanged.connect(self._on_index_changed)
         layout.addWidget(self.combo, stretch=1)
 
@@ -275,21 +288,28 @@ class FontField(QWidget):
             self.font_committed.emit(self.combo.itemData(index))
 
     def set_value(self, value: str | None, *, mixed: bool = False, extra_fonts: tuple[str, ...] = ()) -> None:
+        used = tuple(f for f in dict.fromkeys((*extra_fonts, value)) if f)
         self._syncing = True
         try:
-            self.combo.clear()
-            if self._allow_empty:
-                self.combo.addItem(self._empty_label, None)
-            seen: set[str] = set()
-            for font_name in (*STANDARD_FONTS, *extra_fonts, *((value,) if value else ())):
-                if not font_name or font_name in seen:
-                    continue
-                seen.add(font_name)
-                display = font_name if font_name.lower() in self._installed else f"{font_name} (この PC に無い)"
-                self.combo.addItem(display, font_name)
+            if used != self._used:
+                self._fill(used)
             self.combo.setCurrentIndex(-1 if mixed else self.combo.findData(value))
         finally:
             self._syncing = False
+
+    def _fill(self, used: tuple[str, ...]) -> None:
+        self._used = used
+        everything = installed_fonts()
+        self.combo.clear()
+        if self._allow_empty:
+            self.combo.addItem(self._empty_label, None)
+        top = tuple(dict.fromkeys((*STANDARD_FONTS, *(f for f in COMMON_FONTS if f in everything), *used)))
+        for name in top:
+            self.combo.addItem(name if name.lower() in self._installed else f"{name} (この PC に無い)", name)
+        self.combo.insertSeparator(self.combo.count())
+        for name in everything:
+            if name not in top:
+                self.combo.addItem(name, name)
 
 
 class ChoiceField(QWidget):
@@ -359,8 +379,8 @@ class SectionCard(QFrame):
         self._icon_name = icon_name
         self._icon_label: QLabel | None = None
         self.body_layout = QVBoxLayout(self)
-        self.body_layout.setContentsMargins(10, 10, 10, 10)
-        self.body_layout.setSpacing(6)
+        self.body_layout.setContentsMargins(0, 0, 0, 0)
+        self.body_layout.setSpacing(8)
 
         head = QHBoxLayout()
         head.setContentsMargins(0, 0, 0, 0)

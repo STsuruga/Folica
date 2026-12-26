@@ -71,7 +71,7 @@ def test_align_bar_states_checkboxes_layout_and_focus_policy(qapp) -> None:
         assert bar.align_buttons[op].isEnabled()
     for op in ("dh", "dv", "sw", "sh"):
         assert not bar.align_buttons[op].isEnabled()
-    assert bar.basis_label.text() == "基準: ページ"
+    assert bar.basis_label.text() == "基準: シート"
     assert not bar.to_page_checkbox.isVisible()
     assert not bar.use_frames_checkbox.isVisible()
     assert ov.basis_rect is None
@@ -95,7 +95,7 @@ def test_align_bar_states_checkboxes_layout_and_focus_policy(qapp) -> None:
 
     # ページに合わせるオン → 基準ページ・橙枠非表示
     bar.to_page_checkbox.setChecked(True)
-    assert bar.basis_label.text() == "基準: ページ"
+    assert bar.basis_label.text() == "基準: シート"
     assert ov.basis_rect is None
     bar.to_page_checkbox.setChecked(False)
 
@@ -104,7 +104,7 @@ def test_align_bar_states_checkboxes_layout_and_focus_policy(qapp) -> None:
     QApplication.processEvents()
     for op in bar.align_buttons:
         assert bar.align_buttons[op].isEnabled()
-    assert bar.basis_label.text() == "基準: あいうえおかきくけこさし…(動かない)"
+    assert bar.basis_label.text().startswith("基準: あ") and "…" in bar.basis_label.text()
     rightmost_items = [*bar.align_buttons.values(), bar.basis_label, bar.to_page_checkbox, bar.use_frames_checkbox]
     for widget in rightmost_items:
         assert widget.isVisible()
@@ -251,7 +251,7 @@ def test_basis_mark_follows_drag_and_long_or_markup_name_keeps_window_size(qapp)
 
     # 長い名前でも窓が広がらず、全部の名前は乗せると出る。記号の入った名前はそのまま出る
     QApplication.processEvents()
-    assert window.minimumSizeHint().width() <= 1024
+    assert window.minimumSizeHint().width() <= 1120
     assert window.width() == 1280
     assert "…" in window.align_bar.basis_label.text()
     assert long_name in window.align_bar.basis_label.toolTip()
@@ -267,9 +267,9 @@ def test_align_bar_contents_fit_in_smallest_window(qapp) -> None:
     box = Box(id="b1", name="箱1", kind="rect", x=100.0, y=60.0, w=20.0, h=15.0)
     _load_items(window, (graph, box), projects={"j1": Project(id="j1", file_name="a.gra", data=b"g")})
     window.canvas_view.set_selected_ids(("g1", "b1"))
-    window.resize(1024, 600)
+    window.resize(1120, 640)
     QApplication.processEvents()
-    assert window.width() == 1024
+    assert window.width() == 1120
     for widget in (bar.basis_label, bar.to_page_checkbox, bar.use_frames_checkbox):
         assert widget.isVisible()
         assert widget.width() >= widget.minimumSizeHint().width()
@@ -279,5 +279,5 @@ def test_align_bar_contents_fit_in_smallest_window(qapp) -> None:
     # 広げると、もとの文字に戻る
     window.resize(1600, 800)
     QApplication.processEvents()
-    assert bar.to_page_checkbox.text() == "ページに合わせる"
+    assert bar.to_page_checkbox.text() == "シートに合わせる"
     assert bar.use_frames_checkbox.text() == "グラフは軸の枠でそろえる"

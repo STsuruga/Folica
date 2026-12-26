@@ -85,6 +85,6 @@ def write_deck(page: PageShapes, path: Path | str) -> tuple[Notice, ...]:
         if temp is not None:
             temp.unlink(missing_ok=True)
     if sides != [page.width, page.height]:
-        limits = "PowerPoint のスライドの1辺は 25.4〜1422.4 mm なので、スライドの大きさがページと違います。"
+        limits = "PowerPoint のスライドの1辺は 25.4〜1422.4 mm なので、スライドの大きさがシートと違います。"
         return (Notice("size", f"{limits}図の大きさは変わりません。"),)
     return ()

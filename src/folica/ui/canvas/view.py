@@ -152,6 +152,8 @@ class PageCanvasView(QGraphicsView):
     @property
     def zoom_factor(self) -> float: return self.transform().m11() / MM_TO_PX_BASE
     @property
+    def is_fitted(self) -> bool: return self._auto_fit
+    @property
     def px_per_mm(self) -> float: return self.transform().m11()
     @property
     def page_rect_item(self) -> QGraphicsRectItem: return self._page_rect_item
@@ -206,7 +208,7 @@ class PageCanvasView(QGraphicsView):
         """Document と表示ページ ID を設定し、描画と選択状態を同期する。"""
         target = next((p for p in doc.pages if p.id == page_id), None)
         if target is None:
-            raise KeyError(f"ページ ID「{page_id}」が見つかりません。")
+            raise KeyError(f"シート ID「{page_id}」が見つかりません。")
         self.active_tool.document_replaced(same_page=page_id == self._page_id)
         self._document = doc
         self._page_id = page_id
