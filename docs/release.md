@@ -32,6 +32,7 @@ Graphica v2.11.0 には、Folica のグラフを描く機能も、起動時の�
 ## 同じ日に、Graphica の次の版
 
 - [ ] Graphica の側に、Folica を公開したと知らせる。Graphica の側が、ユーザーに確認して公開する
+- [ ] README と `docs/site/index.html` の「v2.12.0 は、まもなく公開します。」を消す
 - [ ] 公開された Graphica をダウンロードし、Folica のグラフが見えることを確かめる
 
 ここまで済むまで、Folica を広く知らせない。
