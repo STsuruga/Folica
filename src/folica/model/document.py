@@ -16,12 +16,14 @@ ScriptStyle = Literal["normal", "super", "sub"]
 TextAlign = Literal["left", "center", "right"]
 BoxKind = Literal["rect", "ellipse"]
 PageKind = Literal["paper", "slide"]
+LengthUnit = Literal["nm", "µm", "mm"]
 
 DASH_STYLES: tuple[DashStyle, ...] = ("solid", "dash", "dot")
 SCRIPT_STYLES: tuple[ScriptStyle, ...] = ("normal", "super", "sub")
 TEXT_ALIGNS: tuple[TextAlign, ...] = ("left", "center", "right")
 BOX_KINDS: tuple[BoxKind, ...] = ("rect", "ellipse")
 PAGE_KINDS: tuple[PageKind, ...] = ("paper", "slide")
+LENGTH_UNITS: tuple[LengthUnit, ...] = ("nm", "µm", "mm")
 
 MAX_PAGE_SIZE_MM = 5000.0
 
@@ -120,6 +122,45 @@ class Curve(Item):
     closed: bool = False
     fill: str | None = None
     stroke: Stroke = Stroke(color="#1F77B4", width_pt=1.5)
+
+
+@dataclass(frozen=True)
+class ImageFile:
+    """置いた画像のファイルそのもの。書き換えない。
+
+    Document の一覧ではなく要素が持つ。コピーや取り消しで、中身だけがはぐれることを無くすため。保存するときは、同じものを1つにまとめる。
+    """
+
+    file_name: str
+    data: bytes = field(repr=False)
+    px_w: int  # 向きを直した後の画素の数
+    px_h: int
+
+
+@dataclass(frozen=True)
+class ScaleBar:
+    per_pixel: float  # 元の画像の1画素の長さ
+    length: float
+    unit: LengthUnit = "µm"
+    color: str = "#FFFFFF"
+    font_pt: float = 8.0
+
+
+@dataclass(frozen=True)
+class Picture(Item):
+    x: float
+    y: float
+    w: float
+    h: float
+    image: ImageFile
+    crop: tuple[int, int, int, int] | None = None  # 残す所(左・上・右・下。元の画像の画素)
+    brightness: float = 0.0  # -100〜100
+    contrast: float = 0.0  # -100〜100
+    clear_color: str | None = None  # この色に近い所を透明にする
+    clear_range: float = 30.0
+    bar: ScaleBar | None = None
+
+    keep_ratio = True  # 画像は、いつも縦横の比を保つ
 
 
 @dataclass(frozen=True)
@@ -225,6 +266,37 @@ def _validate_rich_text(text: RichText, label: str) -> None:
                 raise ValueError(f"{label}の太字・斜体の指定が不正です。")
 
 
+def _validate_picture(item: Picture, label: str) -> None:
+    _require_finite(item.x, f"{label}の左位置")
+    _require_finite(item.y, f"{label}の上位置")
+    _require_positive(item.w, f"{label}の幅")
+    _require_positive(item.h, f"{label}の高さ")
+    image = item.image
+    if not isinstance(image, ImageFile) or not isinstance(image.file_name, str) or not isinstance(image.data, bytes) or not image.data:
+        raise ValueError(f"{label}の画像の中身が不正です。")
+    if any(isinstance(n, bool) or not isinstance(n, int) or n <= 0 for n in (image.px_w, image.px_h)):
+        raise ValueError(f"{label}の画素の数が不正です。")
+    if item.crop is not None:
+        if not isinstance(item.crop, tuple) or len(item.crop) != 4 or any(isinstance(n, bool) or not isinstance(n, int) for n in item.crop):
+            raise ValueError(f"{label}の切り抜きの範囲が不正です。")
+        left, top, right, bottom = item.crop
+        if not (0 <= left < right <= image.px_w and 0 <= top < bottom <= image.px_h):
+            raise ValueError(f"{label}の切り抜きの範囲が、画像の外に出ています。")
+    for value, name in ((item.brightness, "明るさ"), (item.contrast, "コントラスト")):
+        if abs(_require_finite(value, f"{label}の{name}")) > 100:
+            raise ValueError(f"{label}の{name}は -100 から 100 にしてください。")
+    if item.clear_color is not None:
+        _require_color(item.clear_color, f"{label}の消す色")
+    _require_non_negative(item.clear_range, f"{label}の消す範囲")
+    if item.bar is not None:
+        if not isinstance(item.bar, ScaleBar) or item.bar.unit not in LENGTH_UNITS:
+            raise ValueError(f"{label}のスケールバーの設定が不正です。")
+        _require_positive(item.bar.per_pixel, f"{label}の1画素の長さ")
+        _require_positive(item.bar.length, f"{label}のスケールバーの長さ")
+        _require_positive(item.bar.font_pt, f"{label}のスケールバーの文字の大きさ")
+        _require_color(item.bar.color, f"{label}のスケールバーの色")
+
+
 def _validate_item(
     item: Item,
     label: str,
@@ -253,6 +325,8 @@ def _validate_item(
             raise ValueError(f"{label}の書体名は文字列にしてください。")
         if not isinstance(item.keep_ratio, bool):
             raise ValueError(f"{label}の縦横比の指定が不正です。")
+    elif isinstance(item, Picture):
+        _validate_picture(item, label)
     elif isinstance(item, Text):
         _require_finite(item.x, f"{label}の左位置")
         _require_finite(item.y, f"{label}の上位置")

@@ -19,6 +19,7 @@ from folica.model.document import (
     Item,
     Page,
     PageKind,
+    Picture,
     Project,
     Text,
     is_safe_project_id,
@@ -150,7 +151,7 @@ def _shift_item(item: Item, dx: float, dy: float, *, respect_connections: bool =
         )
     if isinstance(item, Curve):
         return replace(item, points=tuple((px + dx, py + dy) for px, py in item.points))
-    if isinstance(item, (Graph, Text, Box)):
+    if isinstance(item, (Graph, Text, Box, Picture)):
         return replace(item, x=item.x + dx, y=item.y + dy)
     raise ValueError(f"要素「{item.name}」({item.id})は移動に対応していない種類です。")
 
