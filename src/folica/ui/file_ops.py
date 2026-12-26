@@ -10,9 +10,9 @@ from PySide6.QtWidgets import QFileDialog, QMessageBox, QWidget
 
 from folica.model.document import Document
 from folica.model.renders import KeptRender
-from folica.model.storage import SUFFIX, SUFFIXES, StorageError, load_with_renders, save_document
+from folica.model.storage import SUFFIX, StorageError, load_with_renders, save_document
 
-FILE_FILTER = f"Folica ファイル ({' '.join(f'*{s}' for s in SUFFIXES)});;すべてのファイル (*.*)"
+FILE_FILTER = f"Folica ファイル (*{SUFFIX});;すべてのファイル (*.*)"
 UnsavedChoice = Literal["save", "discard", "cancel"]
 
 
@@ -33,7 +33,7 @@ def choose_save_path(parent: QWidget, current_file: Path | None) -> Path | None:
 
 def with_suffix(parent: QWidget | None, target: Path) -> Path | None:
     """選んだ名前に拡張子が無ければ補う。補った名前のファイルがすでにあって、置き換えないなら None。"""
-    if target.suffix.lower() in SUFFIXES:
+    if target.suffix.lower() == SUFFIX:
         return target
     # 名前を足した後の行き先は、ファイル選択の画面では上書きの確認がされていない。
     target = target.with_name(f"{target.name}{SUFFIX}")
