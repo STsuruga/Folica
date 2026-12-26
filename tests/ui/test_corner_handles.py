@@ -375,7 +375,7 @@ def test_selected_corner_resets_on_selection_tool_or_shape_change_but_keeps_on_r
     _click_mm(window, *overlay.corner_handle_positions[1])
     assert overlay.selected_corner == 1
     window.set_active_tool("direct")
-    assert overlay.selected_corner is None
+    assert overlay.selected_corner is None and overlay.corner_handle_positions == ()
     window.set_active_tool("select")
 
     # 移動や、元に戻すで位置・大きさが変わったら外れる

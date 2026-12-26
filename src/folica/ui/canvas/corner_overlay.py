@@ -94,7 +94,8 @@ def can_show_corner_handles(
         or target.kind != "rect"
         or target.locked
         or target.hidden
-        or (not direct_mode and target.group is not None)
+        or direct_mode  # ダイレクト選択は点を直す道具。印が重なると、どちらを引くか分からない
+        or target.group is not None
     ):
         return None
     if min(target.w, target.h) * px_per_mm + 1e-9 < CORNER_MIN_SHORT_SIDE_PX:
