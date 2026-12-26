@@ -30,8 +30,8 @@ jobs:
           $folica = (Get-ItemProperty HKCU:\Software\Folica\Install).ExePath
           Copy-Item samples\graphs\japanese_math.gra "$env:TEMP\graph 1.gra"
           $p = Start-Process $folica "--add-graph `"$env:TEMP\graph 1.gra`"" -Wait:$false -PassThru
-          if (-not $p.WaitForExit(120000)) { throw "答えない" }
-          "使いの返事 $($p.ExitCode)"
+          if (-not $p.WaitForExit(120000)) { throw "no answer" }
+          "exit $($p.ExitCode)"
           Start-Sleep 20
           Get-Process Folica, Graphica -ErrorAction SilentlyContinue | Format-Table Id, ProcessName, MainWindowTitle, Path
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
