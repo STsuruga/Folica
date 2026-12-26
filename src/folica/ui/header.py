@@ -17,6 +17,7 @@ class HeaderBar(QFrame):
     undo_clicked = Signal()
     redo_clicked = Signal()
     save_clicked = Signal()
+    export_clicked = Signal()
     feature_clicked = Signal(str)  # まだ作っていない機能の名前
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -70,7 +71,10 @@ class HeaderBar(QFrame):
         copy_menu.setFixedSize(24, 32)
         copy_pair.addWidget(copy_menu)
         layout.addLayout(copy_pair)
-        layout.addWidget(self._feature_button("書き出す", "exportButton", "file-export", primary=True))
+        self.export_button = self._feature_button(
+            "書き出す", "exportButton", "file-export", primary=True, on_click=self.export_clicked.emit,
+        )
+        layout.addWidget(self.export_button)
 
     def _register(self, button: QAbstractButton, role: str, name: str, icon: str, icon_size: int, on_click, primary: bool) -> None:
         button.setProperty("role", role)
@@ -86,11 +90,12 @@ class HeaderBar(QFrame):
         self._register(button, "icon", name, icon, icon_size, on_click, False)
         return button
 
-    def _feature_button(self, text: str, name: str, icon: str, *, primary: bool = False) -> QPushButton:
+    def _feature_button(self, text: str, name: str, icon: str, *, primary: bool = False, on_click=None) -> QPushButton:
         button = QPushButton(text)
         button.setFixedHeight(32)
         role = "primary" if primary else "action"
-        self._register(button, role, name, icon, 18, lambda: self.feature_clicked.emit(text), primary)
+        handler = on_click if on_click is not None else (lambda: self.feature_clicked.emit(text))
+        self._register(button, role, name, icon, 18, handler, primary)
         return button
 
     def update_icons(self, palette: ThemePalette) -> None:

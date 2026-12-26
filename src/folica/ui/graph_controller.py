@@ -188,6 +188,13 @@ class GraphController(QObject):
                     found.append(replace(render, item=item.id))
         return tuple(found)
 
+    def exact_kept(self, doc: Document, graph: Graph) -> KeptRender | None:
+        """graph の今の中身・大きさ・文字の大きさ・書体とぴったり同じ鍵の絵だけを返す。"""
+        request = _build_request(doc, graph)
+        if request is None:
+            return None
+        return self._kept.get(make_cache_key(request))
+
     def _kept_of(self, doc: Document, graph: Graph) -> KeptRender | None:
         request = _build_request(doc, graph)
         if request is None:

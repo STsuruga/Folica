@@ -33,7 +33,9 @@ NO_WORK_FILE = "グラフを渡すファイルを作れませんでした。デ�
 NO_FONT = "今の Graphica では、文字の大きさと書体を Folica から変えられません。Graphica を新しくしてください。"
 TOO_SMALL = "この大きさには、グラフの文字が入りきりません。もう少し大きくしてください。"
 NO_IMAGE = "Graphica が描いた絵を読めませんでした。"
+NO_PDF = "Graphica が描いた PDF を読めませんでした。"
 TOO_SLOW = "時間がかかりすぎるので、描くのをやめました。"
+PDF_REPLACED = "別の描き直しに切り替わりました。もう一度書き出してください。"
 
 
 @dataclass
@@ -83,16 +85,48 @@ class GraphicaRenderer(GraphRenderer):
             return
         self._waiting.pop(request.item_id, None)
         self._waiting[request.item_id] = request
-        self._pdf_waiting.pop(request.item_id, None)
+        dropped_pdf = self._pdf_waiting.pop(request.item_id, None)
         self._tries.pop(request.item_id, None)
+        running_pdf: RenderRequest | None = None
         if self._job is not None and self._job.request.item_id == request.item_id:
+            if self._job.output == "pdf" and not self._job.dropped:
+                running_pdf = self._job.request
             self._job.dropped = True
         self._pump_later()
+        if dropped_pdf is not None:
+            self.pdf_failed.emit(dropped_pdf, PDF_REPLACED)
+        if running_pdf is not None:
+            self.pdf_failed.emit(running_pdf, PDF_REPLACED)
 
     def request_pdf(self, request: RenderRequest) -> None:
-        if not self._closed and request.item_id not in self._waiting:
+        if self._closed:
+            return
+        running_pdf: RenderRequest | None = None
+        if (
+            self._job is not None
+            and self._job.output == "pdf"
+            and not self._job.dropped
+            and self._job.request.item_id == request.item_id
+        ):
+            if self._job.request == request:
+                dropped_pdf = self._pdf_waiting.pop(request.item_id, None)
+                if dropped_pdf is not None and dropped_pdf != request:
+                    self.pdf_failed.emit(dropped_pdf, PDF_REPLACED)
+                return
+            running_pdf = self._job.request
+            self._job.dropped = True
+        previous = self._pdf_waiting.get(request.item_id)
+        if previous == request:
+            dropped_pdf = None
+        else:
+            self._pdf_waiting.pop(request.item_id, None)
             self._pdf_waiting[request.item_id] = request
-            self._pump_later()
+            dropped_pdf = previous
+        self._pump_later()
+        if running_pdf is not None:
+            self.pdf_failed.emit(running_pdf, PDF_REPLACED)
+        if dropped_pdf is not None:
+            self.pdf_failed.emit(dropped_pdf, PDF_REPLACED)
 
     def close(self) -> None:
         self._closed = True
@@ -113,8 +147,11 @@ class GraphicaRenderer(GraphRenderer):
             job = self._finish_job()
             self._stop_worker()
             self._pump_later()
-            if job is not None and not job.dropped and job.output == "png":
-                self.failed.emit(job.request, TOO_SLOW)
+            if job is not None and not job.dropped:
+                if job.output == "png":
+                    self.failed.emit(job.request, TOO_SLOW)
+                else:
+                    self.pdf_failed.emit(job.request, TOO_SLOW)
 
     def _kill(self, timer_id: int) -> int:
         if timer_id:
@@ -145,12 +182,11 @@ class GraphicaRenderer(GraphRenderer):
         output, line = ("png", self._waiting) if self._waiting else ("pdf", self._pdf_waiting)
         request = line.pop(next(iter(line)))
         if (request.font_pt is not None or request.font is not None) and FEATURE_FONT not in self._hello.features:
-            self._fail(request, NO_FONT)  # 黙って違う大きさの文字で描かない
+            self._fail_output(output, request, NO_FONT)  # 黙って違う大きさの文字で描かない
             return
         job = self._write_job(request, output)
         if job is None:
-            if output == "png":
-                self._fail(request, NO_WORK_FILE)
+            self._fail_output(output, request, NO_WORK_FILE)
             return
         self._job = job
         self._job_timer = self.startTimer(self._job_timeout_ms)
@@ -179,6 +215,13 @@ class GraphicaRenderer(GraphRenderer):
         self._tries.pop(request.item_id, None)
         self._pump_later()
         self.failed.emit(request, reason)
+
+    def _fail_output(self, output: str, request: RenderRequest, reason: str) -> None:
+        if output == "png":
+            self._fail(request, reason)
+        else:
+            self._pump_later()
+            self.pdf_failed.emit(request, reason)
 
     def _finish_job(self) -> _Job | None:
         job, self._job = self._job, None
@@ -214,7 +257,13 @@ class GraphicaRenderer(GraphRenderer):
         if job.dropped:
             return
         if job.output == "pdf":
-            if image:
+            if isinstance(message, WorkerError):
+                self.pdf_failed.emit(request, reason_for(message.code))
+            elif any(abs(a - b) > SIZE_TOLERANCE_MM for a, b in zip(message.size_mm, (request.width, request.height), strict=True)):
+                self.pdf_failed.emit(request, TOO_SMALL)
+            elif not image:
+                self.pdf_failed.emit(request, NO_PDF)
+            else:
                 self.pdf_ready.emit(request, image)
             return
         if isinstance(message, WorkerError):
@@ -234,25 +283,33 @@ class GraphicaRenderer(GraphRenderer):
         job = self._finish_job()
         self._stop_worker()
         if connected:
-            if job is not None and not job.dropped and job.output == "png":
-                request = job.request
-                tries = self._tries.get(request.item_id, 1)
-                if tries >= MAX_TRIES:  # 同じグラフで続けて落ちる
-                    self._fail(request, reason)
+            failed_pdf: RenderRequest | None = None
+            if job is not None and not job.dropped:
+                if job.output == "png":
+                    request = job.request
+                    tries = self._tries.get(request.item_id, 1)
+                    if tries >= MAX_TRIES:  # 同じグラフで続けて落ちる
+                        self._fail(request, reason)
+                    else:
+                        self._tries[request.item_id] = tries + 1
+                        self._waiting = {request.item_id: request, **self._waiting}
                 else:
-                    self._tries[request.item_id] = tries + 1
-                    self._waiting = {request.item_id: request, **self._waiting}
+                    failed_pdf = job.request
             self._pump_later()
+            if failed_pdf is not None:
+                self.pdf_failed.emit(failed_pdf, reason)
             return
         self._give_up(reason)
 
     def _give_up(self, reason: str) -> None:
         """つながらない相手を起動し続けない。次に頼まれたら、もう一度試す。"""
         waiting, self._waiting = list(self._waiting.values()), {}
-        self._pdf_waiting.clear()
+        pdf_waiting, self._pdf_waiting = list(self._pdf_waiting.values()), {}
         for request in waiting:
             self._fail(request, reason)
-        if reason != self._told:
+        for request in pdf_waiting:
+            self.pdf_failed.emit(request, reason)
+        if waiting and reason != self._told:
             self._told = reason
             self.unavailable.emit(reason)
 
