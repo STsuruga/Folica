@@ -33,6 +33,9 @@ class RenderResult:
     graphica: str = ""  # 描いた Graphica の版
 
 
+NO_DATA = "データを抜いて保存したファイルなので、描き直せません。元のファイルで直してください。"
+
+
 @dataclass(frozen=True)
 class SvgResult:
     """data が空なら失敗で、reason に理由。as_shapes は、文字を輪郭の形にしたもの(「図」として貼るとき)。"""

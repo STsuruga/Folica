@@ -39,6 +39,7 @@ from .inspector_controller import InspectorController
 from .layers_controller import LayersController
 from .page_tabs import AddPageDialog, PageTabBar
 from .powerpoint_controller import PowerPointController
+from .share_controller import ShareController
 from .shortcuts import handle_key
 from .text_bar_controller import TextBarController
 from .theme import ThemeName, ThemePalette, apply_theme, build_stylesheet, get_palette
@@ -86,6 +87,7 @@ class MainWindow(_W.QMainWindow):
             body_lay.addWidget(w, stretch=st)
         self.export_controller = ExportController(self)
         self.powerpoint = PowerPointController(self)
+        self.share = ShareController(self)
         self.header = self._build_header()
         for w, st in ((self.header, 0), (body, 1), (self._build_status_bar(), 0)):
             root_lay.addWidget(w, stretch=st)
@@ -135,6 +137,7 @@ class MainWindow(_W.QMainWindow):
         for label, keys, fn in (
             ("新しい図", ["Ctrl+N"], self.new_document), ("開く...", ["Ctrl+O"], self.open_file),
             ("保存", ["Ctrl+S"], self.save_file), ("名前を付けて保存...", ["Ctrl+Shift+S"], self.save_file_as),
+            ("データを抜いて保存...", [], lambda: self.share.save_copy()),
             ("保存していない図を戻す...", [], lambda: self.backup.offer(tell_if_none=True)),
             ("Graphica で直したグラフを取り戻す...", [], lambda: self.graph_edit.offer_restore_dialog()),
             ("", [], None), ("元に戻す", ["Ctrl+Z"], self.undo), ("やり直す", ["Ctrl+Y", "Ctrl+Shift+Z"], self.redo),

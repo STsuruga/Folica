@@ -27,6 +27,7 @@ from folica.model.graph_edit import (
     read_stable_gra,
     write_edit_info,
 )
+from folica.render.base import NO_DATA
 from folica.render.locate import editor_command
 
 from .graph_edit_restore import (
@@ -253,6 +254,9 @@ class GraphEditController(QObject):
             return False
         project = self._window.document.projects.get(graph.project)
         if project is None:
+            return False
+        if project.removed:
+            self._window.show_toast(NO_DATA)
             return False
         session = self._find_reusable_session(project.id, project.data)
         if session is None:

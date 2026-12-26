@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import io
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from pypdf import PageObject, PdfReader, PdfWriter, Transformation
 from PySide6.QtCore import QBuffer, QIODevice, QMarginsF, QRectF, QSizeF
-from PySide6.QtGui import QPageLayout, QPageSize, QPainter, QPdfWriter
+from PySide6.QtGui import QImage, QPageLayout, QPageSize, QPainter, QPdfWriter
 from PySide6.QtWidgets import QStyleOptionGraphicsItem
 
 from folica.model.document import MAX_PAGE_SIZE_MM, Arrow, Box, Curve, Graph, Id, Item, Page, Text
@@ -23,6 +23,7 @@ _MM_TO_PT = 72.0 / 25.4
 _QT_PDF_DPI = 1200
 _GRAPH_SIZE_TOLERANCE_MM = 0.1
 _PAGE_SIZE_TOLERANCE_MM = 0.01
+_PNG_HEAD = b"\x89PNG\r\n"
 
 
 def _validate_page(page: Page) -> None:
@@ -32,8 +33,28 @@ def _validate_page(page: Page) -> None:
         raise ExportError(f"ページが大きすぎます。{MAX_PAGE_SIZE_MM:g} mm までにしてから、もう一度書き出してください。")
 
 
+def _picture_page(item: Graph, png: bytes) -> PageObject:
+    """線の残っていないグラフ(データを抜いたもの)を、画素の絵のまま 1 ページにする。"""
+    image = QImage.fromData(png, "PNG")
+    if image.isNull():
+        raise ExportError(f"「{item.name}」の絵を読み取れなかったので、書き出しませんでした。")
+
+    def draw(painter: QPainter) -> None:
+        painter.setRenderHints(QPainter.RenderHint.SmoothPixmapTransform | QPainter.RenderHint.LosslessImageRendering)
+        painter.drawImage(QRectF(0.0, 0.0, item.w, item.h), image)
+
+    page = _draw_pdf_page(item.w, item.h, draw)
+    top = float(page.mediabox.top)
+    for box in (page.mediabox, page.cropbox):
+        box.lower_left = (0.0, top - item.h * _MM_TO_PT)
+        box.upper_right = (item.w * _MM_TO_PT, top)
+    return page
+
+
 def _load_graph_page(item: Graph, graph_pdfs: Mapping[Id, bytes]) -> PageObject:
     raw = graph_pdfs.get(item.id)
+    if isinstance(raw, bytes) and raw.startswith(_PNG_HEAD):
+        return _picture_page(item, raw)
     if not isinstance(raw, (bytes, bytearray)) or len(raw) == 0:
         raise ExportError(f"「{item.name}」を描けなかったので、書き出しませんでした。グラフの PDF がありません。")
     try:
@@ -59,9 +80,25 @@ def _load_graph_page(item: Graph, graph_pdfs: Mapping[Id, bytes]) -> PageObject:
 
 def _render_items_layer_pdf(page: Page, items: Sequence[Item]) -> PageObject:
     """続いた図形と文字を、画面と同じ描き方で 1 枚の PDF ページにする。"""
+
+    def draw(painter: QPainter) -> None:
+        option = QStyleOptionGraphicsItem()
+        for item in items:
+            text_size = measure_text_size_mm(item.text) if isinstance(item, Text) else None
+            # つながった矢印の相手(隠したものを含む)を画面と同じに引くため、ページ全体を渡す。
+            gfx = create_item_graphics(item, page, text_size=text_size)
+            painter.save()
+            gfx.paint(painter, option, None)
+            painter.restore()
+
+    return _draw_pdf_page(page.width, page.height, draw)
+
+
+def _draw_pdf_page(width: float, height: float, draw: Callable[[QPainter], None]) -> PageObject:
+    """draw が mm で描いたものを、1 ページの PDF にする。絵は左上にそろう。"""
     # Qt の PDF は 1 pt 単位に丸まるため、ページより少し広く作って正確な mm 範囲で切り抜き、左上でそろえる。
-    qt_w_pt = math.ceil(page.width * _MM_TO_PT) + 2
-    qt_h_pt = math.ceil(page.height * _MM_TO_PT) + 2
+    qt_w_pt = math.ceil(width * _MM_TO_PT) + 2
+    qt_h_pt = math.ceil(height * _MM_TO_PT) + 2
     buf = QBuffer()
     if not buf.open(QIODevice.OpenModeFlag.WriteOnly):
         raise ExportError("図形と文字を PDF に描けませんでした。もう一度書き出してください。")
@@ -83,15 +120,8 @@ def _render_items_layer_pdf(page: Page, items: Sequence[Item]) -> PageObject:
         painter.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.TextAntialiasing)
         scale = _QT_PDF_DPI / 25.4
         painter.scale(scale, scale)
-        painter.setClipRect(QRectF(0.0, 0.0, page.width, page.height))
-        option = QStyleOptionGraphicsItem()
-        for item in items:
-            text_size = measure_text_size_mm(item.text) if isinstance(item, Text) else None
-            # つながった矢印の相手(隠したものを含む)を画面と同じに引くため、ページ全体を渡す。
-            gfx = create_item_graphics(item, page, text_size=text_size)
-            painter.save()
-            gfx.paint(painter, option, None)
-            painter.restore()
+        painter.setClipRect(QRectF(0.0, 0.0, width, height))
+        draw(painter)
     finally:
         painter.end()
         del writer

@@ -16,7 +16,7 @@ from PySide6.QtWidgets import QApplication
 
 from folica.model.document import Document, Graph, Id, Page, Text
 from folica.model.renders import RenderKey, render_key
-from folica.render.base import RenderRequest
+from folica.render.base import NO_DATA, RenderRequest
 from folica.ui.canvas.text_layout import measure_text_size_mm
 from folica.ui.graph_cache import make_cache_key
 
@@ -38,6 +38,7 @@ if TYPE_CHECKING:
 LOCKED_FILE_MESSAGE = "ほかのソフトで開いているかもしれません。閉じてから、もう一度書き出してください"
 INVALID_EDIT_TOAST = "まだ書き出していません。入れた数を直してから、もう一度書き出してください"
 EXPORTED_TOAST = "書き出しました"
+PIXELS_ONLY = "データを抜いて保存したファイルなので、線や文字ではなく、画素の絵(300 dpi)で入ります。"
 
 _INVALID_FILENAME_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f]')
 _WINDOWS_RESERVED = frozenset({
@@ -261,6 +262,13 @@ class ExportController(QObject):
                 if kept is not None and kept.pdf:
                     graph_pdfs[graph.id] = kept.pdf
                     continue
+                if project.removed:
+                    if kept is None:
+                        self.show_error("書き出せませんでした", _format_graph_failure(graph.name, NO_DATA))
+                        self.finished.emit(False)
+                        return False
+                    graph_pdfs[graph.id] = kept.image
+                    continue
                 key = render_key(project, graph.w, graph.h, graph.font_pt, graph.font)
                 if key in waiting_by_key:
                     waiting_by_key[key][1].append(graph)
@@ -439,7 +447,10 @@ class ExportController(QObject):
         controller = self._window.graph_controller
         for graph in session.visible_graphs:
             kept = controller.exact_kept(session.doc, graph)
-            key = render_key(session.doc.projects[graph.project], graph.w, graph.h, graph.font_pt, graph.font)
+            project = session.doc.projects[graph.project]
+            key = render_key(project, graph.w, graph.h, graph.font_pt, graph.font)
+            if project.removed and (kept is None or not kept.pdf):
+                notices.append((graph.name or "グラフ", PIXELS_ONLY))
             if notice := session.notices.get(key) or (kept.notice if kept is not None else None):
                 notices.append((graph.name or "グラフ", notice))
         return tuple(notices)

@@ -9,7 +9,7 @@ from PySide6.QtCore import QObject, Signal
 
 from folica.model.document import Document, Graph, Id
 from folica.model.renders import RenderKey, render_key
-from folica.render.base import GraphRenderer, RenderRequest, SvgResult
+from folica.render.base import NO_DATA, GraphRenderer, RenderRequest, SvgResult
 
 SvgKey = tuple[Id, bool]  # グラフの id と、文字を形にしたか
 CACHE_BYTES = 64 * 1024 * 1024
@@ -45,6 +45,9 @@ class GraphSvgs(QObject):
             project = doc.projects.get(graph.project)
             if project is None:
                 self.failed.emit(f"「{graph.name}」のデータが見つかりません。グラフを置き直してください。")
+                return
+            if project.removed:
+                self.failed.emit(f"「{graph.name}」を描けませんでした。{NO_DATA}")
                 return
             key = (render_key(project, graph.w, graph.h, graph.font_pt, graph.font), as_shapes)
             self._wanted.setdefault(key, []).append(graph)

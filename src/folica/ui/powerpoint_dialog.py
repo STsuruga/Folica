@@ -37,7 +37,7 @@ class TargetRow:
     checked: bool
 
 
-def _card() -> tuple[QFrame, QVBoxLayout]:
+def card() -> tuple[QFrame, QVBoxLayout]:
     card = QFrame()
     card.setObjectName("presetOptionCard")
     card.setFrameShape(QFrame.Shape.NoFrame)
@@ -47,7 +47,7 @@ def _card() -> tuple[QFrame, QVBoxLayout]:
     return card, layout
 
 
-def _small(text: str, indent: int = 0) -> QLabel:
+def small_label(text: str, indent: int = 0) -> QLabel:
     label = QLabel(text)
     label.setTextFormat(Qt.TextFormat.PlainText)
     label.setProperty("role", "fieldLabel")
@@ -56,7 +56,7 @@ def _small(text: str, indent: int = 0) -> QLabel:
     return label
 
 
-class _Dialog(QDialog):
+class PlainDialog(QDialog):
     def __init__(self, title: str, parent: QWidget | None, width: int = 460) -> None:
         super().__init__(parent)
         self.setWindowTitle(title)
@@ -92,11 +92,11 @@ class _Dialog(QDialog):
         return button
 
 
-class CopyWayDialog(_Dialog):
+class CopyWayDialog(PlainDialog):
     def __init__(self, what: str, parent: QWidget | None = None) -> None:
         super().__init__(COPY_TITLE, parent)
         self.add_heading(COPY_TITLE)
-        self.body.addWidget(_small(f"{what}をコピーします。"))
+        self.body.addWidget(small_label(f"{what}をコピーします。"))
         self._group = QButtonGroup(self)  # カードが別々でも、1つだけ選べるように
         self.shapes_radio = self._option("直せる図形", "貼った後に、文字や線を PowerPoint で直せます")
         self.picture_radio = self._option("図", "グラフの見た目は変わりませんが、グラフの中は直せません")
@@ -104,16 +104,16 @@ class CopyWayDialog(_Dialog):
         self.add_buttons("コピー")
 
     def _option(self, title: str, text: str) -> QRadioButton:
-        card, layout = _card()
+        frame, layout = card()
         radio = QRadioButton(title)
         self._group.addButton(radio)
         layout.addWidget(radio)
-        layout.addWidget(_small(text, 22))
-        self.body.addWidget(card)
+        layout.addWidget(small_label(text, 22))
+        self.body.addWidget(frame)
         return radio
 
 
-class WaitDialog(_Dialog):
+class WaitDialog(PlainDialog):
     """待つ画面。PowerPoint に渡し始めたら、途中でやめられない。"""
 
     def __init__(self, title: str, text: str, on_cancel: Callable[[], None], parent: QWidget | None = None) -> None:
@@ -148,18 +148,18 @@ class WaitDialog(_Dialog):
         self._on_cancel()
 
 
-class TargetsDialog(_Dialog):
+class TargetsDialog(PlainDialog):
     def __init__(self, rows: Sequence[TargetRow], notices: Sequence[str], parent: QWidget | None = None) -> None:
         super().__init__(SWAP_TITLE, parent, 520)
         self.add_heading(SWAP_TITLE)
-        self.body.addWidget(_small("位置はそのままで、グラフだけを今の Folica のものにします。"))
+        self.body.addWidget(small_label("位置はそのままで、グラフだけを今の Folica のものにします。"))
         inside = QWidget()
         listing = QVBoxLayout(inside)
         listing.setContentsMargins(0, 0, 0, 0)
         listing.setSpacing(6)
         self.boxes: list[QCheckBox] = []
         for row in rows:
-            card, layout = _card()
+            frame, layout = card()
             # & は、チェックの文字では下線の印になるので、2つ重ねる
             box = QCheckBox(row.title.replace("&", "&&"))
             box.setEnabled(row.blocked is None)
@@ -167,8 +167,8 @@ class TargetsDialog(_Dialog):
             box.toggled.connect(self._update_button)
             layout.addWidget(box)
             for text in (*((row.blocked,) if row.blocked else ()), *row.details):
-                layout.addWidget(_small(text, 20))
-            listing.addWidget(card)
+                layout.addWidget(small_label(text, 20))
+            listing.addWidget(frame)
             self.boxes.append(box)
         listing.addStretch(1)
         area = QScrollArea()
@@ -186,7 +186,7 @@ class TargetsDialog(_Dialog):
         note_layout = QVBoxLayout(note)
         note_layout.setContentsMargins(10, 8, 10, 8)
         for text in notices:
-            note_layout.addWidget(_small(text))
+            note_layout.addWidget(small_label(text))
         self.body.addWidget(note)
         self.add_buttons("入れ替える")
         self._update_button()
@@ -198,7 +198,7 @@ class TargetsDialog(_Dialog):
         return tuple(i for i, box in enumerate(self.boxes) if box.isChecked())
 
 
-class ReportDialog(_Dialog):
+class ReportDialog(PlainDialog):
     def __init__(self, title: str, summary: str, details: Sequence[str], parent: QWidget | None = None) -> None:
         super().__init__(title, parent)
         label = QLabel(summary)
