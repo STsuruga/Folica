@@ -22,7 +22,8 @@
 - 許諾は MIT(ユーザーの決定、Graphica と同じ)。`LICENSE`、`THIRD_PARTY_LICENSES.md`、README、CHANGELOG を足した。インストーラーに LGPL と GPL の全文が入っていなかった(リンクだけだった)のを直した
 - 公式サイトは `docs/site/`(見た目は Graphica のサイトとそろえた)、使い方は `docs/wiki/`。`docs/guide.md` の中身は Wiki に分けて移した
 - サイトの画像は `scripts/make_site_images.py` で全部作り直せる。グラフは、計算で作ったデータを本物の Graphica に描かせている
-- 分かったこと: 公開中の Graphica v2.11.0 には、Folica のグラフを描く機能も、起動時のお知らせも入っていない。Graphica の次の版が先に要る
+- 分かったこと: 公開中の Graphica v2.11.0 には、Folica のグラフを描く機能も、起動時のお知らせも入っていない。使う人にグラフが見えるのは、Graphica の次の版から
+- 公開の順番はユーザーが決めた: Folica を先に公開し、同じ日に Graphica の次の版、その後に Graphica の起動時の紹介。「試用版」とは付けない
 - 確かめていないこと: GitHub Pages と Wiki での本当の表示(非公開の間は出せない)
 
 ### いくつも選んだときの印、「ダークモード」 — 2026-12-26 — Claude(統括)
