@@ -25,6 +25,7 @@ from folica.render.fake import FakeRenderer
 from . import file_ops
 from .align_bar import AlignBar
 from .arrange_controller import ArrangeController
+from .backup_controller import BackupController
 from .canvas import PageCanvasView
 from .clipboard_controller import ClipboardController
 from .graph_controller import GraphController
@@ -96,6 +97,7 @@ class MainWindow(_W.QMainWindow):
         for button in self.findChildren(_W.QAbstractButton):
             button.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.canvas_view.setFocus()
+        self.backup = BackupController(self)
 
     @property
     def theme_name(self) -> ThemeName: return self._theme_name
@@ -127,6 +129,7 @@ class MainWindow(_W.QMainWindow):
         for label, keys, fn in (
             ("新しい図", ["Ctrl+N"], self.new_document), ("開く...", ["Ctrl+O"], self.open_file),
             ("保存", ["Ctrl+S"], self.save_file), ("名前を付けて保存...", ["Ctrl+Shift+S"], self.save_file_as),
+            ("保存していない図を戻す...", [], lambda: self.backup.offer(tell_if_none=True)),
             ("", [], None), ("元に戻す", ["Ctrl+Z"], self.undo), ("やり直す", ["Ctrl+Y", "Ctrl+Shift+Z"], self.redo),
             ("", [], None), ("ページ全体を表示", ["Ctrl+0"], self.fit_page),
         ):
@@ -278,6 +281,7 @@ class MainWindow(_W.QMainWindow):
         self.current_file, self._current_page_id = path, doc.pages[0].id
         self.graph_controller.reset()
         self._sync_document_ui(fit=True)
+        self.backup.file_changed()
         self.document_changed.emit(self.history.current)
 
     def apply_document(self, new_doc: Document, *, fit: bool = False) -> bool:
@@ -396,6 +400,7 @@ class MainWindow(_W.QMainWindow):
         self.current_file = saved
         self.history.mark_saved()
         self._sync_document_ui(fit=False)
+        self.backup.file_changed()
         self.show_toast("保存しました")
         return True
 
@@ -424,6 +429,7 @@ class MainWindow(_W.QMainWindow):
         if self.confirm_discard_or_save():
             self.graph_controller.shutdown()
             self._graph_renderer.close()
+            self.backup.close()
             event.accept()
         else:
             event.ignore()
