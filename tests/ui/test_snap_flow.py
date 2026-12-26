@@ -7,6 +7,7 @@ from dataclasses import replace
 import pytest
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
 from PySide6.QtGui import QMouseEvent
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QGraphicsEllipseItem
 
 from folica.model.document import Arrow, Box, Curve, Document, Page, Stroke
@@ -187,10 +188,45 @@ def test_ctrl_does_not_move_locked_things_and_a_click_changes_nothing(window) ->
     assert window.document == before and window.canvas_view.selected_ids == ("b",)
 
 
-def test_the_cursor_tells_move_from_resize(window) -> None:
+def _shape(window):
+    return window.canvas_view.viewport().cursor().shape()
+
+
+def test_the_cursor_and_the_ring_tell_what_ctrl_grabs(window) -> None:
     _open(window, BOX)
-    window.canvas_view.set_selected_ids(("b",))
+    view = window.canvas_view
+    view.set_selected_ids(("b",))
     _send(window, QEvent.Type.MouseMove, (100.0, 50.0), Qt.MouseButton.NoButton)
-    assert window.canvas_view.viewport().cursor().shape() == Qt.CursorShape.SizeFDiagCursor
-    _send(window, QEvent.Type.MouseMove, (100.0, 50.0), Qt.MouseButton.NoButton, CTRL)
-    assert window.canvas_view.viewport().cursor().shape() == Qt.CursorShape.SizeAllCursor
+    assert _shape(window) == Qt.CursorShape.SizeFDiagCursor and view.overlay_layer.hover_mark is None
+    # マウスを止めたまま押しても、離しても、すぐ替わる
+    QTest.keyPress(view, Qt.Key.Key_Control)
+    assert _shape(window) == Qt.CursorShape.ArrowCursor and view.overlay_layer.hover_mark == PointMark(100.0, 50.0, "角")
+    QTest.keyRelease(view, Qt.Key.Key_Control)
+    assert _shape(window) == Qt.CursorShape.SizeFDiagCursor and view.overlay_layer.hover_mark is None
+
+    _send(window, QEvent.Type.MouseButtonPress, (100.0, 50.0), mods=CTRL)
+    _send(window, QEvent.Type.MouseMove, (90.0, 45.0), mods=CTRL)
+    assert _shape(window) == Qt.CursorShape.ArrowCursor, "引いている間も、つかんだ所が見える"
+    _send(window, QEvent.Type.MouseButtonRelease, (90.0, 45.0), Qt.MouseButton.NoButton, CTRL)
+
+
+def test_near_a_point_the_ring_shows_and_elsewhere_the_cross_stays(window) -> None:
+    _open(window, FIXED, BOX)
+    overlay = window.canvas_view.overlay_layer
+    _send(window, QEvent.Type.MouseMove, (40.3, 30.2), Qt.MouseButton.NoButton)
+    assert _shape(window) == Qt.CursorShape.ArrowCursor and overlay.hover_mark == PointMark(40.0, 30.0, "")
+    _send(window, QEvent.Type.MouseMove, (107.0, 55.0), Qt.MouseButton.NoButton)
+    assert _shape(window) == Qt.CursorShape.SizeAllCursor and overlay.hover_mark is None
+    _send(window, QEvent.Type.MouseMove, (40.3, 30.2), Qt.MouseButton.NoButton, ALT)
+    assert _shape(window) == Qt.CursorShape.SizeAllCursor and overlay.hover_mark is None
+    _send(window, QEvent.Type.MouseMove, (40.3, 30.2), Qt.MouseButton.NoButton)
+    QApplication.sendEvent(window.canvas_view, QEvent(QEvent.Type.Leave))
+    assert overlay.hover_mark is None
+
+
+def test_locked_things_show_no_ring(window) -> None:
+    _open(window, replace(BOX, locked=True))
+    window.canvas_view.set_selected_ids(("b",))
+    for mods in (NONE, CTRL):
+        _send(window, QEvent.Type.MouseMove, (100.0, 50.0), Qt.MouseButton.NoButton, mods)
+        assert window.canvas_view.overlay_layer.hover_mark is None

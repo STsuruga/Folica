@@ -118,6 +118,7 @@ class CanvasOverlay:
         self._preview_line: SnapGuide | None = None
         self._marquee_rect: Rect | None = None
         self._guides: tuple[SnapMark, ...] = ()
+        self._hover_mark: PointMark | None = None
         self._dimension_mode: DimensionMode = ""
         self._dimension_rect: Rect | None = None
         self._dimension_labels: dict[str, str] = {}
@@ -135,6 +136,9 @@ class CanvasOverlay:
 
     @property
     def guides(self) -> tuple[SnapMark, ...]: return self._guides
+
+    @property
+    def hover_mark(self) -> PointMark | None: return self._hover_mark
 
     @property
     def dimension_mode(self) -> DimensionMode: return self._dimension_mode
@@ -219,6 +223,7 @@ class CanvasOverlay:
         """選択枠・ハンドルを残したまま、ガイド線・寸法線・囲み矩形を消す。"""
         self._marquee_rect = self._dimension_rect = None
         self._guides = ()
+        self._hover_mark = None
         self._dimension_mode = ""
         self._corner_radius_mm = None
         self._corner_badge_pos = None
@@ -237,6 +242,7 @@ class CanvasOverlay:
     ) -> None:
         """選択中の要素群を更新してオーバーレイを再構築する。"""
         self._page = page
+        self._hover_mark = None
         self._items_by_id = {item.id: item for item in page.items} if page is not None else {}
         self._selected_items = tuple(item for item in selected_items if not item.hidden)
         self._text_sizes = dict(text_sizes) if text_sizes is not None else {}
@@ -348,6 +354,7 @@ class CanvasOverlay:
     ) -> None:
         """ドラッグ中のフィードバック要素を一括更新して再描画回数を抑える。"""
         self._guides = tuple(guides)
+        self._hover_mark = None
         self._dimension_mode = dimension_mode
         self._dimension_rect = dimension_rect
         self._marquee_rect = marquee_rect
@@ -355,6 +362,12 @@ class CanvasOverlay:
         self._corner_radius_mm = corner_radius
         self._corner_badge_pos = corner_badge_pos
         self._rebuild()
+
+    def show_hover_mark(self, mark: PointMark | None) -> None:
+        """今引くと、つかむことになる点。"""
+        if mark != self._hover_mark:
+            self._hover_mark = mark
+            self._rebuild()
 
     def refresh_scale(self, px_per_mm: float) -> None:
         """ズーム倍率変更時にハンドル・バッジ・突き抜け長を px 一定に保って再構築する。"""
@@ -531,9 +544,11 @@ class CanvasOverlay:
             self._add_guide_line(self._preview_line, mark_pen(GUIDE_COLOR), OVERLAY_Z_BASE + 26.0)
 
     def _build_guides(self) -> None:
-        if not self._guides or self._page is None:
+        if self._page is None:
             return
         pen = mark_pen(GUIDE_COLOR)
+        if self._hover_mark is not None:
+            self._add_point_mark(self._hover_mark, pen)
         for guide in self._guides:
             if isinstance(guide, PointMark):
                 self._add_point_mark(guide, pen)
@@ -549,6 +564,8 @@ class CanvasOverlay:
         ring.setPen(pen)
         ring.setBrush(QBrush(QColor("#FFFFFF")))
         self._add(ring, OVERLAY_Z_BASE + 42.0)
+        if not mark.name:
+            return
         badge = _DimensionBadgeItem(mark.name, anchor="bottom_left")
         badge.setPos(mark.x + 8.0 / self._px_per_mm, mark.y - 8.0 / self._px_per_mm)
         self._add(badge, OVERLAY_Z_BASE + 42.0)
