@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 from importlib.metadata import version
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageChops, ImageStat
 
 import folica
 from folica import __main__ as entry
@@ -61,3 +62,21 @@ def test_icon_has_every_size_and_version_is_one() -> None:
     with Image.open(entry.ICON) as icon:
         assert {16, 24, 32, 48, 256} <= {w for w, _h in icon.info["sizes"]}
     assert version("folica") == folica.__version__
+
+
+def test_icon_is_made_from_the_drawings_in_the_repository(qapp) -> None:
+    spec = importlib.util.spec_from_file_location("make_icon", ROOT / "scripts" / "make_icon.py")
+    make_icon = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(make_icon)
+    with Image.open(entry.ICON) as icon:
+        assert {w for w, _h in icon.info["sizes"]} == set(make_icon.SIZES)
+        for size in make_icon.SIZES:
+            made = icon.ico.getimage((size, size)).convert("RGBA")
+            gap = ImageStat.Stat(ImageChops.difference(made, make_icon.draw(size))).mean
+            assert max(gap) < 1, f"{size} ピクセルの絵が古い。scripts/make_icon.py を動かす"
+
+
+def test_fol_files_show_the_app_icon_like_graphica() -> None:
+    text = (ROOT / "packaging" / "folica.iss").read_text(encoding="utf-8-sig")
+    line = next(line for line in text.splitlines() if r"Folica.Document\DefaultIcon" in line)
+    assert 'ValueData: """{app}\\Folica.exe"",0"' in line
