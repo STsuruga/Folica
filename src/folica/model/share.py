@@ -7,7 +7,8 @@ from dataclasses import dataclass, replace
 from pathlib import PurePath
 from uuid import uuid4
 
-from folica.model.document import Document, Graph, Id, Item, Page, Project
+from folica.model.document import Document, Graph, Id, Item, Page, Picture, Project
+from folica.model.image_data import bare_png, make_image_file, shown_image
 from folica.model.renders import KeptRender, render_key
 
 
@@ -34,13 +35,14 @@ def without_data(
 ) -> Shared:
     """pictures は、今の中身と大きさにぴったり合う、要素ごとの絵。
 
+    画像は、見えている所だけの、画素だけの絵にする。切り抜いた外側や、撮った場所・日時・ファイルの名前を残さない。
     グラフのファイルの中身・名前・指紋を残さない。keep_lines なら PDF も入れる(線の元になった点の座標が残る)。
     """
     projects: dict[Id, Project] = {}  # 元の id から、空の代わりへ
     renders: list[KeptRender] = []
     empty: list[str] = []
     pixels: list[str] = []
-    count = 0
+    count = photos = 0
 
     def bare(graph: Graph, page: Page) -> Graph:
         nonlocal count
@@ -63,8 +65,16 @@ def without_data(
             renders.append(replace(picture, item=graph.id, key=key, pdf=picture.pdf if keep_lines else None))
         return replace(graph, project=project.id, name=name, apart_from=None)
 
+    def flat(picture: Picture) -> Picture:
+        nonlocal photos
+        photos += 1
+        file, _notes = make_image_file("", bare_png(shown_image(picture)))
+        name = f"画像 {photos}" if picture.image.file_name and PurePath(picture.image.file_name).stem in picture.name else picture.name
+        return replace(picture, name=name, image=file, crop=None, brightness=0.0, contrast=0.0, clear_color=None)
+
     def items(page: Page) -> tuple[Item, ...]:
-        return tuple(bare(item, page) if isinstance(item, Graph) else item for item in page.items)
+        return tuple(
+            bare(item, page) if isinstance(item, Graph) else flat(item) if isinstance(item, Picture) else item for item in page.items)
 
     pages = tuple(replace(page, items=items(page)) for page in doc.pages)
     # どのグラフも使っていないデータは、元の図に残っていても写さない
