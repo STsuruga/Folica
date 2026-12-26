@@ -518,7 +518,7 @@ def test_hidden_group_move_graph_unhide_arrow_delete_and_hide_all(qapp) -> None:
     assert _by_id(window, "m2").hidden is True and _by_id(window, "m2").group is None
     assert window.undo() and window.document == doc_hid
 
-    # 4) グラフを隠して戻すとキャッシュから即復活(追加依頼 0)。キャッシュが空なら頼み直す
+    # 4) グラフを隠して戻すとキャッシュから即復活(追加依頼 0)。キャッシュが空でも、保存用の絵から出す。それも無ければ頼み直す
     row_g1 = panel.row_for("g1")
     assert row_g1 is not None
     req_before = len(stub.requests)
@@ -535,6 +535,7 @@ def test_hidden_group_move_graph_unhide_arrow_delete_and_hide_all(qapp) -> None:
     # キャッシュを空にして隠し→表示すると頼み直す
     QTest.mouseClick(row_g1.eye_button, Qt.MouseButton.LeftButton)
     window.graph_controller.cache.clear()
+    window.graph_controller._kept.clear()
     QTest.mouseClick(row_g1.eye_button, Qt.MouseButton.LeftButton)
     QApplication.processEvents()
     assert len(stub.requests) == req_before + 1

@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from collections.abc import Iterable
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, Signal
@@ -11,13 +12,13 @@ from PySide6.QtGui import QImage
 
 from folica.model.document import Document, Graph, Id, Page
 from folica.model.geometry import Rect
+from folica.model.renders import KeptRender, RenderKey, project_digest
 from folica.render.base import GraphRenderer, RenderRequest, RenderResult
 from folica.ui.canvas.graph_item import GraphVisual
 from folica.ui.graph_cache import (
     DEFAULT_CACHE_MAX_BYTES,
     CachedGraphRender,
     GraphRenderCache,
-    RenderCacheKey,
     make_cache_key,
 )
 
@@ -81,13 +82,14 @@ class _ItemRenderState:
     frames: tuple[Rect, ...]
     last_request: RenderRequest | None
     project_id: Id
-    cache_key: RenderCacheKey | None
+    cache_key: RenderKey | None
 
 
 class GraphController(QObject):
     """GraphRenderer と PageCanvasView の間に立ち、非同期描画と 256 MB キャッシュを管理する。"""
 
     visuals_updated = Signal()
+    versions_mixed = Signal(str, str)  # 今描いた Graphica の版、ほかのグラフを描いた版
 
     def __init__(
         self,
@@ -109,9 +111,13 @@ class GraphController(QObject):
         self._closed = False
         self._pending: dict[Id, tuple[int, RenderRequest]] = {}
         self._item_states: dict[Id, _ItemRenderState] = {}
+        self._kept: dict[RenderKey, KeptRender] = {}  # ファイルに入れる絵。画面用のキャッシュと違い、使っている間は捨てない
+        self._last: dict[Id, RenderKey] = {}  # 要素ごとの、最後に描けた絵
+        self._told_version = ""
 
         self._renderer.rendered.connect(self._on_rendered)
         self._renderer.failed.connect(self._on_failed)
+        self._renderer.pdf_ready.connect(self._on_pdf)
         self._view.set_graph_providers(self.visual_for, self.frames_for_page)
 
     @property
@@ -150,9 +156,13 @@ class GraphController(QObject):
                 result[item.id] = adjusted
         return result
 
-    def reset(self) -> None:
-        """別の図を開いた・新規作成したときに進行中の頼みと表示状態をリセットする。"""
+    def reset(self, kept: Iterable[KeptRender] = ()) -> None:
+        """別の図を開いた・新規作成したときに進行中の頼みと表示状態をリセットする。kept は、ファイルに入っていた絵。"""
         self._generation += 1
+        self._kept, self._last, self._told_version = {}, {}, ""
+        for render in kept:
+            self._kept[render.key] = render
+            self._last[render.item] = render.key
         self._pending.clear()
         self._item_states.clear()
 
@@ -162,22 +172,65 @@ class GraphController(QObject):
             return
         self._closed = True
         self._pending.clear()
-        for signal, slot in ((self._renderer.rendered, self._on_rendered), (self._renderer.failed, self._on_failed)):
+        for signal, slot in ((self._renderer.rendered, self._on_rendered), (self._renderer.failed, self._on_failed),
+                             (self._renderer.pdf_ready, self._on_pdf)):
             try:
                 signal.disconnect(slot)
             except (RuntimeError, TypeError):
                 pass
+
+    def kept_for(self, doc: Document) -> tuple[KeptRender, ...]:
+        """doc と一緒に保存する絵。今の大きさの絵がまだ無ければ、同じグラフの最後の絵。"""
+        found: list[KeptRender] = []
+        for page in doc.pages:
+            for item in page.items:
+                if isinstance(item, Graph) and (render := self._kept_of(doc, item)) is not None:
+                    found.append(replace(render, item=item.id))
+        return tuple(found)
+
+    def _kept_of(self, doc: Document, graph: Graph) -> KeptRender | None:
+        request = _build_request(doc, graph)
+        if request is None:
+            return None
+        if (render := self._kept.get(make_cache_key(request))) is not None:
+            return render
+        last = self._kept.get(self._last[graph.id]) if graph.id in self._last else None
+        return last if last is not None and last.key[0] == project_digest(request.project) else None
+
+    def _forget_unused(self, doc: Document) -> None:
+        """大きさを何度も変えても、古い絵がたまり続けないようにする。"""
+        graphs = [item for page in doc.pages for item in page.items if isinstance(item, Graph)]
+        if len(self._kept) > 2 * len(graphs) + 20:
+            self._kept = {render.key: render for g in graphs if (render := self._kept_of(doc, g)) is not None}
+
+    def _show_kept(self, req: RenderRequest, render: KeptRender) -> CachedGraphRender | None:
+        """ファイルに入っていた絵を、画面用にする。読めない絵は忘れて、描き直す。"""
+        image = QImage()
+        if not image.loadFromData(render.image, "PNG") or image.isNull():
+            self._kept.pop(render.key, None)
+            return None
+        result = RenderResult(req, render.image, render.pdf, render.frames, render.notice, render.graphica)
+        token, self._next_token = self._next_token, self._next_token + 1
+        size = len(render.image) + int(image.sizeInBytes())
+        return CachedGraphRender(result=result, image=image, token=token, frames=_parse_frames(render.frames), size_bytes=size)
+
+    def _on_pdf(self, request: object, pdf: bytes) -> None:
+        if self._closed or not isinstance(request, RenderRequest):
+            return
+        key = make_cache_key(request)
+        if (render := self._kept.get(key)) is not None:
+            self._kept[key] = replace(render, pdf=bytes(pdf))
 
     def _current_page(self) -> Page | None:
         if self._document is None or self._page_id is None:
             return None
         return next((p for p in self._document.pages if p.id == self._page_id), None)
 
-    def _visible_protected_keys(self) -> set[RenderCacheKey]:
+    def _visible_protected_keys(self) -> set[RenderKey]:
         page = self._current_page()
         if page is None or self._document is None:
             return set()
-        keys: set[RenderCacheKey] = set()
+        keys: set[RenderKey] = set()
         for item in page.items:
             if not isinstance(item, Graph) or item.hidden:
                 continue
@@ -215,7 +268,11 @@ class GraphController(QObject):
                 continue
             key = make_cache_key(req)
             cached = self._cache.get(key)
+            if cached is None and key in self._kept and (cached := self._show_kept(req, self._kept[key])) is not None:
+                self._cache.put(key, cached, protected_keys=self._visible_protected_keys() | {key})
             if cached is not None:
+                if key in self._kept:
+                    self._last[graph.id] = key
                 self._pending.pop(graph.id, None)
                 self._item_states[graph.id] = _ItemRenderState(
                     visual=GraphVisual(image=cached.image, token=cached.token, notice=cached.result.notice),
@@ -239,6 +296,9 @@ class GraphController(QObject):
             if prev is not None and prev.project_id == graph.project and prev.visual.image is not None:
                 visual = GraphVisual(image=prev.visual.image, token=prev.visual.token, pending=True, error=None)
                 source_size, frames, keep_key = prev.source_size, prev.frames, prev.cache_key
+            elif prev is None and (old := self._kept_of(doc, graph)) is not None and (shown := self._show_kept(req, old)) is not None:
+                visual = GraphVisual(image=shown.image, token=shown.token, pending=True)
+                source_size, frames, keep_key = (old.key[1], old.key[2]), shown.frames, None
             else:
                 visual = GraphVisual(image=None, token=0, pending=True, error=None)
                 source_size, frames, keep_key = None, (), None
@@ -255,6 +315,7 @@ class GraphController(QObject):
             to_request.append(req)
 
         self._cache.evict_unused(self._visible_protected_keys())
+        self._forget_unused(doc)
 
         if to_request:
             self._in_sync = True
@@ -311,9 +372,24 @@ class GraphController(QObject):
             cache_key=key,
         )
         self._cache.put(key, entry, protected_keys=self._visible_protected_keys() | {key})
+        self._kept[key] = KeptRender(req.item_id, key, result.graphica, result.frames, result.notice, result.image, result.pdf)
+        self._last[req.item_id] = key
+        if result.pdf is None:
+            self._renderer.request_pdf(req)
+        self._tell_mixed_versions(result.graphica)
         if not self._in_sync:
             self._view.refresh_graph_visuals()
             self.visuals_updated.emit()
+
+    def _tell_mixed_versions(self, version: str) -> None:
+        """開いただけでは描き直さないので、1つだけ新しい版の絵になることがある。"""
+        if not version or version == self._told_version or self._document is None:
+            return
+        for render in self.kept_for(self._document):
+            if render.graphica and render.graphica != version:
+                self._told_version = version
+                self.versions_mixed.emit(version, render.graphica)
+                return
 
     def _on_failed(self, request: object, reason: str) -> None:
         if not isinstance(request, RenderRequest):

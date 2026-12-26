@@ -41,7 +41,8 @@ class _Job:
     id: int
     request: RenderRequest
     project_path: str
-    png_path: str
+    output: str
+    output_path: str
     dropped: bool = False  # 新しい頼みが来た。返事は捨てる
 
 
@@ -66,6 +67,7 @@ class GraphicaRenderer(GraphRenderer):
         self._worker: WorkerProcess | None = None
         self._hello: Hello | None = None
         self._waiting: dict[Id, RenderRequest] = {}
+        self._pdf_waiting: dict[Id, RenderRequest] = {}  # 見せる絵が全部できてから作る
         self._tries: dict[Id, int] = {}
         self._job: _Job | None = None
         self._next_id = 1
@@ -81,14 +83,21 @@ class GraphicaRenderer(GraphRenderer):
             return
         self._waiting.pop(request.item_id, None)
         self._waiting[request.item_id] = request
+        self._pdf_waiting.pop(request.item_id, None)
         self._tries.pop(request.item_id, None)
         if self._job is not None and self._job.request.item_id == request.item_id:
             self._job.dropped = True
         self._pump_later()
 
+    def request_pdf(self, request: RenderRequest) -> None:
+        if not self._closed and request.item_id not in self._waiting:
+            self._pdf_waiting[request.item_id] = request
+            self._pump_later()
+
     def close(self) -> None:
         self._closed = True
         self._waiting.clear()
+        self._pdf_waiting.clear()
         self._pump_timer = self._kill(self._pump_timer)
         self._finish_job()
         self._stop_worker()
@@ -104,7 +113,7 @@ class GraphicaRenderer(GraphRenderer):
             job = self._finish_job()
             self._stop_worker()
             self._pump_later()
-            if job is not None and not job.dropped:
+            if job is not None and not job.dropped and job.output == "png":
                 self.failed.emit(job.request, TOO_SLOW)
 
     def _kill(self, timer_id: int) -> int:
@@ -117,7 +126,7 @@ class GraphicaRenderer(GraphRenderer):
             self._pump_timer = self.startTimer(0)
 
     def _pump(self) -> None:
-        if self._closed or self._job is not None or not self._waiting:
+        if self._closed or self._job is not None or not (self._waiting or self._pdf_waiting):
             return
         if self._worker is None:
             try:
@@ -133,37 +142,38 @@ class GraphicaRenderer(GraphRenderer):
             return
         if self._hello is None:
             return
-        item_id = next(iter(self._waiting))
-        request = self._waiting.pop(item_id)
+        output, line = ("png", self._waiting) if self._waiting else ("pdf", self._pdf_waiting)
+        request = line.pop(next(iter(line)))
         if (request.font_pt is not None or request.font is not None) and FEATURE_FONT not in self._hello.features:
             self._fail(request, NO_FONT)  # 黙って違う大きさの文字で描かない
             return
-        job = self._write_job(request)
+        job = self._write_job(request, output)
         if job is None:
-            self._fail(request, NO_WORK_FILE)
+            if output == "png":
+                self._fail(request, NO_WORK_FILE)
             return
         self._job = job
         self._job_timer = self.startTimer(self._job_timeout_ms)
         self._worker.send(render_line(
-            job.id, job.project_path, (request.width, request.height), {"png": job.png_path},
+            job.id, job.project_path, (request.width, request.height), {output: job.output_path},
             dpi=render_dpi(request.width, request.height), font_pt=request.font_pt, font=request.font,
         ))
 
-    def _write_job(self, request: RenderRequest) -> _Job | None:
+    def _write_job(self, request: RenderRequest, output: str) -> _Job | None:
         if self._folder is None:
             self._folder = QTemporaryDir()
         if not self._folder.isValid():
             self._folder = None
             return None
         job_id, self._next_id = self._next_id, self._next_id + 1
-        project, png = (os.path.join(self._folder.path(), f"{job_id}{suffix}") for suffix in (".gra", ".png"))
+        project, target = (os.path.join(self._folder.path(), f"{job_id}.{suffix}") for suffix in ("gra", output))
         try:
             with open(project, "wb") as f:
                 f.write(request.project.data)
         except OSError:
             _remove(project)
             return None
-        return _Job(job_id, request, project, png)
+        return _Job(job_id, request, project, output, target)
 
     def _fail(self, request: RenderRequest, reason: str) -> None:
         self._tries.pop(request.item_id, None)
@@ -175,7 +185,7 @@ class GraphicaRenderer(GraphRenderer):
         self._job_timer = self._kill(self._job_timer)
         if job is not None:
             _remove(job.project_path)
-            _remove(job.png_path)
+            _remove(job.output_path)
         return job
 
     def _stop_worker(self) -> None:
@@ -190,18 +200,22 @@ class GraphicaRenderer(GraphRenderer):
 
     def _on_message(self, message: Rendered | WorkerError) -> None:
         job = self._job
-        if job is None or message.id != job.id or (isinstance(message, Rendered) and message.output != "png"):
+        if job is None or message.id != job.id or (isinstance(message, Rendered) and message.output != job.output):
             return
         request, image = job.request, b""
         if isinstance(message, Rendered) and not job.dropped:
             try:
-                with open(job.png_path, "rb") as f:
+                with open(job.output_path, "rb") as f:
                     image = f.read()
             except OSError:
                 pass
         self._finish_job()
         self._pump_later()
         if job.dropped:
+            return
+        if job.output == "pdf":
+            if image:
+                self.pdf_ready.emit(request, image)
             return
         if isinstance(message, WorkerError):
             self._fail(request, reason_for(message.code))
@@ -212,14 +226,15 @@ class GraphicaRenderer(GraphRenderer):
         else:
             self._tries.pop(request.item_id, None)
             notice = notice_for(message.warnings)
-            self.rendered.emit(RenderResult(request=request, image=image, pdf=None, frames=message.frames_mm, notice=notice))
+            graphica = self._hello.graphica if self._hello is not None else ""
+            self.rendered.emit(RenderResult(request, image, None, message.frames_mm, notice, graphica))
 
     def _on_gone(self, reason: str) -> None:
         connected = self._hello is not None
         job = self._finish_job()
         self._stop_worker()
         if connected:
-            if job is not None and not job.dropped:
+            if job is not None and not job.dropped and job.output == "png":
                 request = job.request
                 tries = self._tries.get(request.item_id, 1)
                 if tries >= MAX_TRIES:  # 同じグラフで続けて落ちる
@@ -234,6 +249,7 @@ class GraphicaRenderer(GraphRenderer):
     def _give_up(self, reason: str) -> None:
         """つながらない相手を起動し続けない。次に頼まれたら、もう一度試す。"""
         waiting, self._waiting = list(self._waiting.values()), {}
+        self._pdf_waiting.clear()
         for request in waiting:
             self._fail(request, reason)
         if reason != self._told:

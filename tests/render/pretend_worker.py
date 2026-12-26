@@ -61,12 +61,13 @@ while socket.state() == QLocalSocket.LocalSocketState.ConnectedState:
         if order.startswith("error:"):
             send(json.dumps({"type": "error", "id": job["id"], "code": order[6:], "message": "x"}).encode())
             continue
+        (output, target), = job["outputs"].items()
         if order != "no-image":
-            with open(job["outputs"]["png"], "wb") as f:
+            with open(target, "wb") as f:
                 f.write(b"PNG " + order.encode())
         send(b'{"type": "news", "from": "newer version"}')
         size = [job["size_mm"][0] + (5 if order == "big" else 0), job["size_mm"][1]]
-        answer = {"type": "rendered", "id": job["id"], "output": "png", "size_mm": size, "frames_mm": [[1, 2, 30, 20.5]]}
+        answer = {"type": "rendered", "id": job["id"], "output": output, "size_mm": size, "frames_mm": [[1, 2, 30, 20.5]]}
         if order == "warn":
             answer["warnings"] = [{"code": "glyph_missing", "message": "x"}]
         send(json.dumps(answer).encode())

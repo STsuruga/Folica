@@ -250,3 +250,28 @@ def test_warnings_become_a_notice(case) -> None:
 def test_only_very_large_graphs_are_drawn_coarser() -> None:
     assert graphica.render_dpi(338.7, 190.5) == 300
     assert graphica.render_dpi(5000.0, 10.0) * 5000.0 / 25.4 <= graphica.MAX_SIDE_PX
+
+
+def test_pdf_is_made_after_all_pictures_and_is_dropped_by_a_new_request(case) -> None:
+    c = case()
+    pdfs: list[tuple[str, bytes]] = []
+    c.renderer.pdf_ready.connect(lambda r, data: pdfs.append((r.project.data.decode(), data)))
+    c.renderer.request_pdf(_ask("one", "a"))
+    c.renderer.request_pdf(_ask("old", "b"))
+    c.renderer.request(_ask("new", "b"))
+    c.wait(1)
+    c.until(lambda: pdfs)
+    assert c.done == [("b", b"PNG new")] and pdfs == [("one", b"PNG one")]
+    assert [line.split()[1] for line in c.lines() if line.startswith("job")] == ["new", "one"]
+
+
+@pytest.mark.parametrize("order", ["crash", "error:render_failed"])
+def test_a_failed_pdf_is_quiet_and_does_not_stop_the_rest(case, order) -> None:
+    c = case()
+    c.renderer.request(_ask("ok", "first"))
+    c.wait(1)
+    c.renderer.request_pdf(_ask(order, "bad"))
+    c.until(lambda: any(order in line for line in c.lines()))
+    c.renderer.request(_ask("ok", "good"))
+    c.wait(2)
+    assert not c.failed and c.done[-1] == ("good", b"PNG ok")
