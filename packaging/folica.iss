@@ -52,9 +52,6 @@ Root: HKA; Subkey: "Software\Classes\Folica.Document\DefaultIcon"; ValueType: st
 Root: HKA; Subkey: "Software\Classes\Folica.Document\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\Folica.exe"" ""%1"""; Tasks: fileassoc
 Root: HKA; Subkey: "Software\Classes\.fol"; ValueType: string; ValueName: ""; ValueData: "Folica.Document"; Flags: uninsdeletevalue; Tasks: fileassoc
 Root: HKA; Subkey: "Software\Classes\.fol\OpenWithProgids"; ValueType: string; ValueName: "Folica.Document"; ValueData: ""; Flags: uninsdeletevalue; Tasks: fileassoc
-; 前の拡張子のファイルも開けるようにしておく
-Root: HKA; Subkey: "Software\Classes\.folica"; ValueType: string; ValueName: ""; ValueData: "Folica.Document"; Flags: uninsdeletevalue; Tasks: fileassoc
-Root: HKA; Subkey: "Software\Classes\.folica\OpenWithProgids"; ValueType: string; ValueName: "Folica.Document"; ValueData: ""; Flags: uninsdeletevalue; Tasks: fileassoc
 
 ; Graphica の「Folica に送る」が見る(docs/receive-protocol.md)
 Root: HKA; Subkey: "Software\Folica"; Flags: uninsdeletekeyifempty

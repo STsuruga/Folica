@@ -22,7 +22,6 @@ FORMAT_VERSION = 9  # 2 は、グラフの最後の絵(renders/)が入ったも�
 # 4 は、同期を切ったグラフがあるもの。5 は、画像があるもの。6 は、シートが2枚以上のタブがあるもの。
 # 7 は、図形の細かい見た目、8 は、方向線のある曲線、9 は、余白があるもの。書くときは、要る番号だけを使う
 SUFFIX = ".fol"
-SUFFIXES = (SUFFIX, ".folica")  # 前の拡張子のファイルも、同じ中身。名前は勝手に変えない
 MAX_UNCOMPRESSED_BYTES = 2 * 1024 * 1024 * 1024  # 2 GB
 _READ_CHUNK_SIZE = 1024 * 1024
 _META_ENTRY, _PROJECTS_PREFIX, _PROJECT_SUFFIX = "folica.json", "projects/", ".gra"

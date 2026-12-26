@@ -11,7 +11,7 @@ from PIL import Image
 import folica
 from folica import __main__ as entry
 from folica import receive
-from folica.model.storage import SUFFIXES
+from folica.model.storage import SUFFIX
 from folica.self_check import run
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,12 +39,12 @@ def test_installer_waits_for_the_running_app_and_keeps_the_users_files() -> None
     assert "[UninstallDelete]" not in text and "localappdata" not in text.lower(), "自動保存の控えには触らない"
 
 
-def test_installer_opens_both_the_new_and_the_former_files() -> None:
+def test_installer_opens_only_fol_files() -> None:
     text = (ROOT / "packaging" / "folica.iss").read_text(encoding="utf-8-sig")
-    assert SUFFIXES == (".fol", ".folica")
-    for suffix in SUFFIXES:
-        assert f'Subkey: "Software\\Classes\\{suffix}"; ValueType: string; ValueName: ""; ValueData: "Folica.Document"' in text
-        assert f'Subkey: "Software\\Classes\\{suffix}\\OpenWithProgids"' in text
+    assert SUFFIX == ".fol"
+    assert f'Subkey: "Software\\Classes\\{SUFFIX}"; ValueType: string; ValueName: ""; ValueData: "Folica.Document"' in text
+    assert f'Subkey: "Software\\Classes\\{SUFFIX}\\OpenWithProgids"' in text
+    assert "Classes\\.folica" not in text
 
 
 def test_installer_tells_graphica_where_folica_is() -> None:

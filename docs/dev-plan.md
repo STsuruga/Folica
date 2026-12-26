@@ -152,7 +152,7 @@ Document       pages; projects: Mapping[Id, Project]
 - `font_pt` と `font` が `None` なら「Graphica で決めたまま」。
 - まとまりは同じ `group` を持つもの同士。まとまりの中のまとまりは作らない。まとまりを含めてまとめ直したら、1つのまとまりになる。
 
-### 保存の形(`.fol`。前の `.folica` も同じ中身)
+### 保存の形(`.fol`)
 
 zip。A では `folica.json` と `projects/` だけを入れる(`renders/` と `preview.png` は C で足す)。
 
