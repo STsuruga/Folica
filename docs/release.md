@@ -39,11 +39,12 @@ Graphica v2.11.0 には、Folica のグラフを描く機能も、起動時の�
 
 ## 知らせる
 
-- [ ] サイト、Wiki、両方のダウンロードが開けることを確かめ、Graphica の側に知らせる
-- [ ] Graphica の側が、起動時に出る紹介を出す(Graphica の `docs/dev/STARTUP_NOTICES.md` の手順。文と画像は、出す前にユーザーに見せる)。「次回から表示しない」に印を付けずに閉じた人には、次の起動でも出す(ユーザーの決定)
+- [x] サイト、Wiki、両方のダウンロードが開けることを確かめ、Graphica の側に知らせる
+- [x] Graphica の側が、起動時に出る紹介を出す(Graphica の `docs/dev/STARTUP_NOTICES.md` の手順。文と画像は、出す前にユーザーに見せる)。「次回から表示しない」に印を付けずに閉じた人には、次の起動でも出す(ユーザーの決定)
 
 ## 後から直すとき
 
+- **2027-02-27 まで、サイトの URL と `images/poster.png` の場所を変えない。** Graphica の起動時の紹介が使っている。変えるときは、先に Graphica の側に知らせる
 - サイト: `docs/site/` を直して `main` に入れると、自動で出る
 - Wiki: `docs/wiki/` を直してから、`Folica.wiki.git` に送る。GitHub の画面では直さない
 - 画面が変わったら `scripts/make_site_images.py` で画像を全部作り直す。紹介の一枚絵 `poster.png` は `scripts/make_poster.py`。描く機能のある Graphica が要る
