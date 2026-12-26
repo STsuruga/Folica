@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QButtonGroup,
     QCheckBox,
     QDialog,
     QFrame,
@@ -96,6 +97,7 @@ class CopyWayDialog(_Dialog):
         super().__init__(COPY_TITLE, parent)
         self.add_heading(COPY_TITLE)
         self.body.addWidget(_small(f"{what}をコピーします。"))
+        self._group = QButtonGroup(self)  # カードが別々でも、1つだけ選べるように
         self.shapes_radio = self._option("直せる図形", "貼った後に、文字や線を PowerPoint で直せます")
         self.picture_radio = self._option("図", "グラフの見た目は変わりませんが、グラフの中は直せません")
         self.shapes_radio.setChecked(True)
@@ -104,17 +106,11 @@ class CopyWayDialog(_Dialog):
     def _option(self, title: str, text: str) -> QRadioButton:
         card, layout = _card()
         radio = QRadioButton(title)
-        # カードが別々だと、ほかの丸を選んでも外れないので、自分で外す
-        radio.setAutoExclusive(False)
-        radio.clicked.connect(lambda _checked=False, chosen=radio: self._choose(chosen))
+        self._group.addButton(radio)
         layout.addWidget(radio)
         layout.addWidget(_small(text, 22))
         self.body.addWidget(card)
         return radio
-
-    def _choose(self, chosen: QRadioButton) -> None:
-        for radio in (self.shapes_radio, self.picture_radio):
-            radio.setChecked(radio is chosen)
 
 
 class WaitDialog(_Dialog):

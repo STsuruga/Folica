@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 from PySide6.QtCore import Qt
@@ -24,20 +25,35 @@ from PySide6.QtWidgets import (
 
 from .file_ops import ask_overwrite
 
-PDF_FILE_FILTER = "PDF ファイル (*.pdf);;すべてのファイル (*.*)"
+DPIS = (300, 600, 1200)
+# 形ごとの、保存先を選ぶ画面での種類。初めの拡張子が、書かなかったときに付くもの
+FILE_KINDS: dict[str, tuple[tuple[str, tuple[str, ...]], ...]] = {
+    "pdf": (("PDF ファイル", (".pdf",)),),
+    "raster": (("PNG ファイル", (".png",)), ("TIFF ファイル", (".tif", ".tiff"))),
+    "svg": (("SVG ファイル", (".svg",)),),
+    "pptx": (("PowerPoint のファイル", (".pptx",)),),
+}
 VECTOR_DATA_NOTE = (
-    "PDF と SVG には、線の元になった点の座標が残ります。"
+    "PDF・SVG・PowerPoint のファイルには、線の元になった点の座標が残ります。"
     "データを渡したくないときは TIFF か PNG を選んでください。"
 )
 
 
+@dataclass(frozen=True)
+class ExportChoice:
+    """format は FILE_KINDS の名前。dpi は raster だけで使う。"""
+
+    format: str
+    dpi: int = 600
+
+
 def format_progress_text(done: int, total: int) -> str:
-    """グラフの PDF を待つ間の案内文を返す。"""
+    """グラフを待つ間の案内文を返す。"""
     return f"グラフを描いています({done}/{total})"
 
 
 class ExportDialog(QDialog):
-    """書き出す形を選ぶ画面。今回動くのは PDF だけ。"""
+    """書き出す形を選ぶ画面。"""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -60,7 +76,7 @@ class ExportDialog(QDialog):
             layout, 0, "pdf", "PDF", "論文の投稿に。線と文字はくっきりしたまま", enabled=True, checked=True,
         )
         self.raster_radio = self._add_option(
-            layout, 1, "raster", "TIFF / PNG", "画素で出します（まだ作っていません）", enabled=False, checked=False,
+            layout, 1, "raster", "TIFF / PNG", "画素で出します。背景は白になります", enabled=True, checked=False,
         )
 
         dpi_row = QHBoxLayout()
@@ -68,20 +84,23 @@ class ExportDialog(QDialog):
         dpi_row.setSpacing(8)
         dpi_label = QLabel("解像度")
         dpi_label.setProperty("role", "fieldLabel")
-        dpi_label.setEnabled(False)
         self.dpi_combo = QComboBox()
-        self.dpi_combo.addItems(["300 dpi", "600 dpi", "1200 dpi"])
+        for dpi in DPIS:
+            self.dpi_combo.addItem(f"{dpi} dpi", dpi)
         self.dpi_combo.setCurrentText("600 dpi")
-        self.dpi_combo.setEnabled(False)
+        for widget in (dpi_label, self.dpi_combo):
+            widget.setEnabled(False)
+            self.raster_radio.toggled.connect(widget.setEnabled)
         dpi_row.addWidget(dpi_label)
         dpi_row.addWidget(self.dpi_combo, stretch=1)
         layout.addLayout(dpi_row)
 
         self.svg_radio = self._add_option(
-            layout, 2, "svg", "SVG", "ほかの作図ソフトで続きを描くとき（まだ作っていません）", enabled=False, checked=False,
+            layout, 2, "svg", "SVG",
+            "ほかの作図ソフトで続きを描くとき。書体が無い PC では、文字が別の書体で出ます", enabled=True, checked=False,
         )
         self.pptx_radio = self._add_option(
-            layout, 3, "pptx", "PowerPoint のファイル", "コピーして貼る代わりに（まだ作っていません）", enabled=False, checked=False,
+            layout, 3, "pptx", "PowerPoint のファイル", "コピーして貼る代わりに", enabled=True, checked=False,
         )
 
         note_card = QFrame()
@@ -153,13 +172,14 @@ class ExportDialog(QDialog):
         return radio
 
     def selected_format(self) -> str:
-        """選ばれている形(現在は "pdf")を返す。"""
-        checked_id = self._group.checkedId()
-        return self._formats.get(checked_id, "pdf")
+        return self._formats.get(self._group.checkedId(), "pdf")
+
+    def choice(self) -> ExportChoice:
+        return ExportChoice(self.selected_format(), self.dpi_combo.currentData())
 
 
 class ExportWaitDialog(QDialog):
-    """グラフの PDF がそろうまで待つ画面。"""
+    """グラフがそろうまで待つ画面。"""
 
     def __init__(
         self,
@@ -258,24 +278,28 @@ class ExportNoticeDialog(QDialog):
         layout.addLayout(btn_row)
 
 
-def choose_export_format(parent: QWidget | None) -> str | None:
-    """形を選ぶ画面を出し、決定された形("pdf")を返す。やめたら None。"""
+def choose_export_format(parent: QWidget | None) -> ExportChoice | None:
+    """形を選ぶ画面を出す。やめたら None。"""
     dialog = ExportDialog(parent)
     accepted = dialog.exec() == QDialog.DialogCode.Accepted
-    chosen = dialog.selected_format() if accepted else None
+    chosen = dialog.choice() if accepted else None
     dialog.deleteLater()
     return chosen
 
 
-def choose_pdf_save_path(parent: QWidget | None, default_path: Path) -> Path | None:
-    """PDF の保存先を選ぶ。拡張子が無ければ .pdf を補い、既存ファイルがあれば上書きを確認する。"""
-    selected, _ = QFileDialog.getSaveFileName(parent, "PDF に書き出す", str(default_path), PDF_FILE_FILTER)
+def choose_export_path(parent: QWidget | None, default_path: Path, export_format: str) -> Path | None:
+    """保存先を選ぶ。拡張子が無ければ選んだ種類のものを補い、既存ファイルがあれば上書きを確認する。"""
+    kinds = {f"{name} ({' '.join(f'*{e}' for e in ends)})": ends for name, ends in FILE_KINDS[export_format]}
+    selected, chosen = QFileDialog.getSaveFileName(parent, "書き出す", str(default_path), ";;".join(kinds))
     if not selected:
         return None
     target = Path(selected)
-    if target.suffix.lower() == ".pdf":
+    ends, suffix = kinds.get(chosen, next(iter(kinds.values()))), target.suffix.lower()
+    # 種類だけを選び直しても、名前の終わりは初めのまま返ってくる。そのときは選んだ種類に合わせる
+    if suffix in ends or (suffix != default_path.suffix.lower() and any(suffix in e for e in kinds.values())):
         return target
-    target = target.with_name(f"{target.name}.pdf")
+    known = suffix == default_path.suffix.lower()
+    target = target.with_suffix(ends[0]) if known else target.with_name(f"{target.name}{ends[0]}")
     return target if not target.exists() or ask_overwrite(parent, target) else None
 
 
