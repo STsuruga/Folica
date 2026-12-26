@@ -40,7 +40,8 @@ A に入れないものは、試しで難しさが分かっている所(別の�
 | テスト | pytest。画面の操作は `PySide6.QtTest` |
 | 点検 | ruff(1行 140 字まで) |
 | A で足してよい部品 | 上の3つだけ。ほかが要るときは、入れる前にユーザーに聞く |
-| D で使う部品 | python-pptx、lxml、Pillow、pywin32(Windows だけ)。`powerpoint/` の中だけで使う |
+| D で使う部品 | python-pptx、lxml、pywin32(Windows だけ)。`powerpoint/` の中だけで使う(lxml は、SVG を組み立てる `export/` でも使う) |
+| 画像に使う部品 | Pillow。`powerpoint/` と、画像の読み込みと加工、PNG・TIFF の書き出しで使う(2026-12-26 にユーザーが了承) |
 | C4 で使う部品 | pypdf(BSD-3)。`export/` の中だけで使う(2026-12-26 にユーザーが了承) |
 | E4 で使う道具 | PyInstaller と Inno Setup 6。配布用のファイルを作るときだけ使う(2026-12-26 にユーザーが了承) |
 
@@ -67,6 +68,8 @@ src/folica/
     graph_edit.py      Graphica で直すための作業用ファイル(C3)
     renders.py         グラフの最後の絵(C2)
     sync.py            同じグラフの同期を切る・入れる(F)
+    picture.py         画像の切り抜きとスケールバーの計算(F)
+    image_data.py      画像を読み、設定どおりの見た目にする(F)
   render/
     base.py            グラフを描く人の口(GraphRenderer)
     fake.py            仮の絵を描く人
@@ -85,6 +88,8 @@ src/folica/
     graph_svgs.py                                     グラフの SVG を集める(D・E1)
     share_controller.py                               データを抜いた写しを保存する(E3。中身は model/share.py)
     sync_controller.py  inspector/sync_card.py         グラフの同期の画面(F)
+    picture_controller.py  image_view.py               画像を置く、切り抜く、消す色を選ぶ(F)
+    inspector/picture_cards.py  canvas/picture_item.py  画像の設定と、描き方(F)
     canvas/  view.py  items.py  overlay.py  text_layout.py  text_edit.py  text_buffer.py  text_input.py  text_marks.py  text_breaks.py
     text_bar.py  text_bar_controller.py  symbols.py      文字を打つときの小さな帯と、特殊文字
     tools/   base.py(道具の共通の形)  select.py  shape.py  arrow.py  curve.py  text.py  direct.py  graph.py

@@ -14,7 +14,8 @@ from typing import TYPE_CHECKING, Protocol
 from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import QApplication
 
-from folica.model.document import Document, Graph, Id, Page, Text
+from folica.model.document import Document, Graph, Id, Page, Picture, Text
+from folica.model.picture import CHANGED_NOTE
 from folica.model.renders import RenderKey, render_key
 from folica.render.base import NO_DATA, RenderRequest
 from folica.ui.canvas.text_layout import measure_text_size_mm
@@ -442,9 +443,12 @@ class ExportController(QObject):
         self._fail_session(session, graphs[0].name, reason)
 
     def _collect_notices(self, session: _ExportSession) -> tuple[tuple[str, str], ...]:
+        notices = [
+            (i.name or "画像", CHANGED_NOTE) for i in session.page.items
+            if isinstance(i, Picture) and not i.hidden and i.clear_color is not None and session.choice.format != "pptx"
+        ]  # PowerPoint の分は、作った後の知らせに入る
         if session.choice.format in ("svg", "pptx"):
-            return self._svg_notices
-        notices: list[tuple[str, str]] = []
+            return (*self._svg_notices, *notices)
         controller = self._window.graph_controller
         for graph in session.visible_graphs:
             kept = controller.exact_kept(session.doc, graph)

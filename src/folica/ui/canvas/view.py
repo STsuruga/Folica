@@ -70,6 +70,7 @@ class PageCanvasView(QGraphicsView):
     tool_finished = Signal()  # 1つ描き終えた。窓が選択の道具に戻す
     graph_pick_requested = Signal()
     graph_open_requested = Signal(str)
+    image_pick_requested = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)

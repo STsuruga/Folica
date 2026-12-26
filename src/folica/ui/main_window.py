@@ -38,6 +38,7 @@ from .inspector import InspectorPanel
 from .inspector_controller import InspectorController
 from .layers_controller import LayersController
 from .page_tabs import AddPageDialog, PageTabBar
+from .picture_controller import PictureController
 from .powerpoint_controller import PowerPointController
 from .share_controller import ShareController
 from .shortcuts import handle_key
@@ -190,6 +191,7 @@ class MainWindow(_W.QMainWindow):
         self.graph_controller = GraphController(self._graph_renderer, self.canvas_view, parent=self)
         self.graph_controller.visuals_updated.connect(self.arrange.refresh_basis)
         self.graph_drop = GraphDropHandler(self)
+        self.pictures = PictureController(self)
         self.graph_edit = GraphEditController(self)
         self.canvas_view.zoom_changed.connect(self._on_zoom_changed)
         self.canvas_view.document_committed.connect(lambda d: self.apply_document(d, fit=False))

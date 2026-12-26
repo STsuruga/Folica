@@ -1,4 +1,4 @@
-"""ページ上の各要素(Graph/Text/Box/Arrow/Curve)を mm 座標の QGraphicsItem として描画する。"""
+"""ページ上の各要素(Graph/Text/Box/Arrow/Curve/Picture)を mm 座標の QGraphicsItem として描画する。"""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen, QPolygonF
 from PySide6.QtWidgets import QGraphicsItem, QStyleOptionGraphicsItem, QWidget
 
-from folica.model.document import Arrow, Box, Curve, Graph, Id, Item, Page, Stroke, Text
+from folica.model.document import Arrow, Box, Curve, Graph, Id, Item, Page, Picture, Stroke, Text
 from folica.model.geometry import (
     PT_TO_MM,
     Rect,
@@ -19,7 +19,9 @@ from folica.model.geometry import (
     curve_segments,
     item_bounds,
 )
+from folica.model.picture import scale_bar_shapes, visible_rect
 from folica.ui.canvas.graph_item import GraphVisual, draw_graph
+from folica.ui.canvas.picture_item import draw_picture
 from folica.ui.canvas.text_layout import layout_for_item, measure_text_size_mm
 
 ITEM_ID_ROLE = int(Qt.ItemDataRole.UserRole)
@@ -146,7 +148,7 @@ class _FolicaShapeItem(QGraphicsItem):
             pad = max(1.0, item.stroke.width_pt * PT_TO_MM)
             rect = curve_bounds(item.points, item.closed)
             return QRectF(rect.x, rect.y, rect.w, rect.h).adjusted(-pad, -pad, pad, pad)
-        rect = item_bounds(
+        rect = visible_rect(item) if isinstance(item, Picture) else item_bounds(
             item,
             items_by_id=self._items_by_id,
             text_sizes={item.id: self._text_size} if self._text_size is not None else None,
@@ -172,6 +174,10 @@ class _FolicaShapeItem(QGraphicsItem):
         item = self._item
         if isinstance(item, Graph):
             draw_graph(painter, item, self._graph_visual)
+        elif isinstance(item, Picture):
+            draw_picture(painter, item)
+            for part in scale_bar_shapes(item):
+                _draw_box(painter, part)
         elif isinstance(item, Box):
             _draw_box(painter, item)
         elif isinstance(item, Text):

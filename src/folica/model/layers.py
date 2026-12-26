@@ -7,7 +7,7 @@ from collections import Counter
 from collections.abc import Iterable
 from dataclasses import replace
 
-from folica.model.document import Arrow, Box, Curve, Document, Graph, Id, Item, Page, Text
+from folica.model.document import Arrow, Box, Curve, Document, Graph, Id, Item, Page, Picture, Text
 from folica.model.edit import delete_items, duplicate_items, get_page, reorder_items, replace_page, update_items
 
 _WHITESPACE_RE = re.compile(r"\s+")
@@ -389,6 +389,8 @@ def layer_icon_name(item: Item) -> str:
     """重ね順一覧の行頭に使うアイコン名を返す。"""
     if isinstance(item, Graph):
         return "chart-line"
+    if isinstance(item, Picture):
+        return "photo"
     if isinstance(item, Text):
         return "typography"
     if isinstance(item, Box):

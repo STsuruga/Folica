@@ -12,8 +12,9 @@ from PySide6.QtCore import QBuffer, QIODevice, QMarginsF, QRectF, QSizeF
 from PySide6.QtGui import QImage, QPageLayout, QPageSize, QPainter, QPdfWriter
 from PySide6.QtWidgets import QStyleOptionGraphicsItem
 
-from folica.model.document import MAX_PAGE_SIZE_MM, Arrow, Box, Curve, Graph, Id, Item, Page, Text
+from folica.model.document import MAX_PAGE_SIZE_MM, Arrow, Box, Curve, Graph, Id, Item, Page, Picture, Text
 from folica.model.geometry import PT_TO_MM
+from folica.model.image_data import ImageError
 from folica.ui.canvas.items import create_item_graphics
 from folica.ui.canvas.text_layout import measure_text_size_mm
 
@@ -88,8 +89,12 @@ def _render_items_layer_pdf(page: Page, items: Sequence[Item]) -> PageObject:
             # つながった矢印の相手(隠したものを含む)を画面と同じに引くため、ページ全体を渡す。
             gfx = create_item_graphics(item, page, text_size=text_size)
             painter.save()
-            gfx.paint(painter, option, None)
-            painter.restore()
+            try:
+                gfx.paint(painter, option, None)
+            except ImageError as exc:
+                raise ExportError(f"「{item.name}」: {exc}") from exc
+            finally:
+                painter.restore()
 
     return _draw_pdf_page(page.width, page.height, draw)
 
@@ -186,7 +191,7 @@ def build_page_pdf(page: Page, graph_pdfs: Mapping[Id, bytes]) -> bytes:
     for item in visible:
         if isinstance(item, Graph):
             loaded_graphs[item.id] = _load_graph_page(item, graph_pdfs)
-        elif not isinstance(item, (Box, Text, Arrow, Curve)):
+        elif not isinstance(item, (Box, Text, Arrow, Curve, Picture)):
             raise ExportError(f"「{item.name}」は PDF に書き出せない種類です。")
 
     page_w_pt = page.width * _MM_TO_PT

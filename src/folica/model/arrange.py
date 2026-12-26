@@ -9,7 +9,7 @@ from types import MappingProxyType
 from typing import Literal
 
 from folica.model.align import SnapGuide
-from folica.model.document import Arrow, Box, Curve, Document, Graph, Id, Item, Page, Text
+from folica.model.document import Arrow, Box, Curve, Document, Graph, Id, Item, Page, Picture, Text
 from folica.model.geometry import MIN_ITEM_SIZE_MM, Rect, resize_item, selection_bounds, union_rects
 
 AlignOp = Literal["l", "c", "r", "t", "m", "b", "dh", "dv", "sw", "sh"]
@@ -60,7 +60,7 @@ def _shift_item(item: Item, dx: float, dy: float) -> Item:
         return replace(item, x1=item.x1 + dx, y1=item.y1 + dy, x2=item.x2 + dx, y2=item.y2 + dy)
     if isinstance(item, Curve):
         return replace(item, points=tuple((px + dx, py + dy) for px, py in item.points))
-    if isinstance(item, (Graph, Text, Box)):
+    if isinstance(item, (Graph, Text, Box, Picture)):
         return replace(item, x=item.x + dx, y=item.y + dy)
     raise ValueError(f"要素「{item.name}」({item.id})は移動に対応していない種類です。")
 
@@ -235,14 +235,14 @@ def has_resizable_target(
     to_page: bool,
     ungrouped: bool = False,
 ) -> bool:
-    """幅・高さを変えられる対象(グラフ・四角・丸の単独単位)が候補に含まれるか判定する。"""
+    """幅・高さを変えられる対象(グラフ・四角・丸・画像の単独単位)が候補に含まれるか判定する。"""
     by_id = {item.id: item for item in page.items}
     candidates = units if to_page else units[1:]
     for unit in candidates:
         if len(unit) != 1:
             continue
         item = by_id.get(unit[0])
-        if isinstance(item, (Graph, Box)) and (ungrouped or item.group is None):
+        if isinstance(item, (Graph, Box, Picture)) and (ungrouped or item.group is None):
             return True
     return False
 
@@ -337,7 +337,7 @@ def _plan_match_size(
         if len(unit) != 1 or unit_is_locked(page, unit, ungrouped=ungrouped):
             continue
         item = by_id[unit[0]]
-        if not isinstance(item, (Graph, Box)) or (not ungrouped and item.group is not None):
+        if not isinstance(item, (Graph, Box, Picture)) or (not ungrouped and item.group is not None):
             continue
         urect = unit_rects[idx]
         margin_w = item.w - urect.w
@@ -411,7 +411,7 @@ def apply_arrange(doc: Document, page_id: Id, plan: ArrangePlan) -> Document:
     new_items: list[Item] = []
     for item in page.items:
         updated = item
-        if item.id in plan.sizes and isinstance(updated, (Graph, Box)):
+        if item.id in plan.sizes and isinstance(updated, (Graph, Box, Picture)):
             updated = resize_item(updated, plan.sizes[item.id])
         if item.id in plan.moves:
             dx, dy = plan.moves[item.id]

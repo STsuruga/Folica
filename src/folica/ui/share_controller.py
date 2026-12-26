@@ -11,6 +11,7 @@ from PySide6.QtCore import QObject
 from PySide6.QtWidgets import QButtonGroup, QDialog, QFileDialog, QRadioButton, QWidget
 
 from folica.model.document import Graph
+from folica.model.image_data import ImageError
 from folica.model.share import PictureMissing, without_data
 from folica.model.storage import StorageError, save_document
 
@@ -112,7 +113,7 @@ class ShareController(QObject):
                 f"ページ「{exc.page}」の「{exc.graph}」の絵が、まだ出ていません。そのページを開き、絵が出てから、もう一度やり直してください。",
             )
             return False
-        except StorageError as exc:
+        except (StorageError, ImageError) as exc:
             self.show_error(FAILED, str(exc))
             return False
         told = []

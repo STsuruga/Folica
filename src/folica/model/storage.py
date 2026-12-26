@@ -17,11 +17,12 @@ from folica import __version__
 from folica.model import document as dm
 from folica.model.renders import KeptRender
 
-FORMAT_VERSION = 4  # 2 は、グラフの最後の絵(renders/)が入ったもの。3 は、データを抜いたグラフがあるもの。
-# 4 は、同期を切ったグラフがあるもの。書くときは、要る番号だけを使う
+FORMAT_VERSION = 5  # 2 は、グラフの最後の絵(renders/)が入ったもの。3 は、データを抜いたグラフがあるもの。
+# 4 は、同期を切ったグラフがあるもの。5 は、画像があるもの。書くときは、要る番号だけを使う
 MAX_UNCOMPRESSED_BYTES = 2 * 1024 * 1024 * 1024  # 2 GB
 _READ_CHUNK_SIZE = 1024 * 1024
 _META_ENTRY, _PROJECTS_PREFIX, _PROJECT_SUFFIX = "folica.json", "projects/", ".gra"
+_IMAGE_ENTRY = re.compile(r"images/[0-9]{1,6}")
 _RENDER_ENTRY = re.compile(r"renders/[0-9]{1,6}\.(png|pdf)")
 _CORRUPT_HINT = "ファイルが壊れていないか確認してください。"
 
@@ -115,13 +116,32 @@ def _text_to_dict(text: dm.RichText) -> dict[str, Any]:
     return {"font": text.font, "size_pt": text.size_pt, "color": text.color, "align": text.align, "paragraphs": paragraphs}
 
 
-def _item_to_dict(item: dm.Item) -> dict[str, Any]:
+def _image_files(doc: dm.Document) -> dict[dm.ImageFile, int]:
+    """使っている画像と、ファイルの中での番号。同じ画像は1つにまとめる。"""
+    used = dict.fromkeys(i.image for p in doc.pages for i in p.items if isinstance(i, dm.Picture))
+    return {image: index for index, image in enumerate(used)}
+
+
+def _picture_to_dict(item: dm.Picture, images: dict[dm.ImageFile, int]) -> dict[str, Any]:
+    bar = item.bar
+    return {
+        "type": "picture", "x": item.x, "y": item.y, "w": item.w, "h": item.h, "image": images[item.image],
+        "crop": list(item.crop) if item.crop is not None else None, "brightness": item.brightness, "contrast": item.contrast,
+        "clear_color": item.clear_color, "clear_range": item.clear_range,
+        "bar": None if bar is None else {
+            "per_pixel": bar.per_pixel, "length": bar.length, "unit": bar.unit, "color": bar.color, "font_pt": bar.font_pt},
+    }
+
+
+def _item_to_dict(item: dm.Item, images: dict[dm.ImageFile, int]) -> dict[str, Any]:
     base: dict[str, Any] = {"id": item.id, "name": item.name, "group": item.group, "locked": item.locked, "hidden": item.hidden}
     if isinstance(item, dm.Graph):
         base.update(type="graph", x=item.x, y=item.y, w=item.w, h=item.h, project=item.project,
                     font_pt=item.font_pt, font=item.font, keep_ratio=item.keep_ratio)
         if item.apart_from is not None:
             base["apart_from"] = item.apart_from
+    elif isinstance(item, dm.Picture):
+        base.update(_picture_to_dict(item, images))
     elif isinstance(item, dm.Text):
         base.update(type="text", x=item.x, y=item.y, number=item.number, text=_text_to_dict(item.text))
     elif isinstance(item, dm.Box):
@@ -139,9 +159,10 @@ def _item_to_dict(item: dm.Item) -> dict[str, Any]:
     return base
 
 
-def _document_to_dict(doc: dm.Document, renders: Sequence[KeptRender]) -> dict[str, Any]:
+def _document_to_dict(doc: dm.Document, renders: Sequence[KeptRender], images: dict[dm.ImageFile, int]) -> dict[str, Any]:
     pages = [
-        {"id": p.id, "name": p.name, "kind": p.kind, "width": p.width, "height": p.height, "items": [_item_to_dict(i) for i in p.items]}
+        {"id": p.id, "name": p.name, "kind": p.kind, "width": p.width, "height": p.height,
+         "items": [_item_to_dict(i, images) for i in p.items]}
         for p in doc.pages
     ]
     projects = [
@@ -157,12 +178,15 @@ def _document_to_dict(doc: dm.Document, renders: Sequence[KeptRender]) -> dict[s
         root["format"] = 3
     if any(isinstance(i, dm.Graph) and i.apart_from is not None for p in doc.pages for i in p.items):
         root["format"] = 4
+    if images:
+        root["format"] = 5
+        root["images"] = [{"file_name": i.file_name, "px_w": i.px_w, "px_h": i.px_h} for i in images]
     return root
 
 
 def _renders_that_fit(doc: dm.Document, renders: Sequence[KeptRender]) -> tuple[KeptRender, ...]:
     """絵を入れたせいで大きすぎて保存できない、ということが無いように、入る分だけ入れる。"""
-    room = MAX_UNCOMPRESSED_BYTES * 9 // 10 - sum(len(p.data) for p in doc.projects.values())
+    room = MAX_UNCOMPRESSED_BYTES * 9 // 10 - sum(len(p.data) for p in doc.projects.values()) - sum(len(i.data) for i in _image_files(doc))
     fitting: list[KeptRender] = []
     for render in renders:
         room -= len(render.image) + len(render.pdf or b"")
@@ -202,7 +226,32 @@ def _parse_text(raw: object, label: str) -> dm.RichText:
     )
 
 
-def _parse_item(raw: object, page_label: str, idx: int) -> dm.Item:
+def _parse_picture(obj: dict[str, Any], common: dict[str, Any], label: str, images: Sequence[dm.ImageFile]) -> dm.Picture:
+    index = _as_int(_require_key(obj, "image", label), f"{label}の画像の番号")
+    if not 0 <= index < len(images):
+        raise StorageError(f"ファイル内の{label}の画像が見つかりません。{_CORRUPT_HINT}")
+    raw_crop, raw_bar = _require_key(obj, "crop", label), _require_key(obj, "bar", label)
+    crop = None if raw_crop is None else tuple(_as_int(n, f"{label}の切り抜き") for n in _as_list(raw_crop, f"{label}の切り抜き"))
+    bar = None
+    if raw_bar is not None:
+        b_label = f"{label}のスケールバー"
+        b = _as_dict(raw_bar, b_label)
+        bar = dm.ScaleBar(
+            per_pixel=_req_float(b, "per_pixel", b_label, "1画素の長さ"), length=_req_float(b, "length", b_label, "長さ"),
+            unit=_req_str(b, "unit", b_label, "単位"), color=_req_str(b, "color", b_label, "色"),  # type: ignore[arg-type]
+            font_pt=_req_float(b, "font_pt", b_label, "文字の大きさ"),
+        )
+    return dm.Picture(
+        **common, x=_req_float(obj, "x", label, "左位置"), y=_req_float(obj, "y", label, "上位置"),
+        w=_req_float(obj, "w", label, "幅"), h=_req_float(obj, "h", label, "高さ"), image=images[index],
+        crop=crop,  # type: ignore[arg-type]
+        brightness=_req_float(obj, "brightness", label, "明るさ"), contrast=_req_float(obj, "contrast", label, "コントラスト"),
+        clear_color=_req_opt_str(obj, "clear_color", label, "消す色"),
+        clear_range=_req_float(obj, "clear_range", label, "消す範囲"), bar=bar,
+    )
+
+
+def _parse_item(raw: object, page_label: str, idx: int, images: Sequence[dm.ImageFile]) -> dm.Item:
     label = f"{page_label}の要素 {idx + 1}"
     obj = _as_dict(raw, label)
     item_type = _req_str(obj, "type", label, "種類")
@@ -219,6 +268,8 @@ def _parse_item(raw: object, page_label: str, idx: int) -> dm.Item:
             font=_req_opt_str(obj, "font", label, "書体名"), keep_ratio=_req_bool(obj, "keep_ratio", label, "縦横比"),
             apart_from=_req_opt_str(obj, "apart_from", label, "同期の相手") if "apart_from" in obj else None,
         )
+    if item_type == "picture":
+        return _parse_picture(obj, common, label, images)
     if item_type == "text":
         return dm.Text(
             **common, x=_req_float(obj, "x", label, "左位置"), y=_req_float(obj, "y", label, "上位置"),
@@ -263,7 +314,7 @@ def _validate_entry_name(name: str) -> None:
         raise StorageError(f"ファイル内に許可されていないパス（{name}）が含まれています。安全のため開けませんでした。")
     if any(ord(ch) < 32 or ord(ch) == 127 for ch in name):
         raise StorageError("ファイル内に不正な文字を含む名前があります。安全のため開けませんでした。")
-    if name == _META_ENTRY or _RENDER_ENTRY.fullmatch(name):
+    if name == _META_ENTRY or _RENDER_ENTRY.fullmatch(name) or _IMAGE_ENTRY.fullmatch(name):
         return
     if name.startswith(_PROJECTS_PREFIX) and name.endswith(_PROJECT_SUFFIX):
         proj_id = name[len(_PROJECTS_PREFIX) : -len(_PROJECT_SUFFIX)]
@@ -337,13 +388,16 @@ def save_document(doc: dm.Document, path: Path | str, renders: Sequence[KeptRend
     try:
         # 片割れの文字(貼り付けで紛れ込む)が 1 つあるだけで保存できなくならないよう、ASCII で書く。
         renders = _renders_that_fit(doc, renders)
-        payload = json.dumps(_document_to_dict(doc, renders), ensure_ascii=True, allow_nan=False).encode("ascii")
+        images = _image_files(doc)
+        payload = json.dumps(_document_to_dict(doc, renders, images), ensure_ascii=True, allow_nan=False).encode("ascii")
         tmp_file = tempfile.NamedTemporaryFile(mode="wb", dir=target.parent, prefix=".folica-tmp-", suffix=".tmp", delete=False)
         tmp_path = Path(tmp_file.name)
         with zipfile.ZipFile(tmp_file, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
             zf.writestr(_META_ENTRY, payload)
             for proj in (p for p in doc.projects.values() if not p.removed):
                 zf.writestr(f"{_PROJECTS_PREFIX}{proj.id}{_PROJECT_SUFFIX}", proj.data)
+            for image, index in images.items():
+                zf.writestr(f"images/{index}", image.data)
             for index, render in enumerate(renders):
                 zf.writestr(f"renders/{index}.png", render.image, compress_type=zipfile.ZIP_STORED)
                 if render.pdf is not None:
@@ -394,6 +448,23 @@ def _read_renders(zf: zipfile.ZipFile, raw: Any, infos: dict[str, zipfile.ZipInf
             continue
         if (render := KeptRender.from_dict(entry, image, pdf)) is not None:
             found.append(render)
+    return tuple(found)
+
+
+def _read_images(zf: zipfile.ZipFile, raw: Any, infos: dict[str, zipfile.ZipInfo], consumed: list[int]) -> tuple[dm.ImageFile, ...]:
+    """画像は元の中身なので、1つでも欠けていたら開かない(黙って落とすと、上書きで無くなる)。"""
+    found: list[dm.ImageFile] = []
+    for index, entry in enumerate(_as_list(raw, "画像")):
+        label = f"画像 {index + 1}"
+        obj, info = _as_dict(entry, label), infos.get(f"images/{index}")
+        if info is None:
+            raise StorageError(f"ファイル内の{label}の中身が見つかりません。{_CORRUPT_HINT}")
+        found.append(dm.ImageFile(
+            _req_str(obj, "file_name", label, "元ファイル名"), _read_entry_bytes(zf, info, consumed),
+            _as_int(_require_key(obj, "px_w", label), f"{label}の幅"), _as_int(_require_key(obj, "px_h", label), f"{label}の高さ"),
+        ))
+    if len(found) != sum(name.startswith("images/") for name in infos):
+        raise StorageError("ファイル内に一覧にない画像が含まれています。安全のため開けませんでした。")
     return tuple(found)
 
 
@@ -450,12 +521,13 @@ def _load_document(target: Path) -> tuple[dm.Document, tuple[KeptRender, ...]]:
             projects[proj_id] = dm.Project(id=proj_id, file_name=file_name, data=proj_data)
         if referenced_files != set(project_infos):
             raise StorageError("ファイル内に一覧にないグラフデータが含まれています。安全のため開けませんでした。")
+        images = _read_images(zf, root.get("images", []), infos, consumed)
         pages: list[dm.Page] = []
         for page_idx, raw_page in enumerate(_as_list(_require_key(root, "pages", "文書データ"), "ページ")):
             pg_label = f"ページ {page_idx + 1}"
             pg_obj = _as_dict(raw_page, pg_label)
             raw_items = _as_list(_require_key(pg_obj, "items", pg_label), f"{pg_label}の要素")
-            items = tuple(_parse_item(raw_item, pg_label, i) for i, raw_item in enumerate(raw_items))
+            items = tuple(_parse_item(raw_item, pg_label, i, images) for i, raw_item in enumerate(raw_items))
             pages.append(dm.Page(
                 id=_req_str(pg_obj, "id", pg_label, "ID"), name=_req_str(pg_obj, "name", pg_label, "名前"),
                 width=_req_float(pg_obj, "width", pg_label, "幅"), height=_req_float(pg_obj, "height", pg_label, "高さ"),

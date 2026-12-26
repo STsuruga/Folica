@@ -7,7 +7,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
 
-from folica.model.document import Arrow, Box, Curve, Graph, Id, Item, Page, RichText, Text
+from folica.model.document import Arrow, Box, Curve, Graph, Id, Item, Page, Picture, RichText, Text
 
 PT_TO_MM = 25.4 / 72.0
 MIN_ITEM_SIZE_MM = 4.0
@@ -153,7 +153,7 @@ def box_edge_intersection(box: Box, target_x: float, target_y: float) -> tuple[f
 
 
 def _raw_item_rect(item: Item, text_sizes: Mapping[Id, tuple[float, float]] | None = None) -> Rect:
-    if isinstance(item, (Graph, Box)):
+    if isinstance(item, (Graph, Box, Picture)):
         return Rect(item.x, item.y, item.w, item.h)
     if isinstance(item, Text):
         if text_sizes is not None and item.id in text_sizes:
@@ -300,8 +300,8 @@ def resize_rect(
     return Rect(orig.cx - w / 2.0, y, w, h)
 
 
-def resize_item(item: Graph | Box, new_rect: Rect) -> Graph | Box:
-    """Graph または Box の位置と大きさを new_rect に更新した新しい要素を返す。"""
+def resize_item(item: Graph | Box | Picture, new_rect: Rect) -> Graph | Box | Picture:
+    """グラフ・図形・画像の位置と大きさを new_rect に更新した新しい要素を返す。"""
     return replace(item, x=new_rect.x, y=new_rect.y, w=new_rect.w, h=new_rect.h)
 
 

@@ -18,6 +18,16 @@ class PictureError(Exception):
     """図にできない。文は、そのまま画面に出せる。"""
 
 
+def png_shape(name: str, shape_id: int, box: Box, key: str) -> str:
+    """置いた画像。key は PNG の r:embed の名前。"""
+    return (
+        f'<p:pic><p:nvPicPr>{named(shape_id, name)}<p:cNvPicPr><a:picLocks xmlns:a="{NS_A}" noChangeAspect="1"/></p:cNvPicPr><p:nvPr/>'
+        f'</p:nvPicPr><p:blipFill><a:blip r:embed="{key}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>'
+        f"<p:spPr><a:xfrm>{point('a:off', *box[:2])}{size('a:ext', box[2] - box[0], box[3] - box[1])}</a:xfrm>"
+        '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>'
+    )
+
+
 def picture_shape(
     svg: bytes, preview: bytes | None, name: str, shape_id: int, box: Box, keys: tuple[str, str]
 ) -> tuple[str, bytes, bytes, Notice | None]:

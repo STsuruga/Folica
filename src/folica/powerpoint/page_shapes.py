@@ -3,13 +3,15 @@
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, replace
 
-from folica.model.document import Arrow, Box, Curve, Graph, Id, Item, Page, Text
+from folica.model.document import Arrow, Box, Curve, Graph, Id, Item, Page, Picture, Text
+from folica.model.image_data import ImageError, bare_png, shown_image
+from folica.model.picture import CHANGED_NOTE, scale_bar_shapes
 from folica.powerpoint import parts
 from folica.powerpoint.fonts import FontBook
 from folica.powerpoint.item_shapes import PT, Shape, arrow_shape, box_shape, curve_shape, text_shape
 from folica.powerpoint.mark import graph_mark
 from folica.powerpoint.parts import Notice, NoticeLog, SvgReadError
-from folica.powerpoint.picture import PictureError, picture_shape
+from folica.powerpoint.picture import PictureError, picture_shape, png_shape
 from folica.powerpoint.shapes import build_group, marked
 from folica.powerpoint.svg_reader import read_svg
 from folica.powerpoint.xml_parts import named, point, size
@@ -101,7 +103,7 @@ class _Builder:
         for item in items:
             try:
                 shape = self._within_reach(item)
-            except (_Skip, SvgReadError, PictureError) as e:
+            except (_Skip, SvgReadError, PictureError, ImageError) as e:
                 self.skipped.append(Skipped(item.id, item.name, str(e)))
                 continue
             if shape is not None:
@@ -138,6 +140,8 @@ class _Builder:
     def _make(self, item: Item) -> Shape | None:
         if isinstance(item, Graph):
             return self._graph(item)
+        if isinstance(item, Picture):
+            return self._picture(item)
         if isinstance(item, Text):
             measured = self.text_sizes.get(item.id)
             return text_shape(item, self._new_id(), measured[0] * PT if measured else None, self.book, self.log)
@@ -148,6 +152,19 @@ class _Builder:
         if isinstance(item, Curve):
             return curve_shape(item, self._new_id(), self.book)
         raise _Skip("この種類のものは、まだ PowerPoint に渡せません。")
+
+    def _picture(self, item: Picture) -> Shape:
+        """画像の名前は、ファイル名から付くので使わない。スケールバーは、直せる図形として重ねる。"""
+        png = bare_png(shown_image(item))
+        shape_id = self._new_id()
+        box = (item.x * PT, item.y * PT, (item.x + item.w) * PT, (item.y + item.h) * PT)
+        key = f"rIdPicture{shape_id}"
+        self.media.append(Media(key, "png", png))
+        if item.clear_color is not None:
+            self.notices.append(Notice("clear_color", CHANGED_NOTE))
+        shape = Shape(png_shape("画像", shape_id, box, key), box, box)
+        bar = [_Node(None, box_shape(part, self._new_id(), self.book, self.log)) for part in scale_bar_shapes(item)]
+        return self._wrap([_Node(None, shape), *bar]).shape if bar else shape
 
     def _graph(self, item: Graph) -> Shape:
         svg = self.graphs.get(item.id)

@@ -22,7 +22,8 @@ def run(app: QApplication, args: list[str]) -> int:
     out = Path(args[0])
     out.mkdir(parents=True, exist_ok=True)
     checks: list[tuple[str, Callable[[], object]]] = [
-        ("画面の部品", _icons), ("保存と読み込み", lambda: _save(out)), ("書き出し", lambda: _export(out)), ("Windows の部品", _windows),
+        ("画面の部品", _icons), ("保存と読み込み", lambda: _save(out)), ("書き出し", lambda: _export(out)),
+        ("画像", lambda: _pictures(out)), ("Windows の部品", _windows),
     ]
     if len(args) > 1:
         checks.append(("図を開いて描く", lambda: _draw(app, Path(args[1]), out)))
@@ -64,6 +65,27 @@ def _save(out: Path) -> str:
     if load_document(out / "check.folica") != doc:
         raise RuntimeError("読み直した図が違います")
     return "同じ"
+
+
+def _pictures(out: Path) -> str:
+    """PNG・JPEG・TIFF を読み、色の規格を合わせ、PDF に書けるか。"""
+    import io
+
+    from PIL import Image, ImageCms
+
+    from folica.export.pdf import write_page_pdf
+    from folica.model.document import Page, Picture
+    from folica.model.image_data import FORMATS, make_image_file
+
+    profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+    items = []
+    for index, kind in enumerate(FORMATS):
+        data = io.BytesIO()
+        Image.new("RGB", (30, 20), "#1F77B4").save(data, kind, icc_profile=profile)
+        file, _notes = make_image_file(f"{kind}.img", data.getvalue())
+        items.append(Picture(f"i{index}", kind, 25.0 * index, 5.0, 24.0, 16.0, file))
+    write_page_pdf(Page("p", "画像", 80.0, 40.0, items=tuple(items)), {}, out / "pictures.pdf")
+    return "・".join(FORMATS)
 
 
 def _export(out: Path) -> dict[str, int]:
