@@ -46,9 +46,15 @@ Graphica v2.11.0 には、Folica のグラフを描く機能も、起動時の�
 
 ユーザーに聞いてから始める。
 
-1. `src/folica/__init__.py` の版と、CHANGELOG の日付を直す。`docs/wiki/` に、変わった動きを書く
+**0.1.2 からの Folica は、GitHub の最新のリリースを見て、自分を新しくする。** 次の3つを変えると、更新できなくなる(`src/folica/model/update_info.py`)。
+
+- タグは `v1.2.3`、インストーラーは `Folica-1.2.3-setup.exe`。リポジトリの名前と場所も変えない
+- リリースの文は、変わったことを先に書き、その後に `## 入れ方` を置く。Folica の中では、`## 入れ方` の前までを見せる
+- `packaging/folica.iss` の `/UPDATE` `/WAITPID` `/OPEN` の働き。使うのは、更新される側の古い Folica なので、消さない
+
+1. `src/folica/__init__.py` の版と、CHANGELOG の日付を直す(手元のテストは、`pip install --no-deps -e .` をしてから)。`docs/wiki/` に、変わった動きを書く
 2. `scripts/build_app.py` でインストーラーを作り、リリースを下書きで作る
-3. GitHub の Windows で試す(手元の PC には入れない)。前の版に上から入れて、公開中の Graphica とつなぎ、グラフが出るかを画面で見る
+3. GitHub の Windows で試す(手元の PC には入れない)。前の版に上から入れて、公開中の Graphica とつなぎ、グラフが出るかを画面で見る。前の版の「今すぐ更新」で入れ替わるかも見る
 4. 自動テストが通ったら `main` に入れ、下書きを公開する。`docs/wiki/` を Wiki に送る
 5. サイトのボタンから、新しいインストーラーが落ちてくるかを見る。Graphica の側に知らせる
 
