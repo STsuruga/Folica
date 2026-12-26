@@ -39,7 +39,8 @@ major = {"old": 0, "new": 2}.get(mode, 1)
 send(json.dumps({"type": "hello", "protocol": [major, 7], "token": token, "features": features, "extra": 1}).encode())
 buffer = b""
 while socket.state() == QLocalSocket.LocalSocketState.ConnectedState:
-    if not socket.waitForReadyRead(200):
+    # 返事を書いている間に届いた分は、待っても知らせが来ない。先に、届いていないかを見る
+    if not socket.bytesAvailable() and not socket.waitForReadyRead(200):
         continue
     *lines, buffer = (buffer + bytes(socket.readAll())).split(b"\n")
     for line in lines:
