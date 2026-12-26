@@ -2,10 +2,11 @@
 
 import sys
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QApplication
 
+from folica.ui.backup_controller import default_backup_folder
 from folica.ui.main_window import MainWindow
 from folica.ui.theme import apply_theme
 
@@ -22,6 +23,8 @@ def main(argv: list[str] | None = None) -> int:
     if len(args) > 1 and args[1]:
         window.open_file(args[1], prompt_if_dirty=False)
     window.show()
+    window.backup.start(default_backup_folder())
+    QTimer.singleShot(0, window.backup.offer)
     return app.exec()
 
 
