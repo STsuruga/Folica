@@ -1,78 +1,162 @@
 name: Try installer
-# 下書きのリリースを、前の版に上から入れ、公開中の Graphica とつないで確かめる。main には入れない
+# 「今すぐ更新」を、入れた形で試す。main には入れない
 on:
   push:
     branches: [claude/try-installer]
 permissions:
-  contents: write  # 下書きのリリースは、この権限が無いと見えない
+  contents: read
+defaults:
+  run:
+    shell: pwsh
+env:
+  PYTHONUTF8: "1"
 jobs:
-  try:
+  update:
     runs-on: windows-latest
-    timeout-minutes: 12
-    defaults:
-      run:
-        shell: pwsh
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        way: [local, real]
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: claude/auto-update
           persist-credentials: false
-      - name: Install Graphica and the previous Folica, then update
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Tools
         run: |
+          pip install -q -e ".[build]"
+          choco install innosetup -y --no-progress | Select-Object -Last 3
           powershell -Command "Set-DisplayResolution -Width 1920 -Height 1080 -Force"
-          gh release download v2.12.0 -R STsuruga/Graphica -p "*-setup.exe"
-          gh release download v0.1.0 -R STsuruga/Folica -p "*-setup.exe"
-          gh release download v0.1.1 -R STsuruga/Folica -p "*-setup.exe"
-          $hash = (Get-FileHash Folica-0.1.1-setup.exe).Hash
-          $hash
-          if ($hash -ne "e4eaea7c3309fe663165b4fa88f5a35bc5f4d7689f13daaf153fef473413db03") { throw "wrong file" }
-          foreach ($f in "Graphica-2.12.0-setup.exe", "Folica-0.1.0-setup.exe", "Folica-0.1.1-setup.exe") {
-            $p = Start-Process ".\$f" "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER" -Wait -PassThru
-            if ($p.ExitCode) { throw "$f $($p.ExitCode)" }
-            if ($f -like "Folica*") { (Get-ItemProperty HKCU:\Software\Folica\Install).Version }
-          }
-          if ((Get-ItemProperty HKCU:\Software\Folica\Install).Version -ne "0.1.1") { throw "not updated" }
-      - name: Self check
+      - name: Build
         run: |
-          mkdir check | Out-Null
-          $exe = (Get-ItemProperty HKCU:\Software\Folica\Install).ExePath
-          $p = Start-Process $exe "--self-check $pwd\check" -Wait -PassThru
-          (Get-Content check\result.json -Raw | Select-String '"ok": (true|false)' -AllMatches).Matches.Value
-          if ($p.ExitCode) { throw $p.ExitCode }
-      - name: Send twice and open the second in Graphica
+          @'
+          import re, subprocess, sys
+          from pathlib import Path
+          way = sys.argv[1]
+          info, init = Path("src/folica/model/update_info.py"), Path("src/folica/__init__.py")
+          if way == "local":
+              s = info.read_text(encoding="utf-8")
+              s = s.replace('"https://github.com/STsuruga/Folica"', '"http://127.0.0.1:8765"').replace(
+                  '"https://api.github.com/repos/STsuruga/Folica/releases/latest"', '"http://127.0.0.1:8765/latest"')
+              assert s.count("127.0.0.1") == 2
+              info.write_text(s, encoding="utf-8")
+          for version in {"local": ["0.9.1", "0.9.2"], "real": ["0.1.0"]}[way]:
+              init.write_text(re.sub(r'"[\d.]+"', f'"{version}"', init.read_text(encoding="utf-8")), encoding="utf-8")
+              subprocess.run([sys.executable, "scripts/build_app.py"], check=True)
+          '@ | Set-Content build_it.py
+          python build_it.py ${{ matrix.way }}
+          Get-ChildItem dist\*.exe | ForEach-Object Name
+      - name: Try
         run: |
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          Add-Type 'using System; using System.Runtime.InteropServices; public class M { [DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint x,uint y,uint d,IntPtr e); [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); public struct R { public int l,t,r,b; } }'
-          [M]::SetProcessDPIAware() | Out-Null
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
+          $A = [System.Windows.Automation.AutomationElement]
           function Shot($name) {
             $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
             $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
             [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size)
             $i.Save("$pwd\$name.png")
           }
-          $exe = (Get-ItemProperty HKCU:\Software\Folica\Install).ExePath
-          Copy-Item samples\graphs\japanese_math.gra "$env:TEMP\cooling_curve.gra"
-          foreach ($n in 1, 2) {
-            $p = Start-Process $exe "--add-graph `"$env:TEMP\cooling_curve.gra`"" -PassThru
-            if (-not $p.WaitForExit(120000) -or $p.ExitCode) { throw "send $n $($p.ExitCode)" }
-            Start-Sleep 6
+          function Press($text, $wait = 40) {
+            $c = New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, $text)
+            foreach ($n in 1..($wait * 2)) {
+              foreach ($p in (Get-Process Folica -ErrorAction SilentlyContinue)) {
+                $w = New-Object System.Windows.Automation.PropertyCondition($A::ProcessIdProperty, $p.Id)
+                foreach ($top in $A::RootElement.FindAll("Children", $w)) {
+                  $f = $top.FindFirst("Descendants", $c)
+                  if ($f) {
+                    Shot "before-$((Get-ChildItem *.png).Count)"
+                    $f.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+                    "pressed $text"; return
+                  }
+                }
+              }
+              Start-Sleep -Milliseconds 500
+            }
+            Shot "missing"; throw "no button: $text"
           }
-          $w = (Get-Process Folica | Where-Object MainWindowTitle)[0]
-          [M]::SetForegroundWindow($w.MainWindowHandle) | Out-Null
-          Start-Sleep 5
-          Shot "folica"
-          $r = New-Object M+R
-          [M]::GetWindowRect($w.MainWindowHandle, [ref]$r) | Out-Null
-          [M]::SetCursorPos($r.l + 470, $r.t + 400) | Out-Null
-          foreach ($n in 1, 2) { [M]::mouse_event(2, 0, 0, 0, 0); Start-Sleep -Milliseconds 30; [M]::mouse_event(4, 0, 0, 0, 0); Start-Sleep -Milliseconds 60 }
-          foreach ($n in 1..40) { Start-Sleep 1; $g = Get-Process Graphica -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -like "*cooling*"; if ($g) { break } }
+          $way = "${{ matrix.way }}"
+          $first = if ($way -eq "local") { "0.9.1" } else { "0.1.0" }
+          $p = Start-Process "dist\Folica-$first-setup.exe" "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER" -Wait -PassThru
+          if ($p.ExitCode) { throw $p.ExitCode }
+          $key = "HKCU:\Software\Folica\Install"
+          $exe = (Get-ItemProperty $key).ExePath
+          "installed $((Get-ItemProperty $key).Version)"
+          @'
+          import hashlib, json
+          from http.server import BaseHTTPRequestHandler, HTTPServer
+          from pathlib import Path
+          from folica.model.document import Document, Page, Box, Stroke
+          from folica.model.storage import save_document
+          folder = Path("C:/ある 場所"); folder.mkdir(exist_ok=True)
+          box = Box(id="b", name="箱", kind="rect", x=20.0, y=20.0, w=60.0, h=40.0, stroke=Stroke("#0F4C5C", 1.0, "solid"), fill="#E6EEF0")
+          save_document(Document((Page("p", "試し", 180.0, 100.0, "paper", (box,)),), {}), folder / "図 1.fol")
+          new = Path("dist/Folica-0.9.2-setup.exe"); data = new.read_bytes() if new.exists() else b""
+          url = f"/releases/download/v0.9.2/{new.name}"
+          latest = json.dumps({"tag_name": "v0.9.2", "body": "- 試しの版です\n\n## 入れ方\n\n見えないはず", "assets": [{"name": new.name,
+              "browser_download_url": "http://127.0.0.1:8765" + url, "size": len(data), "digest": "sha256:" + hashlib.sha256(data).hexdigest()}]}).encode()
+          class H(BaseHTTPRequestHandler):
+              def do_GET(self):
+                  body = {"/latest": latest, url: data}.get(self.path)
+                  self.send_response(200 if body else 404); self.send_header("Content-Length", str(len(body or b""))); self.end_headers()
+                  self.wfile.write(body or b"")
+          HTTPServer(("127.0.0.1", 8765), H).serve_forever()
+          '@ | Set-Content site.py
+          Move-Item site.py fake_site.py
+          Start-Process python "fake_site.py" -WindowStyle Hidden
           Start-Sleep 4
-          Shot "graphica"
-          Get-Process Folica, Graphica | ForEach-Object { "title: $($_.MainWindowTitle)" }
-          if (-not $g) { throw "Graphica did not open it" }
+          if (-not (Test-Path "C:\ある 場所\図 1.fol")) { throw "no figure" }
+          $folder = Join-Path ([IO.Path]::GetTempPath()) "Folica-update"
+          Start-Process $exe '"C:\ある 場所\図 1.fol"'
+          Start-Sleep 8
+          if ($way -eq "local") {
+            $old = (Get-Process Folica).Id
+            Start-Process $exe
+            Start-Sleep 6
+            $second = Get-Process Folica | Where-Object Id -ne $old
+            "windows: $((Get-Process Folica).Count)"
+            Shot "told"
+            # 2つ目の窓にも、同じ日なので知らせは出ない
+            Press "今すぐ更新"
+            Start-Sleep 6
+            Shot "others"
+            $second.CloseMainWindow() | Out-Null
+            Start-Sleep 3
+            Press "続ける"
+            foreach ($n in 1..60) {
+              Start-Sleep 1
+              $now = Get-Process Folica -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -like "*図 1*"
+              if ($now -and $now.Id -ne $old) { break }
+            }
+            Start-Sleep 4
+            Shot "after"
+            Get-ChildItem $folder | ForEach-Object { "$($_.Name) $($_.Length)" }
+            Get-Content "$folder\Folica-update.log" | Select-String "rror|Run as|succeeded|Filename: .*Folica.exe|need|Parameters" | Select-Object -First 12
+            Get-Process Folica | ForEach-Object { "title: $($_.MainWindowTitle) version: $($_.MainModule.FileVersionInfo.FileVersion) path same: $($_.Path -eq $exe)" }
+            "installed $((Get-ItemProperty $key).Version)"
+            if ((Get-ItemProperty $key).Version -ne "0.9.2" -or -not $now -or $now.Id -eq $old) { throw "not updated" }
+            if ((Get-Process Folica).Count -ne 1) { throw "too many windows" }
+            "assoc: $((Get-ItemProperty 'HKCU:\Software\Classes\.fol').'(default)')"
+            $now.CloseMainWindow() | Out-Null
+            Start-Sleep 3
+            Start-Process $exe
+            Start-Sleep 5
+            Get-ChildItem $folder | ForEach-Object { "left: $($_.Name)" }
+          } else {
+            Shot "told"
+            Press "今すぐ更新"
+            foreach ($n in 1..60) { Start-Sleep 1; if (Test-Path "$folder\Folica-0.1.1-setup.exe") { break } }
+            Start-Sleep 5
+            Shot "after"
+            $hash = (Get-FileHash "$folder\Folica-0.1.1-setup.exe").Hash
+            "$hash"
+            if ($hash -ne "e4eaea7c3309fe663165b4fa88f5a35bc5f4d7689f13daaf153fef473413db03") { throw "different" }
+          }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: screen
+          name: screen-${{ matrix.way }}
           path: "*.png"
