@@ -117,12 +117,14 @@ class DirectTool(SelectTool):
         text = _loose_text(doc, item) if isinstance(item, Box) else None
         self._commit(self._with_path(doc, page.id, item, path, text), item, text, selected)
 
-    def _update_hover_cursor(self, pt_mm: tuple[float, float], px_per_mm: float) -> None:
+    def _update_hover_cursor(
+        self, pt_mm: tuple[float, float], px_per_mm: float, modifiers: Qt.KeyboardModifier = Qt.KeyboardModifier.NoModifier,
+    ) -> None:
         overlay = self._view.overlay_layer
         if overlay.hit_test_curve_handle(pt_mm, px_per_mm) is not None or overlay.hit_test_curve_point(pt_mm, px_per_mm) is not None:
             self._view.viewport().setCursor(Qt.CursorShape.CrossCursor)
             return
-        super()._update_hover_cursor(pt_mm, px_per_mm)
+        super()._update_hover_cursor(pt_mm, px_per_mm, modifiers)
 
     # --- マウス ---------------------------------------------------------------------------------
 

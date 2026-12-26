@@ -12,8 +12,8 @@ if TYPE_CHECKING:
 
 
 def is_free(modifiers: Qt.KeyboardModifier) -> bool:
-    """Ctrl か Alt を押している間は、吸い付かない。"""
-    return bool(modifiers & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier))
+    """Alt を押している間は、吸い付かない。"""
+    return bool(modifiers & Qt.KeyboardModifier.AltModifier)
 
 
 class CanvasTool:
