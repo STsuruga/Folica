@@ -8,17 +8,17 @@ from typing import TypeVar
 
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QPen
-from PySide6.QtWidgets import QGraphicsEllipseItem, QGraphicsItem, QGraphicsLineItem, QGraphicsPathItem, QGraphicsRectItem
+from PySide6.QtWidgets import QGraphicsEllipseItem, QGraphicsItem, QGraphicsLineItem, QGraphicsPathItem
 
 from folica.model.anchors import CORNER, Handle, Side, as_path
 from folica.model.document import Box, Curve, Id, Item, Stroke
 from folica.model.geometry import PT_TO_MM, Point
 from folica.ui.canvas.items import make_curve_path
+from folica.ui.canvas.marks import SQUARE_PX, CrispRectItem, mark_pen
 
-CURVE_POINT_SIZE_PX = 7.0
 CURVE_POINT_HIT_RADIUS_PX = 8.0
 CURVE_CLOSE_RING_PX = 12.0
-HANDLE_TIP_SIZE_PX = 6.0
+HANDLE_TIP_SIZE_PX = 5.0
 DEFAULT_CURVE_STROKE = Stroke(color="#1F77B4", width_pt=1.5, dash="solid")
 HandleKey = tuple[int, Side]
 _Key = TypeVar("_Key")
@@ -40,13 +40,6 @@ def handle_tip(point: Point, handle: Handle, side: Side) -> Point | None:
     return (point[0] + dx, point[1] + dy) if dx or dy else None
 
 
-def _cosmetic_pen(color: str, width_px: float) -> QPen:
-    pen = QPen(QColor(color))
-    pen.setWidthF(width_px)
-    pen.setCosmetic(True)
-    return pen
-
-
 def _stroke_pen(stroke: Stroke, *, alpha: int = 255) -> QPen:
     color = QColor(stroke.color)
     color.setAlpha(alpha)
@@ -61,11 +54,11 @@ def _add_handle(
     point: Point, tip: Point, px_per_mm: float, add_item: Callable[[QGraphicsItem, float], None], color: str, z_value: float,
 ) -> None:
     line = QGraphicsLineItem(*point, *tip)
-    line.setPen(_cosmetic_pen(color, 1.0))
+    line.setPen(mark_pen(color))
     add_item(line, z_value)
     size = HANDLE_TIP_SIZE_PX / px_per_mm
     dot = QGraphicsEllipseItem(QRectF(tip[0] - size / 2.0, tip[1] - size / 2.0, size, size))
-    dot.setPen(_cosmetic_pen(color, 1.0))
+    dot.setPen(mark_pen(color))
     dot.setBrush(QBrush(QColor(color)))
     add_item(dot, z_value + 0.1)
 
@@ -165,7 +158,7 @@ class CurveOverlayPart:
         self.point_positions = path.points
 
         outline = QGraphicsPathItem(make_curve_path(path.points, path.closed, path.handles))
-        outline.setPen(_cosmetic_pen(selection_color, 1.0))
+        outline.setPen(mark_pen(selection_color))
         add_item(outline, z_value - 0.5)
         for index, side in self._shown_handles(path):
             tip = handle_tip(path.points[index], path.handles[index], side)
@@ -174,13 +167,13 @@ class CurveOverlayPart:
             self.handle_positions[(index, side)] = tip
             _add_handle(path.points[index], tip, px_per_mm, add_item, selection_color, z_value)
 
-        size_mm = CURVE_POINT_SIZE_PX / px_per_mm
+        size_mm = SQUARE_PX / px_per_mm
         half = size_mm / 2.0
-        pen = _cosmetic_pen(selection_color, 1.4)
+        pen = mark_pen(selection_color)
         selected_brush = QBrush(QColor(selection_color))
         normal_brush = QBrush(QColor("#FFFFFF"))
         for idx, (px, py) in enumerate(path.points):
-            box = QGraphicsRectItem(QRectF(px - half, py - half, size_mm, size_mm))
+            box = CrispRectItem(QRectF(px - half, py - half, size_mm, size_mm))
             box.setPen(pen)
             box.setBrush(selected_brush if idx == self.selected_point else normal_brush)
             add_item(box, z_value + 0.2)
@@ -228,12 +221,12 @@ class CurveOverlayPart:
                 _add_handle(self.draft_points[-1], tip, px_per_mm, add_item, selection_color, z_value + 0.7)
 
         # 置いた点の印。最初の点に近づいて閉じられるときは丸い輪を足して示す
-        size_mm = CURVE_POINT_SIZE_PX / px_per_mm
+        size_mm = SQUARE_PX / px_per_mm
         half = size_mm / 2.0
-        pt_pen = _cosmetic_pen(selection_color, 1.3)
+        pt_pen = mark_pen(selection_color)
         pt_brush = QBrush(QColor("#FFFFFF"))
         for idx, (px, py) in enumerate(self.draft_points):
-            marker = QGraphicsRectItem(QRectF(px - half, py - half, size_mm, size_mm))
+            marker = CrispRectItem(QRectF(px - half, py - half, size_mm, size_mm))
             marker.setPen(pt_pen)
             marker.setBrush(QBrush(QColor(selection_color)) if idx == 0 and self.draft_close_hint else pt_brush)
             add_item(marker, z_value + 1.0)
@@ -241,6 +234,6 @@ class CurveOverlayPart:
             fx, fy = self.draft_points[0]
             ring_mm = CURVE_CLOSE_RING_PX / px_per_mm
             ring = QGraphicsEllipseItem(QRectF(fx - ring_mm / 2.0, fy - ring_mm / 2.0, ring_mm, ring_mm))
-            ring.setPen(_cosmetic_pen(selection_color, 1.5))
+            ring.setPen(mark_pen(selection_color))
             ring.setBrush(no_brush)
             add_item(ring, z_value + 1.1)

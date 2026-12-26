@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 
 DEFAULT_FONT, DEFAULT_COLOR = "Arial", "#111111"
 _DEFAULT_SIZE_PT = {"paper": 8.0, "slide": 18.0}
-_HINT = "文字を打つ。Enter で改行、Esc か外をクリックで終わり"
+_HINT = "Enter で改行 / Esc で終了"
 _NEAR_PX = 6.0  # 文字のすぐ外を押しても、文字の中とみなす
 _MIN_TARGET_PX = 28.0
 

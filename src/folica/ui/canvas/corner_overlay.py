@@ -1,4 +1,4 @@
-"""四角の角の内側に出す丸みの印(直径 8 px)の描画と当たり判定を管理する。"""
+"""四角の角の内側に出す丸みの印の描画と当たり判定を管理する。"""
 
 from __future__ import annotations
 
@@ -7,14 +7,14 @@ from collections.abc import Callable, Sequence
 from dataclasses import replace
 
 from PySide6.QtCore import QRectF
-from PySide6.QtGui import QBrush, QColor, QPen
+from PySide6.QtGui import QBrush, QColor
 from PySide6.QtWidgets import QGraphicsEllipseItem, QGraphicsItem
 
 from folica.model.document import Box, Item
 from folica.model.geometry import Point
 from folica.model.outline import corner_radii
+from folica.ui.canvas.marks import ROUND_PX, mark_pen
 
-CORNER_HANDLE_DIAMETER_PX = 8.0
 CORNER_HANDLE_HIT_RADIUS_PX = 7.0
 CORNER_MIN_INSET_PX = 12.0
 CORNER_MIN_SHORT_SIDE_PX = 40.0
@@ -24,13 +24,6 @@ CORNER_SIGNS: tuple[tuple[float, float], ...] = (
     (-1.0, -1.0),
     (1.0, -1.0),
 )
-
-
-def _cosmetic_pen(color: str, width_px: float) -> QPen:
-    pen = QPen(QColor(color))
-    pen.setWidthF(width_px)
-    pen.setCosmetic(True)
-    return pen
 
 
 def corner_vertices(box: Box) -> tuple[Point, Point, Point, Point]:
@@ -178,9 +171,9 @@ class CornerOverlayPart:
         self.handle_positions = positions
         self._vertices = corner_vertices(target)
 
-        diameter_mm = CORNER_HANDLE_DIAMETER_PX / px_per_mm
+        diameter_mm = ROUND_PX / px_per_mm
         radius_mm = diameter_mm / 2.0
-        pen = _cosmetic_pen(selection_color, 1.5)
+        pen = mark_pen(selection_color)
         filled_brush = QBrush(QColor(selection_color))
         hollow_brush = QBrush(QColor("#FFFFFF"))
 

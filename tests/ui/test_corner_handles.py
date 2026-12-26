@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QApplication, QGraphicsEllipseItem
 
 from folica.model.document import Arrow, Box, Document, Item, Page, RichText, Run, Text
 from folica.model.edit import update_items
-from folica.ui.canvas.corner_overlay import CORNER_HANDLE_DIAMETER_PX, CORNER_MIN_INSET_PX
+from folica.ui.canvas.corner_overlay import CORNER_MIN_INSET_PX, ROUND_PX
 from folica.ui.canvas.overlay import OVERLAY_Z_BASE, SELECTION_COLOR
 from folica.ui.main_window import MainWindow
 
@@ -436,8 +436,8 @@ def test_corner_handle_diameter_stays_8px_across_zooms(qapp, zoom: float) -> Non
     transform = window.canvas_view.viewportTransform()
     for circle in circles:
         px_rect = transform.mapRect(circle.rect())
-        assert px_rect.width() == pytest.approx(CORNER_HANDLE_DIAMETER_PX, abs=1e-3)
-        assert px_rect.height() == pytest.approx(CORNER_HANDLE_DIAMETER_PX, abs=1e-3)
+        assert px_rect.width() == pytest.approx(ROUND_PX, abs=1e-3)
+        assert px_rect.height() == pytest.approx(ROUND_PX, abs=1e-3)
 
     # radius=0 の印の中心は、どの拡大率でも角から画面で 12 px 内側
     hx0, hy0 = window.canvas_view.overlay_layer.corner_handle_positions[0]

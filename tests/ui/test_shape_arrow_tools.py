@@ -15,7 +15,7 @@ from folica.model.document import Arrow, Box, Document, Graph, Page, Project, Ri
 from folica.model.geometry import arrow_endpoints
 from folica.model.richtext import plain_text
 from folica.model.storage import load_document
-from folica.ui.canvas.arrow_overlay import ARROW_HANDLE_DIAMETER_PX
+from folica.ui.canvas.arrow_overlay import ROUND_PX
 from folica.ui.canvas.overlay import SELECTION_COLOR
 from folica.ui.main_window import MainWindow
 
@@ -368,7 +368,7 @@ def test_arrow_handles_9px_filled_hollow_reconnect_detach_and_body_move(qapp) ->
         ellipses = [g for g in ov._gfx_items if isinstance(g, QGraphicsEllipseItem)]
         assert len(ellipses) == 2
         for circle in ellipses:
-            assert circle.rect().width() * view.px_per_mm == pytest.approx(ARROW_HANDLE_DIAMETER_PX, abs=1e-6)
+            assert circle.rect().width() * view.px_per_mm == pytest.approx(ROUND_PX, abs=1e-6)
         fills = [c.brush().color().name().upper() for c in ellipses]
         assert fills == [QColor(SELECTION_COLOR).name().upper(), "#FFFFFF"]
 
