@@ -192,7 +192,20 @@ class GraphEditController(QObject):
 
     @property
     def active_folder_ids(self) -> frozenset[str]:
-        return frozenset(session.folder.name for session in self._sessions)
+        """今の図で実際に使っているグラフにひも付く作業用フォルダ ID 群。"""
+        doc = self._window.document
+        return frozenset(
+            session.folder.name
+            for session in self._sessions
+            if session.doc_generation == self._doc_generation
+            and session.project_id in doc.projects
+            and _doc_uses_project(doc, session.project_id)
+        )
+
+    @property
+    def owned_folder_ids(self) -> frozenset[str]:
+        """この窓がすでに鍵を持っている作業用フォルダ ID 群(前の図・削除済みグラフ分を含む)。"""
+        return frozenset(session.folder.name for session in self._sessions if session.lock_release is not None)
 
     def pause(self) -> None:
         """差し替えを一時停止する(未保存確認中など)。"""
@@ -245,6 +258,9 @@ class GraphEditController(QObject):
         if session is None:
             folder_id = uuid4().hex
             lock_release = self.restore.take_lock(self._folder, folder_id)
+            if lock_release is None:
+                self._window.show_toast(WORK_FILE_FAILED_TOAST)
+                return False
             try:
                 created = create_edit_file(
                     self._folder,
@@ -254,8 +270,7 @@ class GraphEditController(QObject):
                     folder_id=folder_id,
                 )
             except OSError:
-                if lock_release is not None:
-                    lock_release()
+                lock_release()
                 self._window.show_toast(WORK_FILE_FAILED_TOAST)
                 return False
             session = _EditSession(
@@ -282,7 +297,29 @@ class GraphEditController(QObject):
         signature: FileSignature | None,
         lock_release: LockRelease | None,
     ) -> None:
-        """取り戻した作業用フォルダを、この窓の見張りに加える。"""
+        """取り戻した作業用フォルダを、この窓の見張りに加える。同じフォルダの古い見張りは外して鍵を引き継ぐ。"""
+        inherited_lock: LockRelease | None = None
+        target_norm = _norm_path(leftover.folder)
+        remaining: list[_EditSession] = []
+        for old in self._sessions:
+            if _norm_path(old.folder) == target_norm:
+                if old.lock_release is not None:
+                    if inherited_lock is None:
+                        inherited_lock = old.lock_release
+                    else:
+                        old.lock_release()
+                    old.lock_release = None
+            else:
+                remaining.append(old)
+        self._sessions = remaining
+
+        if inherited_lock is not None:
+            if lock_release is not None and lock_release is not inherited_lock:
+                lock_release()
+            final_lock: LockRelease | None = inherited_lock
+        else:
+            final_lock = lock_release
+
         session = _EditSession(
             folder=leftover.folder,
             path=leftover.path,
@@ -291,11 +328,62 @@ class GraphEditController(QObject):
             doc_generation=self._doc_generation,
             taken_sha256=taken_sha256,
             last_sig=signature,
-            lock_release=lock_release,
+            lock_release=final_lock,
         )
         self._sessions.append(session)
-        if not self._closed and leftover.folder.is_dir():
-            self._watcher.addPath(str(leftover.folder))
+        self.reattach_watcher(leftover.folder)
+
+    def detach_watcher(self, folder: Path) -> bool:
+        """指定フォルダの監視を一時的に外す。外したら True。"""
+        target_norm = _norm_path(folder)
+        matched = next((p for p in self._watcher.directories() if _norm_path(p) == target_norm), None)
+        if matched is None:
+            return False
+        self._watcher.removePath(matched)
+        return True
+
+    def reattach_watcher(self, folder: Path) -> None:
+        """指定フォルダが未監視なら監視に加える。"""
+        if self._closed or not folder.is_dir():
+            return
+        target_norm = _norm_path(folder)
+        if not any(_norm_path(p) == target_norm for p in self._watcher.directories()):
+            self._watcher.addPath(str(folder))
+
+    def release_session(self, folder_id: str) -> None:
+        """削除された作業用フォルダの古い見張りを外し、持っている鍵を放す。"""
+        remaining: list[_EditSession] = []
+        for session in self._sessions:
+            if session.folder.name == folder_id:
+                self.detach_watcher(session.folder)
+                if session.lock_release is not None:
+                    session.lock_release()
+                    session.lock_release = None
+            else:
+                remaining.append(session)
+        self._sessions = remaining
+
+    def write_info_safely(
+        self,
+        folder: Path,
+        project_id: Id,
+        file_name: str,
+        taken_sha256: str,
+    ) -> None:
+        """監視の空回りを防ぎながら info.json を更新し、同じフォルダの見張り状態も合わせる。"""
+        was_watched = self.detach_watcher(folder)
+        try:
+            write_edit_info(folder, project_id, file_name, taken_sha256)
+        except OSError:
+            pass
+        else:
+            target_norm = _norm_path(folder)
+            for session in self._sessions:
+                if _norm_path(session.folder) == target_norm:
+                    session.taken_sha256 = taken_sha256
+        finally:
+            if was_watched:
+                self.reattach_watcher(folder)
 
     def offer_restore_dialog(
         self,
@@ -337,6 +425,7 @@ class GraphEditController(QObject):
     def document_replaced(self, *, is_new: bool = False) -> None:
         """別の図を開いた・新規作成した後に呼ぶ。それまでの作業用ファイルは前の図のものになる。"""
         self._doc_generation += 1
+        self.restore.cancel_scheduled_offer()
         for session in self._sessions:
             session.pending_retry = False
             session.debounce_pending = False
@@ -351,6 +440,7 @@ class GraphEditController(QObject):
         """監視を止めて鍵を放す(開いている Graphica が後から保存できるよう、フォルダは消さない)。"""
         self._poll_timer.stop()
         self._debounce_timer.stop()
+        self.restore.cancel_scheduled_offer()
         self._closed = True
         watched = self._watcher.directories()
         if watched:
@@ -507,7 +597,8 @@ class GraphEditController(QObject):
             session.pending_retry = True
             return False
 
-        if not self._window.finish_editing():
+        finished = self._window.finish_editing()
+        if not force and not finished:
             session.pending_retry = True
             return False
 
@@ -551,15 +642,11 @@ class GraphEditController(QObject):
             self._window.show_toast(MISSING_GRAPH_TOAST)
 
     def _update_info(self, session: _EditSession) -> None:
-        folder_str = str(session.folder)
-        target_norm = _norm_path(folder_str)
-        watched_match = next((p for p in self._watcher.directories() if _norm_path(p) == target_norm), None)
-        if watched_match is not None:
-            self._watcher.removePath(watched_match)
+        was_watched = self.detach_watcher(session.folder)
         try:
             write_edit_info(session.folder, session.project_id, session.file_name, session.taken_sha256)
         except OSError:
             pass
         finally:
-            if watched_match is not None and not self._closed and session.folder.is_dir():
-                self._watcher.addPath(folder_str)
+            if was_watched:
+                self.reattach_watcher(session.folder)

@@ -24,6 +24,7 @@ from folica.ui.graph_edit_controller import (
     OPEN_FAILED_TOAST,
     READ_FAILED_TOAST,
     REPLACED_TOAST,
+    WORK_FILE_FAILED_TOAST,
     launch_graphica,
 )
 from folica.ui.graph_edit_restore import take_edit_lock
@@ -861,3 +862,52 @@ def test_launch_graphica_uses_qprocess_or_startfile_without_real_process(tmp_pat
 
     monkeypatch.setattr(os, "startfile", _fail_startfile, raising=False)
     assert launch_graphica(target) is False
+
+
+def test_flush_pending_applies_even_when_finish_editing_fails(make_window, monkeypatch) -> None:
+    proj = _sample_project(data=b'{"v": 1}')
+    g1 = Graph(id="g1", name="G1", x=10.0, y=10.0, w=60.0, h=40.0, project="j1")
+    window, _r, launched, _dir = make_window((g1,), projects={"j1": proj})
+    assert window.graph_edit.open_graph("g1") is True
+    work_path = launched[0]
+
+    # 使えない数がある間は通常見回りでは待つが、flush_pending(force) では入れる(使えない数は使われない)
+    window.canvas_view.clear_selection()
+    window.inspector.width_input.setFocus()
+    window.inspector.width_input.selectAll()
+    QTest.keyClicks(window.inspector.width_input, "0")
+    v2 = b'{"v": 2, "flushed_with_bad_input": true}'
+    _atomic_save(work_path, v2)
+    window.graph_edit.check()
+    assert window.document.projects["j1"].data == b'{"v": 1}'
+
+    window.graph_edit.flush_pending()
+    assert window.document.projects["j1"].data == v2
+    assert window.current_page.width == pytest.approx(180.0)
+
+    # 閉じる前も使えない数があっても先に図へ入れて未保存確認を出す
+    window.history.mark_saved()
+    window.inspector.width_input.setFocus()
+    window.inspector.width_input.selectAll()
+    QTest.keyClicks(window.inspector.width_input, "0")
+    v3 = b'{"v": 3, "close_with_bad_input": true}'
+    _atomic_save(work_path, v3)
+    asked: list[str] = []
+    monkeypatch.setattr(window, "_ask_unsaved_choice", lambda: (asked.append("asked"), "cancel")[1])
+    assert window.close() is False
+    assert asked == ["asked"]
+    assert window.document.projects["j1"].data == v3
+    assert window.current_page.width == pytest.approx(180.0)
+
+
+def test_open_graph_fails_without_creating_work_file_when_lock_unavailable(make_window) -> None:
+    proj = _sample_project(data=b'{"v": 1}')
+    g1 = Graph(id="g1", name="G1", x=10.0, y=10.0, w=60.0, h=40.0, project="j1")
+    window, _r, launched, editing_dir = make_window((g1,), projects={"j1": proj})
+    window.graph_edit.restore.take_lock = lambda _base, _fid: None
+
+    assert window.graph_edit.open_graph("g1") is False
+    assert launched == []
+    assert window.toast_label.text() == WORK_FILE_FAILED_TOAST
+    assert window.graph_edit._sessions == []
+    assert not editing_dir.exists() or list(editing_dir.iterdir()) == []

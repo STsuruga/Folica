@@ -99,7 +99,7 @@ def _clamp_origin(x: float, y: float, w: float, h: float, page: Page) -> tuple[f
 def build_placed_graphs_doc(
     doc: Document,
     page_id: Id,
-    valid_files: Sequence[tuple[Path, bytes]],
+    valid_files: Sequence[tuple[Path | str, bytes]],
     *,
     center_mm: tuple[float, float] | None,
 ) -> tuple[Document, tuple[Id, ...]]:
@@ -118,7 +118,8 @@ def build_placed_graphs_doc(
     new_doc = doc
     new_items: list[Graph] = []
 
-    for index, (path, data) in enumerate(valid_files):
+    for index, (raw_path, data) in enumerate(valid_files):
+        path = Path(raw_path)
         proj_id = _unused_id(used_project_ids)
         project = Project(id=proj_id, file_name=path.name, data=data)
         new_doc = add_project(new_doc, project)
@@ -170,6 +171,27 @@ class GraphDropHandler(QObject):
             return ()
         return self.place_paths([Path(p) for p in selected], center_mm=None)
 
+    def place_gra_data(
+        self,
+        items: Sequence[tuple[str | Path, bytes]],
+        *,
+        center_mm: tuple[float, float] | None,
+    ) -> tuple[Id, ...]:
+        """名前と中身(bytes)の組を 1 履歴で今のページに配置し、追加したグラフ ID 群を返す。"""
+        self._window.finish_editing()
+        if not items:
+            return ()
+        new_doc, placed_ids = build_placed_graphs_doc(
+            self._window.document,
+            self._window.current_page_id,
+            items,
+            center_mm=center_mm,
+        )
+        if self._window.apply_document(new_doc, fit=False) and placed_ids:
+            self._window.canvas_view.set_selected_ids(placed_ids)
+            return placed_ids
+        return ()
+
     def place_paths(
         self,
         paths: Sequence[Path | str],
@@ -191,20 +213,11 @@ class GraphDropHandler(QObject):
             else:
                 valid_files.append((path, data))
 
-        placed_ids: tuple[Id, ...] = ()
-        if valid_files:
-            new_doc, placed_ids = build_placed_graphs_doc(
-                self._window.document,
-                self._window.current_page_id,
-                valid_files,
-                center_mm=center_mm,
-            )
-            if self._window.apply_document(new_doc, fit=False) and placed_ids:
-                self._window.canvas_view.set_selected_ids(placed_ids)
+        placed_ids = self.place_gra_data(valid_files, center_mm=center_mm) if valid_files else ()
 
         if failures:
             details = "\n".join(f"・{name}: {reason}" for name, reason in failures)
-            if valid_files:
+            if placed_ids:
                 message = f"置けなかったファイルがあります（置けたグラフは追加しました）:\n{details}"
             else:
                 message = details

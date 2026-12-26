@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QLockFile, QTimer
+from PySide6.QtWidgets import QApplication
 
 from folica.model.document import Document, Graph, Id
 from folica.model.edit import replace_project_data
@@ -22,7 +23,6 @@ from folica.model.graph_edit import (
     read_leftover_edit,
     read_stable_gra,
     remove_edit_folder,
-    write_edit_info,
     write_gra_atomic,
 )
 
@@ -37,10 +37,13 @@ if TYPE_CHECKING:
     from .graph_edit_controller import GraphEditController
     from .main_window import MainWindow
 
+OFFER_RETRY_MS = 50
+
 NO_LEFTOVERS_TOAST = "取り戻すグラフはありません"
 PLACED_TOAST = "グラフを置きました"
 SAVED_COPY_TOAST = "保存しました"
 DELETED_TOAST = "消しました"
+CHANGED_NOT_DELETED_TOAST = "Graphica で新しく保存されたので、消しませんでした"
 REPLACED_TOAST = "グラフを差し替えました"
 READ_ERROR_TOAST = "Graphica で保存したファイルを読めませんでした。もう一度試してください"
 FIX_INPUT_TOAST = "グラフを置けませんでした。入れた数を直してから、もう一度試してください"
@@ -48,6 +51,10 @@ FIX_INPUT_TOAST = "グラフを置けませんでした。入れた数を直し�
 AskReplaceFn = Callable[[LeftoverEdit, str], bool]
 ChooseActionFn = Callable[[tuple[LeftoverEdit, ...]], tuple[RestoreChoice, str]]
 ChooseSavePathFn = Callable[[LeftoverEdit], Path | None]
+
+
+def _noop_release() -> None:
+    """すでにこの窓が鍵を持っているフォルダ用のダミー解放関数。"""
 
 
 def take_edit_lock(base_folder: Path, folder_id: str) -> LockRelease | None:
@@ -103,25 +110,37 @@ class GraphEditRestore:
             else (lambda leftover: choose_gra_save_path(self._window, leftover.file_name))
         )
         self._scheduled_generation: int | None = None
+        self._offer_retry_ms = OFFER_RETRY_MS
+        self._offer_timer = QTimer(controller, singleShot=True)
+        self._offer_timer.timeout.connect(self._run_scheduled_offer)
 
     def cleanup_old(self, base_folder: Path) -> tuple[Path, ...]:
         """7 日より長く変わっていない図に取り込み済みの作業用フォルダを片付ける。"""
         return cleanup_old_edit_folders(base_folder, take_lock=self.take_lock, now=self.now)
+
+    def cancel_scheduled_offer(self) -> None:
+        """予約中の起動後確認を取り消す。"""
+        self._scheduled_generation = None
+        self._offer_timer.stop()
 
     def schedule_offer_for_document(self, expected_generation: int) -> None:
         """図を開いた直後、イベントが 1 周してから拾えなかった保存を聞く。"""
         if self._controller.folder is None or self._controller.is_closed:
             return
         self._scheduled_generation = expected_generation
-        QTimer.singleShot(0, self._controller, lambda gen=expected_generation: self._run_scheduled_offer(gen))
+        self._offer_timer.start(0)
 
-    def _run_scheduled_offer(self, expected_generation: int) -> None:
-        if self._scheduled_generation != expected_generation:
+    def _run_scheduled_offer(self, expected_generation: int | None = None) -> None:
+        gen = self._scheduled_generation if expected_generation is None else expected_generation
+        if gen is None or self._scheduled_generation != gen:
             return
-        if self._controller.is_closed or self._controller.folder is None:
+        if self._controller.is_closed or self._controller.folder is None or self._controller.doc_generation != gen:
+            self.cancel_scheduled_offer()
             return
-        if self._controller.doc_generation != expected_generation:
+        if self._controller.is_paused or QApplication.activeModalWidget() is not None:
+            self._offer_timer.start(self._offer_retry_ms)
             return
+        self._scheduled_generation = None
         self.offer_for_document()
 
     def offer_for_document(self, *, ask_replace: AskReplaceFn | None = None) -> int:
@@ -132,15 +151,12 @@ class GraphEditRestore:
         ask = ask_replace if ask_replace is not None else self.ask_replace
         start_gen = self._controller.doc_generation
 
-        locks = self._lock_unwatched_folders(base_folder)
+        leftovers, locks = self._acquire_leftovers(base_folder)
         replaced = 0
         try:
             doc = self._window.document
-            matched = self._matching_newest_per_project(base_folder, locks, doc)
-            keep_ids = {item.folder_id for item in matched}
-            for fid in list(locks):
-                if fid not in keep_ids:
-                    locks.pop(fid)()
+            matched = self._matching_newest_per_project(leftovers, doc)
+            self._release_unused_locks(locks, {item.folder_id for item in matched})
 
             for candidate in matched:
                 if self._controller.is_closed or self._controller.doc_generation != start_gen:
@@ -178,18 +194,20 @@ class GraphEditRestore:
         base_folder = self._controller.folder
         if base_folder is None or self._controller.is_closed:
             return False
+        if not self._window.finish_editing():
+            self._window.show_toast(FIX_INPUT_TOAST)
+            return False
         chooser = choose_action if choose_action is not None else self.choose_action
         save_picker = choose_save_path if choose_save_path is not None else self.choose_save_path
 
-        locks = self._lock_unwatched_folders(base_folder)
+        leftovers, locks = self._acquire_leftovers(base_folder)
         acted = False
         try:
-            leftovers = self._read_locked_leftovers(base_folder, locks)
             if not leftovers:
                 self._window.show_toast(NO_LEFTOVERS_TOAST)
                 return False
 
-            while leftovers := self._read_locked_leftovers(base_folder, locks):
+            while True:
                 self._controller.pause()
                 try:
                     choice, folder_id = chooser(leftovers)
@@ -198,39 +216,71 @@ class GraphEditRestore:
                 if choice == "close":
                     return acted
                 target = next((item for item in leftovers if item.folder_id == folder_id), None)
-                if target is None:
-                    continue
+                if target is not None:
+                    if choice == "place":
+                        if self._place_leftover(target):
+                            return True
+                    elif choice == "save":
+                        if self._save_leftover_copy(target, save_picker):
+                            acted = True
+                    elif choice == "delete":
+                        if self._delete_leftover(base_folder, target, locks):
+                            acted = True
 
-                if choice == "place":
-                    if self._place_leftover(target):
-                        return True
-                elif choice == "save":
-                    if self._save_leftover_copy(target, save_picker):
-                        acted = True
-                elif choice == "delete":
-                    if self._delete_leftover(base_folder, target, locks):
-                        acted = True
+                leftovers = self._read_locked_leftovers(base_folder, locks)
+                self._release_unused_locks(locks, {item.folder_id for item in leftovers})
+                if not leftovers:
+                    return acted
         finally:
             for release in locks.values():
                 release()
         return acted
 
-    def _lock_unwatched_folders(self, base_folder: Path) -> dict[str, LockRelease]:
+    def _acquire_leftovers(self, base_folder: Path) -> tuple[tuple[LeftoverEdit, ...], dict[str, LockRelease]]:
+        """一覧に出す対象だけ鍵を保持して返し、対象外フォルダの鍵はその場で放す。"""
         locks: dict[str, LockRelease] = {}
+        found: list[LeftoverEdit] = []
         try:
             if not base_folder.is_dir():
-                return locks
+                return (), locks
             entries = list(base_folder.iterdir())
         except OSError:
-            return locks
+            return (), locks
         active_ids = self._controller.active_folder_ids
-        for entry in entries:
-            if entry.name in active_ids or not is_owned_edit_folder(base_folder, entry):
-                continue
-            release = self.take_lock(base_folder, entry.name)
-            if release is not None:
-                locks[entry.name] = release
-        return locks
+        owned_ids = self._controller.owned_folder_ids
+        try:
+            for entry in entries:
+                if entry.name in active_ids or not is_owned_edit_folder(base_folder, entry):
+                    continue
+                if entry.name in owned_ids:
+                    leftover = read_leftover_edit(base_folder, entry)
+                    if leftover is not None:
+                        locks[entry.name] = _noop_release
+                        found.append(leftover)
+                    continue
+                release = self.take_lock(base_folder, entry.name)
+                if release is None:
+                    continue
+                try:
+                    leftover = read_leftover_edit(base_folder, entry)
+                except Exception:
+                    release()
+                    raise
+                if leftover is None:
+                    release()
+                else:
+                    locks[entry.name] = release
+                    found.append(leftover)
+        except Exception:
+            for release in locks.values():
+                release()
+            raise
+        return tuple(sorted(found, key=lambda item: item.saved_at, reverse=True)), locks
+
+    def _release_unused_locks(self, locks: dict[str, LockRelease], keep_ids: set[str]) -> None:
+        for fid in list(locks):
+            if fid not in keep_ids:
+                locks.pop(fid)()
 
     def _read_locked_leftovers(self, base_folder: Path, locks: dict[str, LockRelease]) -> tuple[LeftoverEdit, ...]:
         found: list[LeftoverEdit] = []
@@ -242,13 +292,12 @@ class GraphEditRestore:
 
     def _matching_newest_per_project(
         self,
-        base_folder: Path,
-        locks: dict[str, LockRelease],
+        leftovers: tuple[LeftoverEdit, ...],
         doc: Document,
     ) -> list[LeftoverEdit]:
         matched: list[LeftoverEdit] = []
         seen_projects: set[Id] = set()
-        for item in self._read_locked_leftovers(base_folder, locks):
+        for item in leftovers:
             if item.project_id in seen_projects:
                 continue
             project = doc.projects.get(item.project_id)
@@ -288,10 +337,7 @@ class GraphEditRestore:
             applied = self._window.apply_document(new_doc, fit=False)
 
         # 監視を始める前に info.json を更新し、書き換えで空回りしないようにする
-        try:
-            write_edit_info(candidate.folder, candidate.project_id, candidate.file_name, new_sha)
-        except OSError:
-            pass
+        self._controller.write_info_safely(candidate.folder, candidate.project_id, candidate.file_name, new_sha)
         lock_release = locks.pop(candidate.folder_id, None)
         self._controller.watch_existing(candidate, new_sha, result.signature, lock_release)
         if applied:
@@ -310,22 +356,14 @@ class GraphEditRestore:
             self._window.show_toast(FIX_INPUT_TOAST)
             return False
         page = self._window.current_page
-        placed_ids = self._window.graph_drop.place_paths(
-            [target.path],
+        placed_ids = self._window.graph_drop.place_gra_data(
+            [(target.file_name, result.data)],
             center_mm=(page.width / 2.0, page.height / 2.0),
         )
         if not placed_ids:
             return False
         actual_sha = data_sha256(result.data)
-        placed_graph = next((item for item in self._window.current_page.items if item.id == placed_ids[0]), None)
-        if isinstance(placed_graph, Graph):
-            placed_project = self._window.document.projects.get(placed_graph.project)
-            if placed_project is not None:
-                actual_sha = data_sha256(placed_project.data)
-        try:
-            write_edit_info(target.folder, target.project_id, target.file_name, actual_sha)
-        except OSError:
-            pass
+        self._controller.write_info_safely(target.folder, target.project_id, target.file_name, actual_sha)
         self._window.show_toast(PLACED_TOAST)
         return True
 
@@ -352,20 +390,31 @@ class GraphEditRestore:
                 f"ファイルを書き込めませんでした（{exc}）。保存先やディスクの空きを確かめてください。",
             )
             return False
-        try:
-            write_edit_info(target.folder, target.project_id, target.file_name, data_sha256(result.data))
-        except OSError:
-            pass
+        self._controller.write_info_safely(target.folder, target.project_id, target.file_name, data_sha256(result.data))
         self._window.show_toast(SAVED_COPY_TOAST)
         return True
 
     def _delete_leftover(self, base_folder: Path, target: LeftoverEdit, locks: dict[str, LockRelease]) -> bool:
-        if not remove_edit_folder(base_folder, target.folder, target.file_name):
-            self._window._show_error(
-                "消せませんでした",
-                "ほかのアプリが使っているかもしれません。少し待ってから、やり直してください。",
+        was_watched = self._controller.detach_watcher(target.folder)
+        removed = remove_edit_folder(base_folder, target.folder, target.file_name, target.current_sha256)
+        if not removed:
+            if was_watched:
+                self._controller.reattach_watcher(target.folder)
+            latest = read_stable_gra(target.path)
+            changed = latest.status in ("changing", "invalid") or (
+                latest.status == "ok"
+                and latest.data is not None
+                and data_sha256(latest.data) != target.current_sha256
             )
+            if changed:
+                self._window.show_toast(CHANGED_NOT_DELETED_TOAST)
+            else:
+                self._window._show_error(
+                    "消せませんでした",
+                    "ほかのアプリが使っているかもしれません。少し待ってから、やり直してください。",
+                )
             return False
+        self._controller.release_session(target.folder_id)
         release = locks.pop(target.folder_id, None)
         if release is not None:
             release()

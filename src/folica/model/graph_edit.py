@@ -428,7 +428,12 @@ def cleanup_old_edit_folders(
     return tuple(removed)
 
 
-def remove_edit_folder(base_folder: Path, edit_dir: Path, file_name: str) -> bool:
+def remove_edit_folder(
+    base_folder: Path,
+    edit_dir: Path,
+    file_name: str,
+    expected_sha256: str | None = None,
+) -> bool:
     """ユーザーの確認後に、自分で作った作業用フォルダの .gra と info.json を安全に消す。"""
     if not is_owned_edit_folder(base_folder, edit_dir) or not _is_direct_child_name(file_name):
         return False
@@ -441,8 +446,25 @@ def remove_edit_folder(base_folder: Path, edit_dir: Path, file_name: str) -> boo
     target = edit_dir / file_name
     if target.is_symlink():
         return False
+    before_stamp: Stamp | None = None
+    if expected_sha256 is not None:
+        before_stamp = file_stamp(target)
+        if before_stamp is None:
+            return False
+        try:
+            current = target.read_bytes()
+        except OSError:
+            return False
+        if file_stamp(target) != before_stamp:
+            return False
+        if data_sha256(current) != expected_sha256:
+            return False
     try:
-        if target.exists():
+        if expected_sha256 is not None:
+            if file_stamp(target) != before_stamp:
+                return False
+            target.unlink()
+        elif target.exists():
             target.unlink()
         info_path.unlink()
         try:

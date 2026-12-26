@@ -30,10 +30,10 @@ def main(argv: list[str] | None = None) -> int:
     ))
     window.backup.start(default_backup_folder())
     window.graph_edit.start(default_editing_folder())
+    QTimer.singleShot(0, window.backup.offer)
     if len(args) > 1 and args[1]:
         window.open_file(args[1], prompt_if_dirty=False)
     window.show()
-    QTimer.singleShot(0, window.backup.offer)
     return app.exec()
 
 

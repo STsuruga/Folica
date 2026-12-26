@@ -386,3 +386,41 @@ def test_remove_edit_folder_deletes_only_target_and_guards_invalid_requests(tmp_
     (missing_gra / "e.gra").unlink()
     assert remove_edit_folder(base, missing_gra, "e.gra") is True
     assert not missing_gra.exists()
+
+
+def test_remove_edit_folder_checks_expected_sha256_and_stamp(tmp_path: Path, monkeypatch) -> None:
+    base = tmp_path / "editing"
+    v1, v2, v3 = b'{"v": 1}', b'{"v": 2}', b'{"v": 3}'
+    target = _make_leftover(base, _fid("1"), "a.gra", "p1", v1, v2, BASE_TIME)
+
+    # 消す直前に Graphica が新しい中身を保存していれば消さない
+    (target / "a.gra").write_bytes(v3)
+    assert remove_edit_folder(base, target, "a.gra", data_sha256(v2)) is False
+    assert (target / "a.gra").read_bytes() == v3
+    assert (target / INFO_FILE_NAME).is_file()
+
+    # 読んだ後〜消す直前で更新時刻と大きさが変わったら消さない
+    real_stamp = graph_edit.file_stamp
+    gra_calls = 0
+
+    def _changing_stamp(path: Path):
+        nonlocal gra_calls
+        if path == target / "a.gra":
+            gra_calls += 1
+            return (1000, len(v3)) if gra_calls <= 2 else (2000, len(v3) + 1)
+        return real_stamp(path)
+
+    monkeypatch.setattr(graph_edit, "file_stamp", _changing_stamp)
+    assert remove_edit_folder(base, target, "a.gra", data_sha256(v3)) is False
+    assert (target / "a.gra").is_file() and (target / INFO_FILE_NAME).is_file()
+    monkeypatch.setattr(graph_edit, "file_stamp", real_stamp)
+
+    # expected_sha256 指定時に .gra が消えていれば消さない
+    missing_gra = _make_leftover(base, _fid("2"), "b.gra", "p2", v1, v2, BASE_TIME)
+    (missing_gra / "b.gra").unlink()
+    assert remove_edit_folder(base, missing_gra, "b.gra", data_sha256(v2)) is False
+    assert (missing_gra / INFO_FILE_NAME).is_file()
+
+    # 期待する SHA-256 と一致していれば消える
+    assert remove_edit_folder(base, target, "a.gra", data_sha256(v3)) is True
+    assert not target.exists()
