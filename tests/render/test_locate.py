@@ -88,3 +88,22 @@ def test_editor_command_prefers_source_env_then_hkcu_then_hklm_then_none(tmp_pat
     main_py = src_dir / "main.py"
     main_py.touch()
     assert editor_command(target, lambda *k: both.get(k)) == (sys.executable, str(main_py), str(target))
+
+
+def test_development_exe_can_be_used(tmp_path, monkeypatch) -> None:
+    exe = tmp_path / "Graphica.exe"
+    monkeypatch.setenv(locate.SOURCE_ENV, str(exe))
+    with pytest.raises(GraphicaUnavailable):
+        find_graphica(lambda *_: None)
+    exe.touch()
+    assert find_graphica(lambda *_: None) == (str(exe),)
+    assert editor_command("a.gra", lambda *_: None) == (str(exe), "a.gra")
+
+
+def test_bundled_folica_never_starts_itself_as_python(tmp_path, monkeypatch) -> None:
+    (tmp_path / "main.py").touch()
+    monkeypatch.setenv(locate.SOURCE_ENV, str(tmp_path))
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    with pytest.raises(GraphicaUnavailable):
+        find_graphica(lambda *_: None)
+    assert editor_command("a.gra", lambda *_: None) is None

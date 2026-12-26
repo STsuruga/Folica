@@ -7,7 +7,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-SOURCE_ENV = "FOLICA_GRAPHICA"  # 開発用: 公開前の Graphica を、ソースのフォルダから動かす
+SOURCE_ENV = "FOLICA_GRAPHICA"  # 開発用: 公開前の Graphica。ソースのフォルダか、まとめた Graphica.exe
 _INSTALL_KEY = r"Software\Graphica\Install"
 _UNINSTALL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{6B0C2F4E-9A1D-4E7B-8C53-5F2D7E9A1B64}_is1"
 
@@ -35,13 +35,21 @@ def _read_registry(hive: str, key: str, name: str) -> str | None:
     return value if isinstance(value, str) else None
 
 
+def _development_command(source: Path) -> tuple[str, ...] | None:
+    if source.suffix.lower() == ".exe":
+        return (str(source),) if source.is_file() else None
+    # 配布用にまとめた Folica の sys.executable は Folica 自身。Python の代わりに起動すると、Folica がもう1つ開いてしまう
+    if getattr(sys, "frozen", False) or not (source / "main.py").is_file():
+        return None
+    return (sys.executable, str(source / "main.py"))
+
+
 def find_graphica(read: ReadValue = _read_registry) -> tuple[str, ...]:
     """描く役を起動する命令。無ければ GraphicaUnavailable。"""
     if source := os.environ.get(SOURCE_ENV):
-        main = Path(source) / "main.py"
-        if not main.is_file():
-            raise GraphicaUnavailable(f"{SOURCE_ENV} の場所に main.py がありません。")
-        return (sys.executable, str(main))
+        if (command := _development_command(Path(source))) is None:
+            raise GraphicaUnavailable(f"{SOURCE_ENV} の場所に、使える Graphica がありません。")
+        return command
     for hive in ("HKCU", "HKLM"):
         exe, version = read(hive, _INSTALL_KEY, "ExePath"), read(hive, _INSTALL_KEY, "Version")
         if not exe or not version:
@@ -57,10 +65,8 @@ def find_graphica(read: ReadValue = _read_registry) -> tuple[str, ...]:
 def editor_command(path: Path | str, read: ReadValue = _read_registry) -> tuple[str, ...] | None:
     """Graphica をふつうの窓で開く命令。見つからなければ None(関連付けで開く)。描く役と違い古い版も可。"""
     target = str(path)
-    if source := os.environ.get(SOURCE_ENV):
-        main = Path(source) / "main.py"
-        if main.is_file():
-            return (sys.executable, str(main), target)
+    if (source := os.environ.get(SOURCE_ENV)) and (command := _development_command(Path(source))) is not None:
+        return (*command, target)
     for hive in ("HKCU", "HKLM"):
         exe = read(hive, _INSTALL_KEY, "ExePath")
         if exe and Path(exe).is_file():

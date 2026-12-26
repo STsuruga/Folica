@@ -28,6 +28,7 @@ from folica.model.graph_edit import (
     write_edit_info,
 )
 from folica.render.base import NO_DATA
+from folica.render.launch import outside
 from folica.render.locate import editor_command
 
 from .graph_edit_restore import (
@@ -59,7 +60,8 @@ def default_editing_folder() -> Path:
 
 
 def _start_detached(program: str, args: list[str]) -> bool:
-    started = QProcess.startDetached(program, args)
+    with outside():
+        started = QProcess.startDetached(program, args)
     return bool(started[0] if isinstance(started, tuple) else started)
 
 
@@ -73,7 +75,8 @@ def launch_graphica(path: Path) -> bool:
     if startfile is None:
         return False
     try:
-        startfile(str(path))
+        with outside():
+            startfile(str(path))
     except OSError:
         return False
     return True
