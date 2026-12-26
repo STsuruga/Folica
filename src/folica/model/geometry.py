@@ -367,8 +367,19 @@ def constrain_angle_45(
     return (origin[0] + dist * ux, origin[1] + dist * uy)
 
 
+def move_curve_point(points: Sequence[Point], index: int, to: Point, closed: bool = False) -> tuple[Point, ...]:
+    """点を動かす。角は同じ場所に重ねた点なので、角のまま一緒に動かす。"""
+    count, moved = len(points), {index}
+    for step in (1, -1):
+        at = index + step
+        while (closed or 0 <= at < count) and at % count not in moved and points[at % count] == points[index]:
+            moved.add(at % count)
+            at += step
+    return tuple(to if i in moved else p for i, p in enumerate(points))
+
+
 def curve_segments(points: Sequence[Point], closed: bool) -> tuple[CubicSegment, ...]:
-    """点列から Catmull-Rom 相当の 3 次ベジェ区間 (p1, c1, c2, p2) を返す。"""
+    """点列から Catmull-Rom 相当の 3 次ベジェ区間 (p1, c1, c2, p2) を返す。同じ点が2つ続く所は、角になる。"""
     count = len(points)
     if count < 2:
         return ()
@@ -379,6 +390,9 @@ def curve_segments(points: Sequence[Point], closed: bool) -> tuple[CubicSegment,
     segs: list[CubicSegment] = []
     for i in range(count if closed else count - 1):
         p0, p1, p2, p3 = _at(i - 1), _at(i), _at(i + 1), _at(i + 2)
+        if p1 == p2:  # 動かない。式のままだと、角の先に小さな輪が出る
+            segs.append((p1, p1, p2, p2))
+            continue
         c1 = (p1[0] + (p2[0] - p0[0]) / 6.0, p1[1] + (p2[1] - p0[1]) / 6.0)
         c2 = (p2[0] - (p3[0] - p1[0]) / 6.0, p2[1] - (p3[1] - p1[1]) / 6.0)
         segs.append((p1, c1, c2, p2))

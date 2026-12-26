@@ -21,6 +21,7 @@ from folica.model.align import SnapGuide
 from folica.model.document import Box, Graph, Id, Item, Page, Picture
 from folica.model.geometry import HandleName, Point, Rect, graph_frame, item_bounds, selection_bounds
 from folica.model.layers import is_item_locked_for_edit
+from folica.model.scale import group_rect, resizable_group
 from folica.ui.canvas.arrow_overlay import ArrowHandleName, ArrowOverlayPart
 from folica.ui.canvas.curve_overlay import CurveOverlayPart
 
@@ -419,19 +420,28 @@ class CanvasOverlay:
             u_bounds = selection_bounds(members, items_by_id=self._items_by_id, text_sizes=self._text_sizes)
             self._add_rect(u_bounds, sel_pen, no_brush, OVERLAY_Z_BASE)
 
+        whole = resizable_group(self._page, self._selected_ids()) if self._page is not None and not self._direct_mode else ()
+        group = group_rect(self._page, whole, self._text_sizes) if whole and self._page is not None else None
+        if group is not None:
+            self._add_handles(group)
         if len(self._selected_items) == 1:
             target = self._selected_items[0]
             if isinstance(target, (Graph, Box, Picture)) and not target.locked and (self._direct_mode or target.group is None):
-                rect = item_bounds(target, items_by_id=self._items_by_id, text_sizes=self._text_sizes)
-                size_mm = HANDLE_SIZE_PX / self._px_per_mm
-                half = size_mm / 2.0
-                h_pen = _cosmetic_pen(SELECTION_COLOR, 1.2)
-                h_brush = QBrush(QColor("#FFFFFF"))
-                for handle, fx, fy in _HANDLE_FRACTIONS:
-                    hx = rect.x + rect.w * fx
-                    hy = rect.y + rect.h * fy
-                    self._handle_positions[handle] = (hx, hy)
-                    self._add_rect(Rect(hx - half, hy - half, size_mm, size_mm), h_pen, h_brush, OVERLAY_Z_BASE + 10.0)
+                self._add_handles(item_bounds(target, items_by_id=self._items_by_id, text_sizes=self._text_sizes))
+
+    def _selected_ids(self) -> tuple[Id, ...]:
+        return tuple(i.id for i in self._selected_items)
+
+    def _add_handles(self, rect: Rect) -> None:
+        size_mm = HANDLE_SIZE_PX / self._px_per_mm
+        half = size_mm / 2.0
+        h_pen = _cosmetic_pen(SELECTION_COLOR, 1.2)
+        h_brush = QBrush(QColor("#FFFFFF"))
+        for handle, fx, fy in _HANDLE_FRACTIONS:
+            hx = rect.x + rect.w * fx
+            hy = rect.y + rect.h * fy
+            self._handle_positions[handle] = (hx, hy)
+            self._add_rect(Rect(hx - half, hy - half, size_mm, size_mm), h_pen, h_brush, OVERLAY_Z_BASE + 10.0)
 
     def _add_guide_line(self, guide: SnapGuide, pen: QPen, z_value: float) -> None:
         if self._page is None:

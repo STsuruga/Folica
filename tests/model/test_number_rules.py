@@ -6,7 +6,7 @@ import itertools
 
 import pytest
 
-from folica.model.document import Box, Document, Graph, Page, Project, RichText, Run, Text, validate_document
+from folica.model.document import Box, Document, Graph, ImageFile, Page, Picture, Project, RichText, Run, Text, validate_document
 from folica.model.numbering import number_label, number_page_graphs, order_graphs_for_numbering
 from folica.model.richtext import plain_text
 
@@ -152,3 +152,13 @@ def test_renumber_replaces_only_current_page_numbers_ignores_hidden_graphs_and_i
     # グラフが無い・全部隠れている場合は None を返し、既存の番号も消さない
     no_graph_doc = _doc((old_locked, g_hid))
     assert number_page_graphs(no_graph_doc, "p1") is None
+
+
+def test_pictures_are_numbered_together_with_graphs() -> None:
+    image = ImageFile("x.png", b"data", 10, 10)
+    shown, hidden = Picture("i1", "写真", 5.0, 12.0, 30.0, 30.0, image), Picture("i2", "写真", 5.0, 60.0, 30.0, 30.0, image, hidden=True)
+    res = number_page_graphs(_doc((_graph("g1", 80.0, 10.0), shown, hidden)), "p1")
+    assert res is not None
+    nums = [i for i in res.pages[0].items if isinstance(i, Text) and i.number]
+    assert [(plain_text(n.text), n.x, n.y) for n in nums] == [("(a)", 6.0, 7.5), ("(b)", 81.0, 5.5)]
+    assert number_page_graphs(_doc((shown,)), "p1") is not None and number_page_graphs(_doc((hidden,)), "p1") is None

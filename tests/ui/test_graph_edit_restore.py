@@ -909,11 +909,17 @@ def test_scheduled_offer_waits_for_modal_and_pause_and_stops_on_change_or_close(
     class _FakeGraphController:
         versions_mixed = _Signal()
 
+    class _FakeParts:
+        def start(self, folder: Path) -> None:
+            assert folder == tmp_path / "parts"
+            events.append("parts")
+
     class _FakeWindow:
         def __init__(self, renderer=None) -> None:
             self.backup = _FakeBackup()
             self.graph_edit = _FakeGraphEdit()
             self.graph_controller = _FakeGraphController()
+            self.parts = _FakeParts()
 
         def show_toast(self, _msg: str) -> None:
             pass
@@ -965,6 +971,7 @@ def test_scheduled_offer_waits_for_modal_and_pause_and_stops_on_change_or_close(
     monkeypatch.setattr(folica_main, "QTimer", _FakeTimer)
     monkeypatch.setattr(folica_main, "default_backup_folder", lambda: tmp_path / "backup")
     monkeypatch.setattr(folica_main, "default_editing_folder", lambda: tmp_path / "editing")
+    monkeypatch.setattr(folica_main, "default_parts_folder", lambda: tmp_path / "parts")
 
     assert folica_main.main(["folica", str(folica_path)]) == 0
     assert events.index("schedule_backup_offer") < events.index("open_file")

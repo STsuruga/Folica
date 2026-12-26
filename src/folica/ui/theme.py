@@ -162,6 +162,7 @@ QToolButton[role="tool"] {{
     background-color: transparent; color: {p.sub}; border: none;
     border-radius: 8px; padding: 4px 1px 2px 1px; font-size: 8pt;
 }}
+QToolButton[role="tool"][open="true"] {{ background-color: {p.soft}; color: {p.text}; }}
 QToolButton[role="tool"]:hover {{ background-color: {p.soft}; color: {p.text}; }}
 QToolButton[role="tool"]:checked, QToolButton[role="tool"][active="true"], QToolButton[role="tool"][active="true"]:hover {{
     background-color: {p.accent}; color: {p.on_accent};
@@ -205,6 +206,13 @@ QFrame#stageArea {{
 QFrame#pagePlaceholder {{
     background-color: {p.page_bg}; border: 1px solid {p.page_border}; border-radius: 0px;
 }}
+
+QFrame#partsPanel {{ background-color: {p.surface}; border: none; border-right: 1px solid {p.border}; }}
+QListWidget#partList {{
+    background-color: {p.surface2}; color: {p.text}; border: 1px solid {p.border}; border-radius: 8px; padding: 4px; font-size: 8.5pt;
+}}
+QListWidget#partList::item {{ border-radius: 6px; padding: 3px; }}
+QListWidget#partList::item:hover, QListWidget#partList::item:selected {{ background-color: {p.soft}; color: {p.text}; }}
 
 QFrame#inspectorPanel {{
     background-color: {p.surface}; border: none; border-left: 1px solid {p.border};

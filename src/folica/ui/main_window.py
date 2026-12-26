@@ -38,6 +38,8 @@ from .inspector import InspectorPanel
 from .inspector_controller import InspectorController
 from .layers_controller import LayersController
 from .page_tabs import AddPageDialog, PageTabBar
+from .parts_controller import PartsController
+from .parts_panel import PartsPanel
 from .picture_controller import PictureController
 from .powerpoint_controller import PowerPointController
 from .share_controller import ShareController
@@ -84,8 +86,10 @@ class MainWindow(_W.QMainWindow):
         self.tool_rail, self.inspector = ToolRail(), InspectorPanel()
         self.tool_rail.tool_clicked.connect(self._on_tool_clicked)
         self._inspector_stack = self.inspector.stack
-        for w, st in ((self.tool_rail, 0), (self._build_center_area(), 1), (self.inspector, 0)):
+        self.parts_panel = PartsPanel()
+        for w, st in ((self.tool_rail, 0), (self.parts_panel, 0), (self._build_center_area(), 1), (self.inspector, 0)):
             body_lay.addWidget(w, stretch=st)
+        self.parts = PartsController(self, self.parts_panel)
         self.export_controller = ExportController(self)
         self.powerpoint = PowerPointController(self)
         self.share = ShareController(self)
@@ -246,7 +250,10 @@ class MainWindow(_W.QMainWindow):
         self.show_toast(f"「{feature_name}」はまだ作っていません" if feature_name else "まだ作っていません")
 
     def _on_tool_clicked(self, tid: str, lbl: str) -> None:
-        self.set_active_tool(tid) if self.canvas_view.has_tool(tid) else self.show_not_implemented(lbl)
+        if tid == "parts":
+            self.parts.toggle()
+        else:
+            self.set_active_tool(tid) if self.canvas_view.has_tool(tid) else self.show_not_implemented(lbl)
 
     def set_active_tool(self, tool_id: str) -> None:
         self.tool_rail.set_active_tool(tool_id)
@@ -493,7 +500,7 @@ class MainWindow(_W.QMainWindow):
         self._theme_name, self._palette = name, palette
         app = _W.QApplication.instance()
         apply_theme(app, name) if isinstance(app, _W.QApplication) else self.setStyleSheet(build_stylesheet(palette))
-        for w in (self.header, self.tool_rail, self.align_bar, self.page_tabs, self.inspector):
+        for w in (self.header, self.tool_rail, self.parts_panel, self.align_bar, self.page_tabs, self.inspector):
             w.update_icons(palette)
         self.canvas_view.apply_palette(palette)
         self._dark_theme_action.setChecked(name == "dark")

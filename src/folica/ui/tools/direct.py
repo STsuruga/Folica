@@ -18,6 +18,7 @@ from folica.model.geometry import (
     PT_TO_MM,
     curve_has_nonzero_span,
     curve_nearest_point,
+    move_curve_point,
 )
 from folica.ui.canvas.items import hit_test_item
 from folica.ui.tools.select import DRAG_THRESHOLD_PX, SelectTool, _find_page
@@ -165,10 +166,10 @@ class DirectTool(SelectTool):
 
         idx = self._pt_index
         pts = self._pt_curve.points
-        new_points = pts[:idx] + (target_pt,) + pts[idx + 1 :]
+        new_points = move_curve_point(pts, idx, target_pt, self._pt_curve.closed)
         if not curve_has_nonzero_span(new_points, MIN_CURVE_SPAN_MM):
             # 吸い付きで全部の点が 1 か所に重なるときは、吸い付きを使わない
-            new_points = pts[:idx] + (pt_mm,) + pts[idx + 1 :]
+            new_points = move_curve_point(pts, idx, pt_mm, self._pt_curve.closed)
             guides = ()
             if not curve_has_nonzero_span(new_points, MIN_CURVE_SPAN_MM):
                 return True

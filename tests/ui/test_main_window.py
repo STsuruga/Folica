@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtTest import QTest
@@ -207,29 +206,11 @@ def test_inspector_tabs_switch_by_click(qapp) -> None:
     assert heading.text() == "論文用のページ"
 
 
-@pytest.mark.parametrize(
-    "selector",
-    [
-        ("tool_text", "部品集"),
-    ],
-)
-def test_unimplemented_buttons_show_not_implemented_notice(qapp, selector: tuple[str, str]) -> None:
+def test_not_implemented_notice_names_the_feature(qapp) -> None:
     window = _make_shown_window("light")
-    kind, key = selector
-    target: QWidget | None = None
-    if kind == "push":
-        target = window.findChild(QPushButton, key)
-    elif kind == "tool_text":
-        target = next((b for b in window.findChildren(QToolButton) if b.text() == key), None)
-    elif kind == "tool_tip":
-        target = next((b for b in window.findChildren(QToolButton) if b.toolTip() == key), None)
-
-    assert target is not None, f"対象ボタンが見つかりません: {selector}"
-    QTest.mouseClick(target, Qt.MouseButton.LeftButton)
-    QApplication.processEvents()
-
+    window._on_tool_clicked("future", "まだ無い道具")
     assert window.toast_label.isVisible()
-    assert "まだ作っていません" in window.toast_label.text()
+    assert window.toast_label.text() == "「まだ無い道具」はまだ作っていません"
     assert "まだ作っていません" in window.status_message_label.text()
 
 

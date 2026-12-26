@@ -9,6 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 MODEL_DIR = ROOT / "src" / "folica" / "model"
+PARTS_DIR = ROOT / "src" / "folica" / "parts"
 FORBIDDEN_PREFIXES = ("PySide6", "shiboken6", "PyQt5", "PyQt6")
 
 
@@ -18,7 +19,7 @@ def _is_forbidden_module(module_name: str) -> bool:
 
 
 def _collect_model_files() -> list[Path]:
-    return sorted(MODEL_DIR.rglob("*.py"))
+    return sorted([*MODEL_DIR.rglob("*.py"), *PARTS_DIR.rglob("*.py")])
 
 
 def _collect_model_module_names() -> list[str]:
