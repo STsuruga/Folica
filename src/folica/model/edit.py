@@ -213,6 +213,18 @@ def add_project(doc: Document, project: Project) -> Document:
     return Document(pages=doc.pages, projects={**doc.projects, project.id: project})
 
 
+def replace_project_data(doc: Document, project_id: Id, data: bytes) -> Document:
+    """指定したグラフデータの中身だけを差し替えた新しい Document を返す。"""
+    if project_id not in doc.projects:
+        raise KeyError(f"グラフデータ ID「{project_id}」が見つかりません。")
+    if not isinstance(data, bytes):
+        raise ValueError("グラフデータの中身はバイト列にしてください。")
+    current = doc.projects[project_id]
+    if current.data == data:
+        return doc
+    return Document(pages=doc.pages, projects={**doc.projects, project_id: replace(current, data=data)})
+
+
 def add_item(doc: Document, page_id: Id, item: Item) -> Document:
     """ページ末尾に要素を 1 つ追加した新しい Document を返す。"""
     return add_items(doc, page_id, (item,))

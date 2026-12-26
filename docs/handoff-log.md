@@ -17,6 +17,39 @@
 
 ## 記録
 
+### C3 後半 拾えなかった保存を取り戻す — 2026-12-26 — Gemini(実装・テスト・点検・直しの4班)と Claude(統括)
+- 作ったもの: `ui/graph_edit_restore.py`、`ui/graph_edit_dialog.py`、`model/graph_edit.py` の一覧と片付け、メニュー「Graphica で直したグラフを取り戻す...」、テスト2ファイル
+- 閉じるときに作業用フォルダを消さない。次の起動で、図に入っていて7日より古いものだけ片付ける
+- 前半の点検で見つかった7件と、後半の点検で見つかった8件を直した(保存と開くの途中の差し替え、消す直前の新しい保存、ほかの図に替えた後の保存など)
+- テスト: 4つに分けて 436 + 263 + 177 + 40 = 916 passed
+- 本物での確認: Graphica 自身の読み込みと保存の処理で題を変え、約2秒で新しい絵に替わる / Ctrl+Z / 閉じた後の保存を次に開いたときに取り戻す、まで通った
+- できていないこと: Graphica の窓を開いて、手で保存する確認
+- 文書に無く決めたこと:
+  - 使えない数が設定の欄に残っていても、閉じる・替える前の保存は図に入れる
+  - 作業用フォルダの鍵が取れなければ、開かない
+  - ほかの確認の画面が出ている間は、取り戻すかを聞かず、閉じてから聞く
+- 次: C4(PDF に書き出す)
+
+### C3 前半 ダブルクリックで Graphica を開き、直したら差し替える — 2026-12-26 — Gemini(作る・点検)と Claude(統括)
+- 作ったもの:
+  - `src/folica/model/graph_edit.py`: PySide6 非依存の作業用ファイル操作(`safe_gra_filename`・`create_edit_file`・`read_stable_gra`・`write_edit_info`/`read_edit_info`・`is_owned_edit_folder`・`remove_edit_folder_if_clean` 等)
+  - `src/folica/model/edit.py`・`src/folica/model/__init__.py`: `replace_project_data(doc, project_id, data)` を追加
+  - `src/folica/render/locate.py`: `editor_command(path)` を追加(`FOLICA_GRAPHICA` → HKCU → HKLM の順。古い版も可、無ければ `None`)
+  - `src/folica/ui/graph_edit_controller.py`: `GraphEditController`・`default_editing_folder`・`launch_graphica`(`BackupController` と同じ `start(folder)` / `close()` の形。フォルダ監視 + 2 秒見回り + 150 ms 待ち + 5 回連続失敗通知 + ドラッグ/入力エラー中の待機 + 閉じ際の先読み + 安全な片付け)
+  - `src/folica/ui/main_window.py`・`src/folica/ui/inspector_controller.py`・`src/folica/__main__.py`: 最小限の接続(`graph_open_requested`・`openGraphicaButton`・`_replace_document`・`confirm_discard_or_save`・`closeEvent`・`__main__` の `start`)
+  - テスト: `tests/model/test_graph_edit_files.py`・`tests/ui/test_graph_edit.py` を追加、`tests/model/test_edit.py` と `tests/render/test_locate.py` にテストを追加。既存の未接続確認(`tests/ui/test_inspector.py` の `openGraphicaButton` 確認と `tests/ui/test_graph_render_flow.py` のダブルクリック確認)を `open_graph` 呼び出し確認へ更新
+- テスト: 分けて 425 + 440 + 11 = 876 passed(統括が実行)
+- 点検班が、保存と開くの途中で直したグラフを失う道などを見つけた。[tasks-c3.md](tasks-c3.md) の「前半の点検で見つかったこと」。後半と一緒に直した
+- 手での確認: 本物の Graphica の窓を開いての確認は、まだ
+- 計画と変えた所と、文書に無く決めたこと:
+  - `info.json` の `file_name` には、作業用フォルダ内に実際に書き出した安全なファイル名(`safe_gra_filename` 適用後)を入れる。C3 後半でフォルダと `file_name` から対象 `.gra` を一意に引けるようにした
+  - 変化の見分けに `(更新時刻 ns, 大きさ, inode)` を使い、`info.json` を書き直す間は対象フォルダを `QFileSystemWatcher` から一時的に外して戻すことで、書き直しによる空回りを二重に防いだ
+  - `delete_items` は Undo のため `doc.projects` を残す作りなので、`project_id` が今の図にあるかの判定は `project_id in doc.projects` に加え「いずれかのページにその `project_id` を指す `Graph` が残っているか」も確認するようにした
+  - 閉じ際・別図への切替前の先読み(`flush_pending`)では、すでに図へ取り込んだ中身と一致しファイルも変わっていない場合は再適用しない(`Ctrl+Z` で戻した直後に閉じても、戻した変更が勝手に戻らないようにするため)
+  - 作業用フォルダを `close()` で消す前に、`QFileSystemWatcher` の監視をすべて外し、フォルダ内が対象 `.gra` と `info.json` だけであること・中身と `info.json` の SHA-256 が `taken_sha256` と一致することを確かめてから消すようにした
+  - 作業用ファイル自体の作成に失敗した場合(`OSError`)は、「Graphica に渡す作業用ファイルを作れませんでした。ディスクの空きを確かめてください」と出して中断するようにした
+- 足した部品(あれば、ライセンスも): なし
+
 ### C2 仮の絵を本物に替える(その2: 最後の絵の保存) — 2026-12-26 — Claude(統括)
 - 作ったもの: `model/renders.py`、`storage.py` の `load_with_renders`、`tests/model/test_renders.py`、`tests/ui/test_kept_renders.py`
 - `.folica` に、グラフの最後の絵(PNG と PDF)を入れる。形式番号は 2。絵が無ければ 1 で書く。開いただけでは描き直さず、Graphica の無い PC でも見える

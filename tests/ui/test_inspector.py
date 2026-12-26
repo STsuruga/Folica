@@ -96,8 +96,10 @@ def test_page_graph_and_text_sections(qapp, monkeypatch) -> None:
     assert sec_g._graph_pt.line_edit.placeholderText() == "Graphica のまま"
     sec_g._graph_font.combo.setCurrentIndex(sec_g._graph_font.combo.findData(None))
     assert _by_id(window, "g1").font is None
+    opened: list[str] = []
+    monkeypatch.setattr(window.graph_edit, "open_graph", lambda gid: (opened.append(gid), True)[1])
     QTest.mouseClick(sec_g._graphica_btn, Qt.MouseButton.LeftButton)
-    assert "Graphica とは、まだつながっていません" in window.toast_label.text()
+    assert opened == ["g1"]
 
     # 文字単独: 大きさ・書体・色・そろえ、全ボタンに ClickFocus 無し
     window.canvas_view.set_selected_ids(("t1",))

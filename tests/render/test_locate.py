@@ -5,7 +5,7 @@ import sys
 import pytest
 
 from folica.render import locate
-from folica.render.locate import GraphicaUnavailable, find_graphica
+from folica.render.locate import GraphicaUnavailable, editor_command, find_graphica
 
 
 @pytest.fixture(autouse=True)
@@ -51,3 +51,40 @@ def test_source_folder_for_development(tmp_path, monkeypatch) -> None:
 
 def test_reading_the_real_registry_does_not_fail() -> None:
     assert locate._read_registry("HKCU", r"Software\Folica\NoSuchKey", "x") is None
+
+
+def test_editor_command_prefers_source_env_then_hkcu_then_hklm_then_none(tmp_path, monkeypatch) -> None:
+    target = tmp_path / "sample.gra"
+    hkcu_exe = tmp_path / "hkcu_graphica.exe"
+    hklm_exe = tmp_path / "hklm_graphica.exe"
+    hkcu_exe.touch()
+    hklm_exe.touch()
+
+    # どちらも無ければ None(関連付けで開く)
+    assert editor_command(target, lambda *_: None) is None
+
+    # 古い版(Version 登録なし・DisplayVersion 違い)でも ExePath があれば開ける
+    hklm_only = {("HKLM", locate._INSTALL_KEY, "ExePath"): str(hklm_exe)}
+    assert editor_command(target, lambda *k: hklm_only.get(k)) == (str(hklm_exe), str(target))
+
+    both = {
+        ("HKCU", locate._INSTALL_KEY, "ExePath"): str(hkcu_exe),
+        ("HKLM", locate._INSTALL_KEY, "ExePath"): str(hklm_exe),
+    }
+    assert editor_command(target, lambda *k: both.get(k)) == (str(hkcu_exe), str(target))
+
+    # HKCU の実行ファイルが消えていれば HKLM を使う
+    missing_hkcu = {
+        ("HKCU", locate._INSTALL_KEY, "ExePath"): str(tmp_path / "missing.exe"),
+        ("HKLM", locate._INSTALL_KEY, "ExePath"): str(hklm_exe),
+    }
+    assert editor_command(target, lambda *k: missing_hkcu.get(k)) == (str(hklm_exe), str(target))
+
+    # FOLICA_GRAPHICA に main.py があれば最優先
+    src_dir = tmp_path / "src_graphica"
+    src_dir.mkdir()
+    monkeypatch.setenv(locate.SOURCE_ENV, str(src_dir))
+    assert editor_command(target, lambda *_: None) is None
+    main_py = src_dir / "main.py"
+    main_py.touch()
+    assert editor_command(target, lambda *k: both.get(k)) == (sys.executable, str(main_py), str(target))

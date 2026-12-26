@@ -59,9 +59,9 @@ class History:
         self._current = self._redo_stack.pop()
         return self._current
 
-    def mark_saved(self) -> None:
-        """現在の状態を保存済みとして記録する。"""
-        self._saved = self._current
+    def mark_saved(self, doc: Document | None = None) -> None:
+        """保存済みの状態を記録する(指定があればその Document、無ければ現在値)。"""
+        self._saved = self._current if doc is None else doc
 
     def reset(self, doc: Document, *, mark_saved: bool = True) -> None:
         """履歴を空にして指定の Document で初期化する。"""

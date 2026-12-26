@@ -33,6 +33,7 @@ from folica.model.edit import (
     reorder_items,
     replace_item,
     replace_page,
+    replace_project_data,
     send_backward,
     send_to_back,
     ungroup_items,
@@ -295,3 +296,26 @@ def test_update_items_batch_immutability_and_lock_protection() -> None:
     forced = update_items(doc, "p1", {"b1": {"x": 33.0, "w": 44.0}}, respect_lock=False)
     fb = next(i for i in forced.pages[0].items if i.id == "b1")
     assert isinstance(fb, Box) and (fb.x, fb.w) == (33.0, 44.0)
+
+
+def test_replace_project_data_updates_only_bytes_immutably() -> None:
+    proj = Project(id="j1", file_name="a.gra", data=b'{"v": 1}')
+    g1 = Graph(id="g1", name="グラフ1", x=10.0, y=15.0, w=80.0, h=58.0, project="j1", font_pt=8.0, font="Arial")
+    g2 = Graph(id="g2", name="複製", x=95.0, y=15.0, w=60.0, h=45.0, project="j1", font_pt=10.0, locked=True)
+    doc = Document(pages=(Page(id="p1", name="論文用", width=180.0, height=100.0, items=(g1, g2)),), projects={"j1": proj})
+
+    # 同じバイト列ならそのまま返す
+    assert replace_project_data(doc, "j1", b'{"v": 1}') is doc
+
+    updated = replace_project_data(doc, "j1", b'{"v": 2}')
+    assert updated is not doc
+    assert doc.projects["j1"].data == b'{"v": 1}'
+    assert updated.projects["j1"].data == b'{"v": 2}'
+    assert updated.projects["j1"].file_name == "a.gra"
+    assert updated.pages == doc.pages
+    validate_document(updated)
+
+    with pytest.raises(KeyError):
+        replace_project_data(doc, "missing", b"{}")
+    with pytest.raises(ValueError):
+        replace_project_data(doc, "j1", "not-bytes")  # type: ignore[arg-type]

@@ -31,6 +31,7 @@ from .canvas import PageCanvasView
 from .clipboard_controller import ClipboardController
 from .graph_controller import GraphController
 from .graph_drop import GraphDropHandler
+from .graph_edit_controller import GraphEditController
 from .header import HeaderBar
 from .inspector import InspectorPanel
 from .inspector_controller import InspectorController
@@ -131,6 +132,7 @@ class MainWindow(_W.QMainWindow):
             ("新しい図", ["Ctrl+N"], self.new_document), ("開く...", ["Ctrl+O"], self.open_file),
             ("保存", ["Ctrl+S"], self.save_file), ("名前を付けて保存...", ["Ctrl+Shift+S"], self.save_file_as),
             ("保存していない図を戻す...", [], lambda: self.backup.offer(tell_if_none=True)),
+            ("Graphica で直したグラフを取り戻す...", [], lambda: self.graph_edit.offer_restore_dialog()),
             ("", [], None), ("元に戻す", ["Ctrl+Z"], self.undo), ("やり直す", ["Ctrl+Y", "Ctrl+Shift+Z"], self.redo),
             ("", [], None), ("ページ全体を表示", ["Ctrl+0"], self.fit_page),
         ):
@@ -178,11 +180,12 @@ class MainWindow(_W.QMainWindow):
         self.graph_controller = GraphController(self._graph_renderer, self.canvas_view, parent=self)
         self.graph_controller.visuals_updated.connect(self.arrange.refresh_basis)
         self.graph_drop = GraphDropHandler(self)
+        self.graph_edit = GraphEditController(self)
         self.canvas_view.zoom_changed.connect(self._on_zoom_changed)
         self.canvas_view.document_committed.connect(lambda d: self.apply_document(d, fit=False))
         self.canvas_view.selection_changed.connect(self._on_selection_changed)
         self.canvas_view.tool_finished.connect(lambda: self.set_active_tool("select"))
-        self.canvas_view.graph_open_requested.connect(lambda _gid: self.show_toast("Graphica とは、まだつながっていません"))
+        self.canvas_view.graph_open_requested.connect(self.graph_edit.open_graph)
         self.canvas_view.installEventFilter(self)  # 矢印キー等を QGraphicsView より先に捕捉
         _lay(_W.QVBoxLayout, stage).addWidget(self.canvas_view)
         for w, st in ((self.page_tabs, 0), (self.align_bar, 0), (stage, 1)):
@@ -276,12 +279,20 @@ class MainWindow(_W.QMainWindow):
         self._on_zoom_changed(self.canvas_view.zoom_factor)
         self._on_selection_changed(self.canvas_view.selected_ids)
 
-    def _replace_document(self, doc: Document, path: Path | None, renders: tuple[KeptRender, ...] = ()) -> None:
+    def _replace_document(
+        self,
+        doc: Document,
+        path: Path | None,
+        renders: tuple[KeptRender, ...] = (),
+        *,
+        is_new: bool = False,
+    ) -> None:
         self.canvas_view.clear_selection()
         self.history.reset(doc, mark_saved=True)
         self.current_file, self._current_page_id = path, doc.pages[0].id
         self.graph_controller.reset(renders)
         self._sync_document_ui(fit=True)
+        self.graph_edit.document_replaced(is_new=is_new)
         self.backup.file_changed()
         self.document_changed.emit(self.history.current)
 
@@ -374,19 +385,38 @@ class MainWindow(_W.QMainWindow):
 
     def confirm_discard_or_save(self) -> bool:
         self.finish_editing()
-        return file_ops.confirm_discard_or_save(self.history.is_dirty, self._ask_unsaved_choice, self.save_file)
+        self.graph_edit.flush_pending()
+        while self.history.is_dirty:
+            before = self.history.current
+            self.graph_edit.pause()
+            try:
+                choice = self._ask_unsaved_choice()
+            finally:
+                self.graph_edit.resume()
+            if choice == "cancel":
+                return False
+            self.graph_edit.flush_pending()
+            if self.history.current != before:
+                continue
+            if choice == "save":
+                return self.save_file()
+            return True
+        return True
 
     def new_document(self, *, prompt_if_dirty: bool = True) -> bool:
         if prompt_if_dirty and not self.confirm_discard_or_save():
             return False
-        self._replace_document(default_document(), None)
+        self._replace_document(default_document(), None, is_new=True)
         self.status_message_label.setText("新しい図を作りました")
         return True
 
     def open_file(self, path: Path | str | None = None, *, prompt_if_dirty: bool = True) -> bool:
+        target = Path(path) if path is not None else file_ops.choose_open_path(self)
+        if target is None:
+            return False
         if prompt_if_dirty and not self.confirm_discard_or_save():
             return False
-        if (loaded := file_ops.load_with_feedback(self, path, self._show_error)) is None:
+        if (loaded := file_ops.load_with_feedback(self, target, self._show_error)) is None:
             return False
         self._replace_document(*loaded)
         self.show_toast("開きました")
@@ -396,12 +426,16 @@ class MainWindow(_W.QMainWindow):
         if not self.finish_editing():
             self.show_toast("まだ保存していません。入れた数を直してから、もう一度保存してください")
             return False
+        target = Path(path) if path is not None else file_ops.choose_save_path(self, self.current_file)
+        if target is None:
+            return False
+        self.graph_edit.flush_pending()
         doc = self.history.current
         kept = self.graph_controller.kept_for(doc)
-        if (saved := file_ops.save_with_feedback(self, doc, path, self.current_file, self._show_error, kept)) is None:
+        if (saved := file_ops.save_with_feedback(self, doc, target, self.current_file, self._show_error, kept)) is None:
             return False
         self.current_file = saved
-        self.history.mark_saved()
+        self.history.mark_saved(doc)
         self._sync_document_ui(fit=False)
         self.backup.file_changed()
         self.show_toast("保存しました")
@@ -432,6 +466,7 @@ class MainWindow(_W.QMainWindow):
         if self.confirm_discard_or_save():
             self.graph_controller.shutdown()
             self._graph_renderer.close()
+            self.graph_edit.close()
             self.backup.close()
             event.accept()
         else:

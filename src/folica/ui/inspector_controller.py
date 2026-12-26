@@ -77,6 +77,8 @@ class InspectorController(QObject):
 
     def _on_feature(self, name: str) -> None:
         if name == "graphica":
-            self._window.show_toast("Graphica とは、まだつながっていません")
+            ids = self._view.selected_ids
+            if len(ids) == 1:
+                self._window.graph_edit.open_graph(ids[0])
         else:
             self._window.show_not_implemented(name)

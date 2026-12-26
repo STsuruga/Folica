@@ -392,16 +392,16 @@ def test_frameless_graph_aligns_by_outer_then_updates_basis_and_aligns_by_frame(
     assert next(i for i in window.current_page.items if i.id == "b1").x == pytest.approx(34.0)  # type: ignore[attr-defined]
 
 
-def test_double_click_graph_in_select_and_direct_shows_not_connected_toast(qapp) -> None:
+def test_double_click_graph_in_select_and_direct_requests_graph_edit(qapp, monkeypatch) -> None:
     proj = Project(id="j1", file_name="a.gra", data=b"gra")
     g1 = Graph(id="g1", name="グラフ1", x=20.0, y=15.0, w=80.0, h=58.0, project="j1", font_pt=8.0)
     window, stub = _make_window((g1,), projects={"j1": proj})
     stub.deliver(stub.requests[0])
     pos = _vp_point(window, 60.0, 40.0)
+    opened: list[str] = []
+    monkeypatch.setattr(window.graph_edit, "open_graph", lambda gid: (opened.append(gid), True)[1])
 
     for tool_id in ("select", "direct"):
         window.set_active_tool(tool_id)
-        window.toast_label.hide()
         _send_mouse(window, QEvent.Type.MouseButtonDblClick, pos)
-        assert window.toast_label.isVisible()
-        assert "まだつながっていません" in window.toast_label.text()
+    assert opened == ["g1", "g1"]
