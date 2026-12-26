@@ -64,3 +64,28 @@ Root: HKA; Subkey: "Software\Folica\Install"; ValueType: dword; ValueName: "AddG
 
 [Run]
 Filename: "{app}\Folica.exe"; Description: "{cm:LaunchProgram,Folica}"; Flags: nowait postinstall skipifsilent
+; Folica の中から更新したとき。全員向けに入れていても、管理者としては起動しない
+Filename: "{app}\Folica.exe"; Parameters: """{param:OPEN}"""; Flags: nowait runasoriginaluser; Check: IsUpdate
+
+[Code]
+function OpenProcess(Access: DWORD; Inherit: BOOL; Pid: DWORD): THandle; external 'OpenProcess@kernel32.dll stdcall';
+function WaitForSingleObject(Handle: THandle; Milliseconds: DWORD): DWORD; external 'WaitForSingleObject@kernel32.dll stdcall';
+function CloseHandle(Handle: THandle): BOOL; external 'CloseHandle@kernel32.dll stdcall';
+
+function IsUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:UPDATE|0}') = '1';
+end;
+
+{ 更新を頼んだ Folica が終わるのを待つ。使っている部品を消し始めないように。AppMutex を見るのは、この後 }
+function InitializeSetup: Boolean;
+var
+  Process: THandle;
+begin
+  Process := OpenProcess($00100000, False, StrToIntDef(ExpandConstant('{param:WAITPID|0}'), 0));
+  if Process <> 0 then begin
+    WaitForSingleObject(Process, 60000);
+    CloseHandle(Process);
+  end;
+  Result := True;
+end;
