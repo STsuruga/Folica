@@ -17,7 +17,10 @@
 - [ ] 履歴に残っているコミットの連絡先が見えてよいか、ユーザーに確かめる
 - [ ] GitHub の Settings → General で、公開に切り替える
 - [ ] Settings → Pages のソースを「GitHub Actions」にする。Actions の「Pages」を手で動かし、https://stsuruga.github.io/Folica/ を開いて確かめる
-- [ ] Wiki の最初のページを GitHub の画面で1つ作る(作るまで、Wiki の置き場所が無い)。その後、`docs/wiki/` の中身を `Folica.wiki.git` に送る
+- [ ] Wiki を使えるようにする(非公開の間は使えない)
+  1. Settings → General → Features の「Wikis」に印を付ける。「Restrict editing to collaborators only」にも印を付ける(ほかの人に書き換えられないように)
+  2. Wiki のタブで「Create the first page」を押し、そのまま「Save page」を押す(これで `Folica.wiki.git` ができる)
+  3. `docs/wiki/` の中身を `Folica.wiki.git` に送る。仮の1ページは `Home.md` で置き換わる
 
 Wiki の画像は、サイトの画像を見に行く。サイトを先に出す。
 
