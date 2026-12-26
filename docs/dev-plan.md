@@ -53,6 +53,7 @@ matplotlib と Graphica の部品は読み込まない。AGPL のコードは写
 pyproject.toml
 src/folica/
   __main__.py          起動(図のファイルを付けて起動すると開く)
+  receive.py           Graphica の「Folica に送る」の使い。開いている Folica に渡す(F)
   self_check.py        まとめた Folica に、部品の欠けがないか確かめる(E4)
   model/               Qt を読み込まない。ここだけでテストできる
     document.py        ページと、置いたものの型
