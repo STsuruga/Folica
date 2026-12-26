@@ -1,0 +1,38 @@
+name: Pages
+
+# 公式サイト(docs/site/)を GitHub Pages に出す。
+# リポジトリが非公開の間は動かない。設定の Pages のソースは「GitHub Actions」前提。
+
+on:
+  push:
+    branches: [main]
+    paths: ["docs/site/**", ".github/workflows/pages.yml"]
+  workflow_dispatch: {}
+
+# 出すのは1つずつ。途中で取り消すと半端な状態になる
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs/site
+      - id: deployment
+        uses: actions/deploy-pages@v4

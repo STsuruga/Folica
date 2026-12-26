@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from folica import __version__  # noqa: E402
 
 APP = ROOT / "dist" / "Folica"
-LGPL = "LGPL-3.0(https://www.gnu.org/licenses/lgpl-3.0.html)"
+LGPL = "LGPL-3.0(LGPL-3.0.txt と GPL-3.0.txt)"
 PARTS = {
     "PySide6": LGPL, "PySide6_Essentials": LGPL, "PySide6_Addons": LGPL, "shiboken6": LGPL,
     "python-pptx": "MIT", "XlsxWriter": "BSD-2-Clause", "typing_extensions": "PSF-2.0", "lxml": "BSD-3-Clause", "pillow": "MIT-CMU",
@@ -37,11 +37,15 @@ def add_licenses() -> None:
     folder = APP / "licenses"
     folder.mkdir()
     lines = [
+        "Folica は MIT License です(Folica.txt)。", "",
         "Folica が使っている部品と、その許諾。それぞれの文は、このフォルダにあります。", "",
         "Qt と PySide6 は、手を加えずに使っています。_internal\\PySide6 にあり、自分で作ったものに差し替えられます。",
         "Qt と PySide6 の元のコードは https://download.qt.io/ にあります。", "",
         f"- Python {sys.version.split()[0]}: PSF-2.0", "- Tabler Icons: MIT",
     ]
+    shutil.copyfile(ROOT / "LICENSE", folder / "Folica.txt")
+    for text in (ROOT / "packaging" / "licenses").glob("*.txt"):
+        shutil.copyfile(text, folder / text.name)
     shutil.copyfile(Path(sys.base_prefix) / "LICENSE.txt", folder / "Python.txt")
     shutil.copyfile(ROOT / "src" / "folica" / "assets" / "icons" / "LICENSE.txt", folder / "Tabler Icons.txt")
     for name, license_name in PARTS.items():

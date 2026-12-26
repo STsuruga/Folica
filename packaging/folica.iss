@@ -8,6 +8,9 @@
 AppId={{B5B0C6B1-3C0E-4B7C-9C39-6E0A5B1F7D28}
 AppName=Folica
 AppVersion={#AppVersion}
+AppPublisher=STsuruga
+AppPublisherURL=https://stsuruga.github.io/Folica/
+AppSupportURL=https://github.com/STsuruga/Folica/issues
 DefaultDirName={autopf}\Folica
 DisableProgramGroupPage=yes
 ; 管理者でなくても入れられる(その利用者だけ)。管理者なら全員向けも選べる

@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Folica | Graphica のグラフを論文の図とスライドに仕上げる無料アプリ(Windows)</title>
+<meta name="description" content="Folica は、Graphica で作ったグラフを並べ、(a)(b) の番号・文字・矢印・図形を足して、論文の図や PowerPoint の図に仕上げる無料・オープンソースの Windows アプリです。大きさを変えても文字の大きさは変わらず、PowerPoint に貼った後も文字や線を直せます。">
+<link rel="canonical" href="https://stsuruga.github.io/Folica/">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="images/icon-180.png">
+<meta name="theme-color" content="#0f4c5c">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Folica">
+<meta property="og:title" content="Folica | グラフを、論文の図とスライドに仕上げる無料アプリ">
+<meta property="og:description" content="Graphica のグラフを並べ、番号・文字・矢印・図形を足して仕上げます。PowerPoint に貼った後も、文字や線を直せます。Windows、無料・オープンソース。">
+<meta property="og:url" content="https://stsuruga.github.io/Folica/">
+<meta property="og:image" content="https://stsuruga.github.io/Folica/images/main_window.png">
+<meta property="og:image:width" content="2040">
+<meta property="og:image:height" content="1061">
+<meta property="og:image:alt" content="Folica のメイン画面">
+<meta property="og:locale" content="ja_JP">
+<meta name="twitter:card" content="summary_large_image">
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Folica",
+  "description": "Graphica で作ったグラフを並べ、文字や図形を足して、論文の図や PowerPoint の図に仕上げるデスクトップアプリ。",
+  "url": "https://stsuruga.github.io/Folica/",
+  "applicationCategory": "DesignApplication",
+  "operatingSystem": "Windows",
+  "inLanguage": "ja",
+  "license": "https://github.com/STsuruga/Folica/blob/main/LICENSE",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "JPY" }
+}
+</script>
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+
+<header class="site">
+  <div class="wrap">
+    <a class="logo" href="./"><img src="images/icon-64.png" alt="" width="28" height="28">Folica</a>
+    <nav class="top" aria-label="ページ内の移動">
+      <a href="#about">できること</a>
+      <a href="#workflow">作り方</a>
+      <a href="#features">機能一覧</a>
+      <a href="#download">ダウンロード</a>
+      <a href="#faq">よくある質問</a>
+      <a href="https://github.com/STsuruga/Folica/wiki">使い方</a>
+      <a href="https://github.com/STsuruga/Folica">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <div class="hero">
+    <div class="wrap">
+      <h1>Folica</h1>
+      <p class="lead"><a href="https://stsuruga.github.io/Graphica/">Graphica</a> のグラフを並べ、番号・文字・矢印・図形を足して、論文の図や PowerPoint の図に仕上げるアプリです。並べた後でも、グラフはいつでも直せます。</p>
+      <div class="cta">
+        <a class="btn primary" id="cta-windows" href="https://github.com/STsuruga/Folica/releases/latest">Windows 版をダウンロード</a>
+        <a class="btn" href="https://github.com/STsuruga/Folica/wiki">使い方を見る</a>
+      </div>
+      <p class="release-note" id="release-note">無料・オープンソース(MIT License)</p>
+      <div class="badges">
+        <span class="badge">Windows</span><span class="badge">日本語</span><span class="badge">Graphica と一緒に使います</span>
+      </div>
+      <div class="shot">
+        <img src="images/main_window.png" width="2040" height="1061" alt="Folica のメイン画面。3つのグラフに (a)(b)(c) が付き、下に4つの箱と矢印の流れ図。右に位置・大きさ・文字の設定">
+      </div>
+    </div>
+  </div>
+
+  <section class="soft" id="about">
+    <div class="wrap">
+      <h2>Folica でできること</h2>
+      <p class="sub">グラフを画像にして貼り直す手間と、貼るたびに文字の大きさが変わる困りごとを無くします。</p>
+      <div class="points">
+        <div class="point"><span class="mark"></span><h3>文字の大きさが変わらない</h3><p>グラフを引いて大きさを変えると、その大きさで描き直します。8 pt と決めた文字は 8 pt のまま。シートの全部のグラフを、まとめてそろえられます。</p></div>
+        <div class="point"><span class="mark"></span><h3>後からグラフを直せる</h3><p>グラフをダブルクリックすると Graphica で開きます。直して上書き保存すれば、図の中のグラフが替わります。</p></div>
+        <div class="point"><span class="mark"></span><h3>論文とスライドを1つに</h3><p>大きさの違う図をタブで分けて持てます。元のグラフを直すと、両方に反映されます。</p></div>
+        <div class="point"><span class="mark"></span><h3>PowerPoint でも直せる</h3><p>貼った後も、文字を打ち直したり、線の色を変えたりできます。グラフが新しくなったら、位置はそのままで入れ替えられます。</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="workflow">
+    <div class="wrap">
+      <h2>グラフから図になるまで</h2>
+      <p class="sub">画像を押すと、大きく表示します。グラフのデータは、説明用に作ったものです。</p>
+
+      <div class="step full">
+        <div class="text">
+          <span class="label">並べる</span>
+          <h3>グラフを、軸の枠でそろえる</h3>
+          <p>目盛の数字の幅が違うグラフも、軸の枠どうしでそろいます。最初に選んだグラフが基準になり、ほかのグラフがそこに合わせて動きます。(a)(b) の番号は、ボタン1つで付きます。</p>
+          <a class="more" href="https://github.com/STsuruga/Folica/wiki/03-そろえる・ぴったり合わせる">そろえ方について</a>
+        </div>
+        <a class="pic" href="images/align.png"><img src="images/align.png" width="1232" height="458" loading="lazy" alt="3つのグラフを選んだところ。左のグラフに「基準」の印が付き、それぞれの軸の枠が点線で示されている"></a>
+      </div>
+
+      <div class="step full">
+        <div class="text">
+          <span class="label">合わせる</span>
+          <h3>線の中点にも、同じ間隔にも、ぴったり合う</h3>
+          <p>引いて近づけると、線の端や中点、図形の角や中心に吸い付きます。3つ以上並べると、間隔がそろう所で止まり、何 mm かが出ます。</p>
+        </div>
+        <div class="pair">
+          <figure><a href="images/snap_point.png"><img src="images/snap_point.png" width="776" height="389" loading="lazy" alt="2本の線が中点で交わり、「中点」の印が出ている"></a><figcaption><strong>点に合わせる</strong>合った所の名前が出ます。</figcaption></figure>
+          <figure><a href="images/snap_gap.png"><img src="images/snap_gap.png" width="1034" height="518" loading="lazy" alt="3つの箱の間に 10.0 mm の印が2つ出ている"></a><figcaption><strong>間隔を合わせる</strong>左の2つと同じ間隔で止まっています。</figcaption></figure>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="text">
+          <span class="label">描き足す</span>
+          <h3>装置の図も、部品を置いて描ける</h3>
+          <p>ガラス器具・装置・分子・材料と記号の、化学の絵が60個入っています。置いた後は普通の図形なので、色も形も変えられます。</p>
+          <ul>
+            <li>四角・丸・多角形・矢印と、ペンで描く自由な線</li>
+            <li>自分で描いた図も部品として登録し、人に渡せます</li>
+            <li>写真は、切り抜き・明るさ・スケールバーまで</li>
+          </ul>
+          <a class="more" href="https://github.com/STsuruga/Folica/wiki/06-部品集">部品集について</a>
+        </div>
+        <a class="pic" href="images/parts.png"><img src="images/parts.png" width="2040" height="1061" loading="lazy" alt="左に部品集を開いた画面。ビーカーやフラスコなどのガラス器具が並ぶ"></a>
+      </div>
+
+      <div class="step full">
+        <div class="text">
+          <span class="label">作り分ける</span>
+          <h3>論文用とスライド用を、同じグラフから</h3>
+          <p>下の2つは、同じ3つのグラフから Folica で書き出した図です。スライド用は、文字を 14 pt にしてあります。目盛の数も、大きさに合わせて Graphica が描き直します。</p>
+          <a class="more" href="https://github.com/STsuruga/Folica/wiki/07-シートとタブ">シートとタブについて</a>
+        </div>
+        <div class="pair">
+          <figure><a href="images/figure_paper.png"><img src="images/figure_paper.png" width="2126" height="1039" loading="lazy" alt="論文用の図。3つのグラフと流れ図"></a><figcaption><strong>論文用</strong>幅 180 mm、文字 7 pt</figcaption></figure>
+          <figure><a href="images/figure_slide.png"><img src="images/figure_slide.png" width="2000" height="1125" loading="lazy" alt="スライド用の図。同じグラフを大きな文字で描いたもの"></a><figcaption><strong>スライド用</strong>16:9、文字 14 pt</figcaption></figure>
+        </div>
+      </div>
+
+      <div class="step flip">
+        <div class="text">
+          <span class="label">渡す</span>
+          <h3>PowerPoint に貼って、そのまま直す</h3>
+          <p>「PowerPoint 用にコピー」を押し、スライドで貼り付けます。図形や文字は PowerPoint のものになるので、動かすことも打ち直すこともできます。</p>
+          <ul>
+            <li>見た目を変えたくないときは、直せない「図」としても貼れます</li>
+            <li>グラフを直したら「スライドのグラフを入れ替える」。グラフだけが新しくなり、スライドで足した文字や矢印は残ります</li>
+          </ul>
+          <a class="more" href="https://github.com/STsuruga/Folica/wiki/08-PowerPoint-に渡す">PowerPoint に渡す方法</a>
+        </div>
+        <a class="pic" href="images/slide.png"><img src="images/slide.png" width="2040" height="1061" loading="lazy" alt="スライド用のタブを開いた画面。右上に「スライドのグラフを入れ替える」と「PowerPoint 用にコピー」のボタン"></a>
+      </div>
+    </div>
+  </section>
+
+  <section class="soft" id="features">
+    <div class="wrap">
+      <h2>機能一覧</h2>
+      <p class="sub">詳しい操作は、<a href="https://github.com/STsuruga/Folica/wiki">Wiki(使い方)</a> にまとめています。</p>
+      <div class="features">
+        <div class="feature"><h3>グラフ</h3><ul>
+          <li>Graphica のファイル(.gra)を、窓に落とすだけで配置</li>
+          <li>大きさ・文字の大きさ・書体を、図の中で変更</li>
+          <li>ダブルクリックで Graphica を開いて直す</li>
+          <li>元のデータも図のファイルに保存。抜いて渡すこともできます</li></ul></div>
+        <div class="feature"><h3>配置</h3><ul>
+          <li>端・中心・間隔・幅・高さをそろえる</li>
+          <li>点・線の上・交点・同じ間隔への吸い付き</li>
+          <li>「2×2」「左に大きく1つ」などの並びへの置き直し</li>
+          <li>(a)(b) の番号、重ね順、まとまり</li></ul></div>
+        <div class="feature"><h3>図形と文字</h3><ul>
+          <li>四角・丸・多角形・矢印・曲線。角の丸みは角ごとに変更可</li>
+          <li>ダイレクト選択で、点と曲がりを1つずつ直す</li>
+          <li>図形を動かすと付いてくる矢印</li>
+          <li>上付き・下付き・太字・斜体の文字</li></ul></div>
+        <div class="feature"><h3>画像</h3><ul>
+          <li>PNG・JPEG・TIFF を図のファイルの中に保存</li>
+          <li>切り抜き、明るさと強弱、色を選んで透明に</li>
+          <li>1画素の長さを入れると、正しい長さのスケールバー</li></ul></div>
+        <div class="feature"><h3>書き出し</h3><ul>
+          <li>PDF・TIFF・PNG・SVG・PowerPoint</li>
+          <li>TIFF と PNG は、解像度を選べます</li>
+          <li>複数のシートを、1つの PDF や PowerPoint に</li></ul></div>
+        <div class="feature"><h3>安心して使うために</h3><ul>
+          <li>作業中の図を自動で控え、強制終了の後に戻せます</li>
+          <li>グラフを描けないときは、壊れた図を出さずに理由を知らせます</li>
+          <li>データはこの PC の中だけ。どこにも送りません</li></ul></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="download">
+    <div class="wrap">
+      <h2>ダウンロード</h2>
+      <p class="sub">インストーラーを開いて進めるだけです。Python は要りません。</p>
+      <div class="cta" style="justify-content:flex-start">
+        <a class="btn primary" id="dl-setup" href="https://github.com/STsuruga/Folica/releases/latest">Windows 版をダウンロード</a>
+        <a class="btn" href="https://github.com/STsuruga/Folica/releases">すべての版と変更点</a>
+      </div>
+      <div class="note"><strong>Graphica も入れてください。</strong>グラフを描くのは Graphica です。<strong>v2.11.0 より新しい</strong> <a href="https://stsuruga.github.io/Graphica/#download">Graphica</a> が要ります。v2.11.0 までの版では、Folica は起動しますが、グラフは表示されません。</div>
+      <h3 style="margin-top:32px">入れ方</h3>
+      <ol class="steps">
+        <li>Graphica を入れる(もう入っていれば、最新の版にする)。</li>
+        <li><code>Folica-(版)-setup.exe</code> をダウンロードして開く。</li>
+        <li>「Windows によって PC が保護されました」と出たら、「詳細情報」を押し、「実行」を選ぶ。</li>
+        <li>Folica を起動し、<code>.gra</code> ファイルをシートに落とす。</li>
+      </ol>
+      <p class="small">3 の知らせは、発行元を証明する有料の署名を付けていないために出ます。ダウンロードは、このページか GitHub の Releases からだけにしてください。</p>
+    </div>
+  </section>
+
+  <section class="soft" id="faq">
+    <div class="wrap faq">
+      <h2>よくある質問</h2>
+      <h3>Graphica とは、どう使い分けますか?</h3>
+      <p>Graphica は、測定データを読み込んでグラフを作り、解析するアプリです。Folica は、できたグラフを並べて1枚の図にするアプリです。</p>
+      <h3>ほかのソフトで作ったグラフも置けますか?</h3>
+      <p>PNG・JPEG・TIFF の画像としてなら置けます。文字の大きさを保って大きさを変えたり、データを直したりできるのは、Graphica のグラフだけです。</p>
+      <h3>Mac で使えますか?</h3>
+      <p>使えません。Windows だけです。</p>
+      <h3>図のファイルを人に渡すと、データも渡りますか?</h3>
+      <p>渡ります。<code>.fol</code> には、グラフの元のデータが入っています。渡したくないときは「データを抜いて保存」を使ってください。PDF・SVG・PowerPoint にも点の座標が残るので、それも渡したくないときは TIFF か PNG にします。</p>
+      <h3>不具合や要望は、どこに書けばよいですか?</h3>
+      <p><a href="https://github.com/STsuruga/Folica/issues">GitHub の Issues</a> に書いてください。だれでも読める場所なので、未発表のデータは載せないでください。</p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="links">
+      <a href="https://github.com/STsuruga/Folica/wiki">使い方(Wiki)</a>
+      <a href="https://github.com/STsuruga/Folica/releases">Releases</a>
+      <a href="https://github.com/STsuruga/Folica/issues">不具合報告</a>
+      <a href="https://github.com/STsuruga/Folica/blob/main/LICENSE">ライセンス(MIT)</a>
+      <a href="https://stsuruga.github.io/Graphica/">Graphica</a>
+    </div>
+    © 2026 STsuruga
+  </div>
+</footer>
+
+<script>
+// 版とインストーラーは、最新のリリースから埋める。取れなければ Releases のページへのリンクのまま
+fetch('https://api.github.com/repos/STsuruga/Folica/releases/latest')
+  .then(function (r) { return r.ok ? r.json() : null; })
+  .then(function (release) {
+    if (!release || !release.tag_name) return;
+    document.getElementById('release-note').textContent =
+      '最新版 ' + release.tag_name + '(' + (release.published_at || '').slice(0, 10).replace(/-/g, '/') + ') · 無料・オープンソース(MIT License)';
+    var setup = (release.assets || []).filter(function (a) { return /-setup\.exe$/.test(a.name); })[0];
+    if (!setup) return;
+    ['cta-windows', 'dl-setup'].forEach(function (id) { document.getElementById(id).href = setup.browser_download_url; });
+  })
+  .catch(function () {});
+</script>
+</body>
+</html>
