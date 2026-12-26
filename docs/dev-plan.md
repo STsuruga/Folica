@@ -60,6 +60,7 @@ src/folica/
     edit.py            足す・動かす・消す・まとめる・重ね順(新しい Document を返す)
     history.py         元に戻す・やり直す
     storage.py         .folica の読み書き
+    backup.py          自動保存の控えの読み書き(E2)
   render/
     base.py            グラフを描く人の口(GraphRenderer)
     fake.py            仮の絵を描く人
@@ -68,6 +69,7 @@ src/folica/
   ui/
     main_window.py  header.py  tool_rail.py  align_bar.py  arrange_controller.py  page_tabs.py  shortcuts.py  file_ops.py  theme.py  icons.py
     inspector/(panel.py  fields.py  sections.py)  inspector_controller.py  layers.py(T10)
+    backup_controller.py  backup_dialog.py            自動保存と復旧(E2)
     canvas/  view.py  items.py  overlay.py  text_layout.py  text_edit.py  text_buffer.py  text_input.py  text_marks.py  text_breaks.py
     text_bar.py  text_bar_controller.py  symbols.py      文字を打つときの小さな帯と、特殊文字
     tools/   base.py(道具の共通の形)  select.py  shape.py  arrow.py  curve.py  text.py  direct.py  graph.py
