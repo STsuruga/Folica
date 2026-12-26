@@ -19,6 +19,8 @@
 
 ## 入れ方
 
+> インストーラーは準備中です。グラフを描く機能の入った Graphica の次の版と一緒に公開します。
+
 1. [Releases](https://github.com/STsuruga/Folica/releases/latest) から `Folica-(版)-setup.exe` をダウンロードして開きます。Python は要りません。
 2. 「Windows によって PC が保護されました」と出たら、「詳細情報」を押し、「実行」を選びます。発行元を証明する有料の署名を付けていないために出ます。
 3. Folica を起動し、`.gra` ファイルをシートに落とします。
