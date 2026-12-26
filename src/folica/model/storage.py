@@ -17,7 +17,7 @@ from folica import __version__
 from folica.model import document as dm
 from folica.model.renders import KeptRender
 
-FORMAT_VERSION = 2  # 2 は、グラフの最後の絵(renders/)が入ったもの。絵が無ければ 1 で書く
+FORMAT_VERSION = 3  # 2 は、グラフの最後の絵(renders/)が入ったもの。3 は、データを抜いたグラフがあるもの。書くときは、要る番号だけを使う
 MAX_UNCOMPRESSED_BYTES = 2 * 1024 * 1024 * 1024  # 2 GB
 _READ_CHUNK_SIZE = 1024 * 1024
 _META_ENTRY, _PROJECTS_PREFIX, _PROJECT_SUFFIX = "folica.json", "projects/", ".gra"
@@ -142,13 +142,16 @@ def _document_to_dict(doc: dm.Document, renders: Sequence[KeptRender]) -> dict[s
         for p in doc.pages
     ]
     projects = [
-        {"id": pr.id, "file": f"{_PROJECTS_PREFIX}{pr.id}{_PROJECT_SUFFIX}", "file_name": pr.file_name}
+        {"id": pr.id, "file_name": pr.file_name, "removed": True} if pr.removed
+        else {"id": pr.id, "file": f"{_PROJECTS_PREFIX}{pr.id}{_PROJECT_SUFFIX}", "file_name": pr.file_name}
         for pr in doc.projects.values()
     ]
     root: dict[str, Any] = {"format": 1, "app": __version__, "pages": pages, "projects": projects}
     if renders:
-        root["format"] = FORMAT_VERSION
+        root["format"] = 2
         root["renders"] = [render.to_dict() for render in renders]
+    if any(pr.removed for pr in doc.projects.values()):
+        root["format"] = 3
     return root
 
 
@@ -333,7 +336,7 @@ def save_document(doc: dm.Document, path: Path | str, renders: Sequence[KeptRend
         tmp_path = Path(tmp_file.name)
         with zipfile.ZipFile(tmp_file, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
             zf.writestr(_META_ENTRY, payload)
-            for proj in doc.projects.values():
+            for proj in (p for p in doc.projects.values() if not p.removed):
                 zf.writestr(f"{_PROJECTS_PREFIX}{proj.id}{_PROJECT_SUFFIX}", proj.data)
             for index, render in enumerate(renders):
                 zf.writestr(f"renders/{index}.png", render.image, compress_type=zipfile.ZIP_STORED)
@@ -428,6 +431,9 @@ def _load_document(target: Path) -> tuple[dm.Document, tuple[KeptRender, ...]]:
                 raise StorageError(f"ファイル内のグラフデータ ID「{proj_id}」が不正です。安全のため開けませんでした。")
             if proj_id in projects:
                 raise StorageError(f"ファイル内のグラフデータ ID「{proj_id}」が重複しています。")
+            if "removed" in p_obj and _req_bool(p_obj, "removed", p_label, "データを抜いた印"):
+                projects[proj_id] = dm.Project(proj_id, _req_str(p_obj, "file_name", p_label, "元ファイル名"), b"", removed=True)
+                continue
             file_entry = _req_str(p_obj, "file", p_label, "ファイル名")
             expected_entry = f"{_PROJECTS_PREFIX}{proj_id}{_PROJECT_SUFFIX}"
             if file_entry != expected_entry or file_entry not in project_infos:

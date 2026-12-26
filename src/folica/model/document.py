@@ -136,6 +136,7 @@ class Project:
     id: Id
     file_name: str
     data: bytes
+    removed: bool = False  # データを抜いて保存したもの。data は空で、絵だけが残っている
 
 
 @dataclass(frozen=True)
@@ -323,6 +324,8 @@ def validate_document(doc: Document) -> None:
             raise ValueError(f"グラフデータ「{project.id}」のファイル名が不正です。")
         if not isinstance(project.data, bytes):
             raise ValueError(f"グラフデータ「{project.id}」のファイルの中身が正しくありません。")
+        if project.removed and project.data:
+            raise ValueError(f"グラフデータ「{project.id}」は、抜いたはずの中身が残っています。")
         seen_project_ids.add(project.id)
 
     seen_page_ids: set[Id] = set()

@@ -13,7 +13,7 @@ from PySide6.QtGui import QImage
 from folica.model.document import Document, Graph, Id, Page
 from folica.model.geometry import Rect
 from folica.model.renders import KeptRender, RenderKey, project_digest
-from folica.render.base import GraphRenderer, RenderRequest, RenderResult
+from folica.render.base import NO_DATA, GraphRenderer, RenderRequest, RenderResult
 from folica.ui.canvas.graph_item import GraphVisual
 from folica.ui.graph_cache import (
     DEFAULT_CACHE_MAX_BYTES,
@@ -310,6 +310,8 @@ class GraphController(QObject):
                 visual = GraphVisual(image=None, token=0, pending=True, error=None)
                 source_size, frames, keep_key = None, (), None
 
+            if req.project.removed:
+                visual = replace(visual, pending=False, error=NO_DATA)
             self._item_states[graph.id] = _ItemRenderState(
                 visual=visual,
                 source_size=source_size,
@@ -318,6 +320,9 @@ class GraphController(QObject):
                 project_id=graph.project,
                 cache_key=keep_key,
             )
+            if req.project.removed:
+                self._pending.pop(graph.id, None)
+                continue
             self._pending[graph.id] = (self._generation, req)
             to_request.append(req)
 

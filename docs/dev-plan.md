@@ -79,6 +79,7 @@ src/folica/
     export_controller.py  export_dialog.py            書き出し(C4・E1)
     powerpoint_controller.py  powerpoint_dialog.py    PowerPoint へのコピーと入れ替え(D)
     graph_svgs.py                                     グラフの SVG を集める(D・E1)
+    share_controller.py                               データを抜いた写しを保存する(E3。中身は model/share.py)
     canvas/  view.py  items.py  overlay.py  text_layout.py  text_edit.py  text_buffer.py  text_input.py  text_marks.py  text_breaks.py
     text_bar.py  text_bar_controller.py  symbols.py      文字を打つときの小さな帯と、特殊文字
     tools/   base.py(道具の共通の形)  select.py  shape.py  arrow.py  curve.py  text.py  direct.py  graph.py

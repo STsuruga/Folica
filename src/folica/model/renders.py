@@ -19,6 +19,8 @@ _DIGESTS: WeakKeyDictionary[Project, str] = WeakKeyDictionary()
 
 
 def project_digest(project: Project) -> str:
+    if project.removed:
+        return f"removed:{project.id}"  # 中身が無いので、ほかのグラフと区別できるように
     digest = _DIGESTS.get(project)
     if digest is None:
         digest = _DIGESTS[project] = hashlib.sha256(project.data).hexdigest()
