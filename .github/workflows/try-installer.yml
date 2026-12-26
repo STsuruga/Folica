@@ -1,0 +1,55 @@
+name: Try installer
+# 下書きのリリースのインストーラーを、まっさらな Windows に入れて確かめる。main には入れない
+on:
+  push:
+    branches: [claude/try-installer]
+permissions:
+  contents: write  # 下書きのリリースは、この権限が無いと見えない
+jobs:
+  try:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.1.0 -R ${{ github.repository }} -p "*-setup.exe"
+          $hash = (Get-FileHash Folica-0.1.0-setup.exe).Hash
+          $hash
+          if ($hash -ne "ee223472e97f71b1694ea0a78dc137c0cb7f31175cddde89abc734ecf216350b") { throw "ファイルが違う" }
+      - name: Install
+        run: |
+          $p = Start-Process .\Folica-0.1.0-setup.exe "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER /LOG=setup.log" -Wait -PassThru
+          if ($p.ExitCode) { Get-Content setup.log -Tail 40; throw $p.ExitCode }
+          $i = Get-ItemProperty HKCU:\Software\Folica\Install
+          $i | Format-List ExePath, Version, AddGraph
+          (Get-ItemProperty HKCU:\Software\Classes\.fol).'(default)'
+          if (-not (Test-Path $i.ExePath) -or $i.Version -ne "0.1.0" -or $i.AddGraph -ne 1) { throw "登録が違う" }
+          "EXE=$($i.ExePath)" >> $env:GITHUB_ENV
+          Get-Content "$(Split-Path $i.ExePath)\licenses\Folica.txt" -TotalCount 3
+      - name: Self check
+        run: |
+          mkdir check | Out-Null
+          $env:Path = "$env:SystemRoot\System32;$env:SystemRoot"
+          $p = Start-Process $env:EXE "--self-check $pwd\check" -Wait -PassThru
+          Get-Content check\result.json
+          if ($p.ExitCode) { throw $p.ExitCode }
+      - name: Open and close the window
+        run: |
+          $p = Start-Process $env:EXE -PassThru
+          foreach ($n in 1..40) { Start-Sleep 1; $p.Refresh(); if ($p.MainWindowTitle) { break } }
+          "窓: $($p.MainWindowTitle)"
+          if ($p.MainWindowTitle -notlike "Folica*") { throw "窓が出ない" }
+          $p.CloseMainWindow() | Out-Null
+          if (-not $p.WaitForExit(15000)) { throw "閉じない" }
+      - name: Uninstall
+        run: |
+          $dir = Split-Path $env:EXE
+          Start-Process "$dir\unins000.exe" "/VERYSILENT /SUPPRESSMSGBOXES" -Wait
+          Start-Sleep 5
+          if ((Test-Path $env:EXE) -or (Test-Path HKCU:\Software\Folica\Install)) { throw "残っている" }
+          "消えた"
