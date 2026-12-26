@@ -186,6 +186,22 @@ def _plain(window: MainWindow, *items: object) -> None:
     window._replace_document(Document((Page("x", "論文用", 120.0, 60.0, items=items),)), None)  # type: ignore[arg-type]
 
 
+def export(window: MainWindow, cam: Camera, target: Path, dpi: int) -> None:
+    """今のシートを、画面の「書き出す」と同じ道で PNG にする。"""
+    ended: list[bool] = []
+    controller = window.export_controller
+    controller.finished.connect(ended.append)
+    controller.choose_format = lambda: ExportChoice("raster", dpi=dpi)
+    controller.choose_save_path = lambda *_a: target
+    controller.show_error = lambda *a: print("書き出しの失敗", *a, flush=True)
+    controller.export_current_page()
+    cam.wait(lambda: bool(ended), 60.0)
+    controller.finished.disconnect(ended.append)
+    if ended != [True]:
+        raise SystemExit(f"{target.name} を書き出せませんでした。")
+    print(target.name, flush=True)
+
+
 def take(window: MainWindow, folder: Path) -> None:
     cam, view = Camera(window, folder), window.canvas_view
     doc = demo()
@@ -206,20 +222,10 @@ def take(window: MainWindow, folder: Path) -> None:
     cam.graphs_ready()
     cam.save("slide.png")
 
-    for scope, name in (("paper", "figure_paper.png"), ("slide", "figure_slide.png")):
+    for scope, name, dpi in (("paper", "figure_paper.png", 300), ("slide", "figure_slide.png", 150)):
         window.select_page(scope)
         cam.graphs_ready()
-        target, ended = folder / name, []
-        window.export_controller.finished.connect(ended.append)
-        window.export_controller.choose_format = lambda: ExportChoice("raster", dpi=300 if scope == "paper" else 150)
-        window.export_controller.choose_save_path = lambda *_a: target
-        window.export_controller.show_error = lambda *a: print("書き出しの失敗", *a, flush=True)
-        window.export_controller.export_current_page()
-        cam.wait(lambda: bool(ended), 60.0)
-        window.export_controller.finished.disconnect(ended.append)
-        if ended != [True]:
-            raise SystemExit(f"{name} を書き出せませんでした。")
-        print(name, flush=True)
+        export(window, cam, folder / name, dpi)
     window.select_page("paper")
 
     dialog = ExportDialog(window)
@@ -241,7 +247,7 @@ def take(window: MainWindow, folder: Path) -> None:
     window.history.mark_saved()
 
 
-def main() -> int:
+def main(work: Callable[[MainWindow, Path], None] = take) -> int:
     folder = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "docs" / "site" / "images"
     folder.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as kept:
@@ -253,7 +259,7 @@ def main() -> int:
         window.resize(1360, 800)
         window.show()
         try:
-            take(window, folder)
+            work(window, folder)
         finally:
             window.history.mark_saved()
             window.close()

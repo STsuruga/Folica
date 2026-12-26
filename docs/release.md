@@ -45,4 +45,4 @@ Wiki の画像は、サイトの画像を見に行く。サイトを先に出す
 
 - サイト: `docs/site/` を直して `main` に入れると、自動で出る
 - Wiki: `docs/wiki/` を直してから、`Folica.wiki.git` に送る。GitHub の画面では直さない
-- 画面が変わったら `scripts/make_site_images.py` で画像を全部作り直す。描く機能のある Graphica が要る
+- 画面が変わったら `scripts/make_site_images.py` で画像を全部作り直す。紹介の一枚絵 `poster.png` は `scripts/make_poster.py`。描く機能のある Graphica が要る
