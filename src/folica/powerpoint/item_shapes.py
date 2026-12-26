@@ -4,6 +4,7 @@ import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from folica.model import geometry
 from folica.model.document import Arrow, Box, Curve, Id, Item, Stroke, Text
 from folica.model.geometry import PT_TO_MM, arrow_endpoints
 from folica.powerpoint import parts
@@ -97,20 +98,9 @@ def curve_shape(item: Curve, shape_id: int, book: FontBook) -> Shape:
 
 
 def curve_segments(item: Curve) -> tuple[tuple[parts.Point, ...], ...]:
-    """画面と同じ曲線。同じ式が ui/canvas/items.py にもある。T9 で model/geometry.py に移ったら、それを使う。"""
-    points = [(x * PT, y * PT) for x, y in item.points]
-    count = len(points)
-
-    def at(i: int) -> parts.Point:
-        return points[i % count] if item.closed else points[max(0, min(count - 1, i))]
-
-    def segment(i: int) -> tuple[parts.Point, ...]:
-        p0, p1, p2, p3 = at(i - 1), at(i), at(i + 1), at(i + 2)
-        first = (p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6)
-        second = (p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6)
-        return first, second, p2
-
-    return tuple(segment(i) for i in range(count if item.closed else count - 1))
+    """画面と同じ曲線を、pt で。"""
+    found = geometry.curve_segments(item.points, item.closed)
+    return tuple(tuple((x * PT, y * PT) for x, y in segment[1:]) for segment in found)
 
 
 def arrow_shape(item: Arrow, shape_id: int, items: Mapping[Id, Item], ids: Mapping[Id, int]) -> Shape | None:

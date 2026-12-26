@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable
+from dataclasses import replace
 from typing import TYPE_CHECKING, Literal
 
 from PySide6.QtCore import QPointF, Qt
@@ -12,7 +13,7 @@ from PySide6.QtGui import QMouseEvent
 from folica.model.align import SnapGuide, compute_move_snap, compute_resize_snap, snap_threshold_mm
 from folica.model.arrange import promote_unit_to_front
 from folica.model.document import Arrow, Box, Document, Graph, Page, Picture
-from folica.model.edit import move_items, replace_item
+from folica.model.edit import move_items, replace_item, replace_page
 from folica.model.geometry import (
     MIN_ITEM_SIZE_MM,
     HandleName,
@@ -24,6 +25,7 @@ from folica.model.geometry import (
     selection_bounds,
 )
 from folica.model.layers import expand_move_ids, is_item_locked_for_edit
+from folica.model.scale import group_rect, resizable_group, resize_group
 from folica.ui.canvas.items import hit_test_item
 from folica.ui.tools.arrow import ArrowEndpointSession
 from folica.ui.tools.base import CanvasTool
@@ -32,6 +34,7 @@ if TYPE_CHECKING:
     from folica.ui.canvas.view import PageCanvasView
 
 DRAG_THRESHOLD_PX = 3.0
+_GROUP_ID = "group-frame"
 
 _Mode = Literal[
     "idle",
@@ -90,7 +93,8 @@ class SelectTool(CanvasTool):
         self._start_vp = QPointF()
         self._start_mm = (0.0, 0.0)
         self._moving_ids: tuple[str, ...] = ()
-        self._resize_item: Graph | Box | Picture | None = None
+        self._resize_item: Graph | Box | Picture | None = None  # まとまりのときは、同じ範囲の四角で代える
+        self._resize_ids: tuple[str, ...] = ()
         self._resize_handle: HandleName | None = None
         self._resize_orig_rect: Rect | None = None
         self._marquee_base_ids: tuple[str, ...] = ()
@@ -111,6 +115,7 @@ class SelectTool(CanvasTool):
         self._preview_doc = None
         self._moving_ids = ()
         self._resize_item = None
+        self._resize_ids = ()
         self._resize_handle = None
         self._resize_orig_rect = None
         self._marquee_base_ids = ()
@@ -148,6 +153,12 @@ class SelectTool(CanvasTool):
             ):
                 return item
         return None
+
+    def _whole_group(self, page: Page) -> Box | None:
+        """1つのまとまりの全部を選んでいるときの、まとまりの範囲。"""
+        ids = () if self._ungrouped else resizable_group(page, self._view.selected_ids)
+        rect = group_rect(page, ids, self._view.measure_page_text_sizes(page)) if ids else None
+        return None if rect is None else Box(_GROUP_ID, "まとまり", "rect", rect.x, rect.y, rect.w, rect.h, keep_ratio=True)
 
     def _single_editable_arrow(self, page: Page) -> Arrow | None:
         sel = self._view.selected_ids
@@ -190,12 +201,13 @@ class SelectTool(CanvasTool):
         self._changed = False
 
         handle = self._view.overlay_layer.hit_test_handle(pt_mm, px_per_mm)
-        resizable = self._single_resizable_item(page) if handle is not None else None
+        resizable = (self._single_resizable_item(page) or self._whole_group(page)) if handle is not None else None
         if handle is not None and resizable is not None:
             self._mode = "pending_resize"
             self._resize_item = resizable
             self._resize_handle = handle
             self._resize_orig_rect = item_bounds(resizable)
+            self._resize_ids = self._view.selected_ids if resizable.id == _GROUP_ID else ()
             self._view.viewport().setCursor(_HANDLE_CURSORS[handle])
             return True
 
@@ -349,7 +361,7 @@ class SelectTool(CanvasTool):
             guides: tuple[SnapGuide, ...] = ()
         else:
             new_rect, guides = compute_resize_snap(
-                self._orig_page,
+                replace(self._orig_page, items=tuple(i for i in self._orig_page.items if i.id not in self._resize_ids)),
                 self._resize_item,
                 self._resize_handle,
                 pt_mm[0],
@@ -361,8 +373,11 @@ class SelectTool(CanvasTool):
                 text_sizes=text_sizes,
             )
 
-        updated = resize_item(self._resize_item, new_rect)
-        new_doc = replace_item(self._orig_doc, self._orig_page.id, updated)
+        if self._resize_ids:
+            changed = resize_group(self._orig_page, self._resize_ids, self._resize_orig_rect, new_rect, text_sizes)
+            new_doc = replace_page(self._orig_doc, changed)
+        else:
+            new_doc = replace_item(self._orig_doc, self._orig_page.id, resize_item(self._resize_item, new_rect))
         new_page = _find_page(new_doc, self._orig_page.id)
         if new_page is None:
             return
