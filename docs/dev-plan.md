@@ -61,6 +61,8 @@ src/folica/
     arrange.py         そろえる、間隔、幅・高さ(T5)
     richtext.py        文字の足し引きと書式(T7)
     numbering.py       (a)(b) の番号(T10)
+    scale.py           いくつかの要素を、比を保って一緒に大きくする(F)
+    part_library.py    部品を作る・置く・ファイルに入れる(F)
     edit.py            足す・動かす・消す・まとめる・重ね順(新しい Document を返す)
     history.py         元に戻す・やり直す
     storage.py         .folica の読み書き
@@ -70,6 +72,7 @@ src/folica/
     sync.py            同じグラフの同期を切る・入れる(F)
     picture.py         画像の切り抜きとスケールバーの計算(F)
     image_data.py      画像を読み、設定どおりの見た目にする(F)
+  parts/               最初から入っている部品の絵。Qt を読み込まない(F)
   render/
     base.py            グラフを描く人の口(GraphRenderer)
     fake.py            仮の絵を描く人
@@ -90,6 +93,7 @@ src/folica/
     sync_controller.py  inspector/sync_card.py         グラフの同期の画面(F)
     picture_controller.py  image_view.py               画像を置く、切り抜く、消す色を選ぶ(F)
     inspector/picture_cards.py  canvas/picture_item.py  画像の設定と、描き方(F)
+    parts_controller.py  parts_panel.py                部品集の一覧、登録、受け渡し(F)
     canvas/  view.py  items.py  overlay.py  text_layout.py  text_edit.py  text_buffer.py  text_input.py  text_marks.py  text_breaks.py
     text_bar.py  text_bar_controller.py  symbols.py      文字を打つときの小さな帯と、特殊文字
     tools/   base.py(道具の共通の形)  select.py  shape.py  arrow.py  curve.py  text.py  direct.py  graph.py
@@ -339,7 +343,7 @@ class GraphRenderer(QObject):
 - `.gra` を落とすか、グラフの道具で選ぶと置かれる。中身はそのまま `Project` に入れる(A では中を読まない)。絵は `FakeRenderer`。
 - 大きさを変えている間は、前の絵を引き伸ばして見せ、離したら頼み直す。**文字の pt は変わらない。**
 - ダブルクリックと「Graphica で直す」は「まだつながっていません」と出す。
-- (a)(b) を付ける: 上から、同じ高さなら左から。もう一度押すと付け直す。元からある番号だけを消す。
+- (a)(b) を付ける: グラフと画像に付ける。上から、同じ高さなら左から。もう一度押すと付け直す。元からある番号だけを消す。
 - 重ね順の一覧。並べ替え、隠す、動かないようにする(`locked`)。一覧とページの選択が一致する。隠したもの(`hidden`)は、ページで選べず、書き出しにも出ない。
 - 見本にある図(論文用と、バンド図のあるスライド用)を作って `samples/first.folica` に入れる。
 - **できた形**: 6章の確認が全部通る。
