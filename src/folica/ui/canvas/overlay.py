@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from folica.model.align import SnapGuide
-from folica.model.document import Box, Graph, Id, Item, Page
+from folica.model.document import Box, Graph, Id, Item, Page, Picture
 from folica.model.geometry import HandleName, Point, Rect, graph_frame, item_bounds, selection_bounds
 from folica.model.layers import is_item_locked_for_edit
 from folica.ui.canvas.arrow_overlay import ArrowHandleName, ArrowOverlayPart
@@ -421,7 +421,7 @@ class CanvasOverlay:
 
         if len(self._selected_items) == 1:
             target = self._selected_items[0]
-            if isinstance(target, (Graph, Box)) and not target.locked and (self._direct_mode or target.group is None):
+            if isinstance(target, (Graph, Box, Picture)) and not target.locked and (self._direct_mode or target.group is None):
                 rect = item_bounds(target, items_by_id=self._items_by_id, text_sizes=self._text_sizes)
                 size_mm = HANDLE_SIZE_PX / self._px_per_mm
                 half = size_mm / 2.0

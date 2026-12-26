@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QStyleOptionGraphicsItem
 
 from folica.model.document import Graph, Id, Item, Page, Text
 from folica.model.geometry import PT_TO_MM
+from folica.model.image_data import ImageError
 from folica.ui.canvas.items import DASHES, create_item_graphics
 from folica.ui.canvas.text_layout import measure_text_size_mm
 
@@ -95,8 +96,12 @@ def _drawn(page: Page, items: Sequence[Item], as_shapes: bool) -> etree._Element
         for item in items:
             text_size = measure_text_size_mm(item.text) if isinstance(item, Text) else None
             painter.save()
-            create_item_graphics(item, page, text_size=text_size).paint(painter, option, None)
-            painter.restore()
+            try:
+                create_item_graphics(item, page, text_size=text_size).paint(painter, option, None)
+            except ImageError as exc:
+                raise ExportError(f"「{item.name}」: {exc}") from exc
+            finally:
+                painter.restore()
     finally:
         painter.end()
         buffer.close()
