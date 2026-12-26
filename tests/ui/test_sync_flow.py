@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from folica.model.document import Document, Graph, Page, Project
+from folica.model.edit import replace_project_data
 from folica.model.graph_edit import read_edit_info
 from folica.render.fake import FakeRenderer
 from folica.ui.graph_edit_controller import REPLACED_TOAST
@@ -87,7 +88,7 @@ def test_lonely_graph_explains_how_to_use_it(case) -> None:
     window.clipboard_link.paste()
     assert card.check.isEnabled() and card.check.isChecked() and "「論文用」" in card.note.text()
     window.clipboard_link.paste()
-    assert "このページと「論文用」" in card.note.text()
+    assert "このシートと「論文用」" in card.note.text()
     window.canvas_view.set_selected_ids(tuple(i.id for i in window.current_page.items))
     assert not card.isVisible(), "いくつも選んだときは出さない"
 
@@ -117,6 +118,32 @@ def test_switching_while_graphica_is_open_follows_the_opened_graph(case) -> None
     window.undo()
     _save_in_graphica(window, opened[0], "v3")
     assert _data(window, "a") == _data(window, "b") == _gra("v3"), "切り替えを元に戻したら、いっしょに替わる"
+
+
+def test_graph_deleted_right_after_switching_off_does_not_overwrite_the_others(case) -> None:
+    window, opened = case
+    window.graph_edit.open_graph("a")
+    _card(window).check.click()
+    window.delete_selected()
+    _save_in_graphica(window, opened[0], "v2")
+    assert _data(window, "b") == _gra("v1")
+
+
+def test_question_tells_sheets_of_one_tab_apart(case) -> None:
+    window, _opened = case
+    asked: list[str] = []
+    window.inspector_link.graph_sync.ask_keep = lambda others: asked.append(others)
+    window.sheets.duplicate()
+    assert window.document.pages[1].tab
+    copy = window.current_page.items[0].id
+    window.canvas_view.set_selected_ids((copy,))
+    card = _card(window)
+    card.check.click()
+    doc = window.document
+    own = next(i.project for i in window.current_page.items)
+    window.apply_document(replace_project_data(doc, own, _gra("mine")))
+    card.check.click()
+    assert asked and "論文用 1" in asked[0]
 
 
 def test_file_saved_before_switching_off_reaches_both(case) -> None:

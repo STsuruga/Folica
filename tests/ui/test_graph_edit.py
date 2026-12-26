@@ -287,7 +287,7 @@ def test_single_undo_noop_same_bytes_and_duplicates_all_replace(make_window) -> 
     g1 = Graph(id="g1", name="G1", x=10.0, y=10.0, w=50.0, h=40.0, project="j1")
     g2 = Graph(id="g2", name="G1コピー", x=80.0, y=10.0, w=50.0, h=40.0, project="j1")
     p2 = Page(id="p2", name="2枚目", width=180.0, height=100.0, items=(
-        Graph(id="g3", name="別ページ", x=10.0, y=10.0, w=50.0, h=40.0, project="j1"),
+        Graph(id="g3", name="別シート", x=10.0, y=10.0, w=50.0, h=40.0, project="j1"),
     ))
     window, renderer, launched, _dir = make_window((g1, g2), projects={"j1": proj}, extra_pages=(p2,))
     for req in list(renderer.requests):
@@ -451,6 +451,20 @@ def test_missing_project_and_other_document_with_same_project_id(make_window, mo
     window.graph_edit.close()
     assert path_deleted.is_file()
     assert path_old_doc.is_file()
+
+
+def test_saved_while_its_sheet_was_deleted_comes_in_after_undo(make_window) -> None:
+    graph = Graph(id="g1", name="G1", x=10.0, y=10.0, w=60.0, h=40.0, project="j1")
+    window, _r, launched, _dir = make_window((graph,), projects={"j1": _sample_project(data=b'{"v": 1}')})
+    window.sheets.add()
+    window.select_page("p1")
+    assert window.graph_edit.open_graph("g1")
+    window.sheets.delete()
+    _atomic_save(launched[0], b'{"v": 2}')
+    window.graph_edit.check()
+    window.undo()
+    window.graph_edit.check()
+    assert window.document.projects["j1"].data == b'{"v": 2}'
 
 
 def test_waits_while_dragging_and_while_finish_editing_fails(make_window) -> None:
