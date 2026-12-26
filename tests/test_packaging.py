@@ -97,7 +97,7 @@ def test_the_bundle_carries_every_license_text(tmp_path: Path, monkeypatch) -> N
     monkeypatch.setattr(build, "PARTS", {k: v for k, v in build.PARTS.items() if k != "pyinstaller"})  # 自動テストには入っていない
     build.add_licenses()
     made = {f.name: f.read_text(encoding="utf-8", errors="replace") for f in (tmp_path / "licenses").iterdir()}
-    assert made["Folica.txt"].startswith("MIT License")
+    assert made["Folica.txt"].startswith("MIT License") and made["Folica.txt"].rstrip().endswith("SOFTWARE."), "MIT の文だけにする"
     assert "GNU LESSER GENERAL PUBLIC LICENSE" in made["LGPL-3.0.txt"] and len(made["LGPL-3.0.txt"]) > 7000
     assert "GNU GENERAL PUBLIC LICENSE" in made["GPL-3.0.txt"] and len(made["GPL-3.0.txt"]) > 34000
     listed = (ROOT / "THIRD_PARTY_LICENSES.md").read_text(encoding="utf-8").lower()

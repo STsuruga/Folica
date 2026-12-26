@@ -19,12 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
----
-
-This license covers Graphica's own source code only.
-
-The distributed Windows executable and macOS application bundle also contain
-third-party components under their own licenses — most notably Qt/PySide6,
-which is used under the LGPL v3. See THIRD_PARTY_LICENSES.md for the full list
-and for what that means when redistributing the bundled builds.
