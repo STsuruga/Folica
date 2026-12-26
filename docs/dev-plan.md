@@ -66,6 +66,7 @@ src/folica/
     backup.py          自動保存の控えの読み書き(E2)
     graph_edit.py      Graphica で直すための作業用ファイル(C3)
     renders.py         グラフの最後の絵(C2)
+    sync.py            同じグラフの同期を切る・入れる(F)
   render/
     base.py            グラフを描く人の口(GraphRenderer)
     fake.py            仮の絵を描く人
@@ -83,6 +84,7 @@ src/folica/
     powerpoint_controller.py  powerpoint_dialog.py    PowerPoint へのコピーと入れ替え(D)
     graph_svgs.py                                     グラフの SVG を集める(D・E1)
     share_controller.py                               データを抜いた写しを保存する(E3。中身は model/share.py)
+    sync_controller.py  inspector/sync_card.py         グラフの同期の画面(F)
     canvas/  view.py  items.py  overlay.py  text_layout.py  text_edit.py  text_buffer.py  text_input.py  text_marks.py  text_breaks.py
     text_bar.py  text_bar_controller.py  symbols.py      文字を打つときの小さな帯と、特殊文字
     tools/   base.py(道具の共通の形)  select.py  shape.py  arrow.py  curve.py  text.py  direct.py  graph.py

@@ -76,6 +76,7 @@ class Graph(Item):
     font_pt: float | None = None
     font: str | None = None
     keep_ratio: bool = False
+    apart_from: Id | None = None  # 同期を切ったグラフだけが持つ。離れる前の project の番号(model/sync.py)
 
 
 @dataclass(frozen=True)
@@ -242,6 +243,8 @@ def _validate_item(
         _require_finite(item.y, f"{label}の上位置")
         _require_positive(item.w, f"{label}の幅")
         _require_positive(item.h, f"{label}の高さ")
+        if item.apart_from is not None and (not is_safe_project_id(item.apart_from) or item.apart_from == item.project):
+            raise ValueError(f"{label}の、同期の相手の番号が不正です。")
         if item.project not in project_ids:
             raise ValueError(f"{label}が指すグラフデータが見つかりません。グラフを入れ直してください。")
         if item.font_pt is not None:

@@ -11,6 +11,8 @@ from folica.model.document import Graph, Id
 from folica.model.edit import update_items
 from folica.model.geometry import item_bounds
 
+from .sync_controller import SyncController
+
 if TYPE_CHECKING:
     from .main_window import MainWindow
 
@@ -23,6 +25,7 @@ class InspectorController(QObject):
         self._window = window
         self._panel = window.inspector
         self._view = window.canvas_view
+        self.graph_sync = SyncController(window)
         self._panel.page_size_committed.connect(window.update_current_page_size)
         self._panel.items_update_requested.connect(self._update_items)
         self._panel.dimension_focus_changed.connect(self._show_dimension)
@@ -44,6 +47,7 @@ class InspectorController(QObject):
             self._view.selected_ids,
             projects=window.document.projects,
             ungrouped=self._view.active_tool_name == "direct",
+            sync=self.graph_sync.state(),
         )
         self._show_dimension(self._panel.focused_axis())
 
@@ -80,5 +84,8 @@ class InspectorController(QObject):
             ids = self._view.selected_ids
             if len(ids) == 1:
                 self._window.graph_edit.open_graph(ids[0])
+        elif name in ("sync_on", "sync_off"):
+            if not self.graph_sync.switch(name == "sync_on"):
+                self.sync()  # やめたので、印を元に戻す
         else:
             self._window.show_not_implemented(name)

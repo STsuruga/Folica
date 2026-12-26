@@ -25,6 +25,7 @@ from folica.model.document import (
     new_id,
 )
 from folica.model.geometry import arrow_endpoints
+from folica.model.sync import give_own_data
 
 
 def _require_finite(value: object, label: str) -> float:
@@ -427,4 +428,5 @@ def duplicate_items(
         else:
             copies.append(replace(shifted, id=id_map[item.id], group=new_group))
     new_ids = tuple(id_map[item_id] for item_id in requested_order)
-    return _replace_page_at(doc, idx, replace(page, items=page.items + tuple(copies))), new_ids
+    projects, given = give_own_data(doc.projects, copies, {i.project for p in doc.pages for i in p.items if isinstance(i, Graph)})
+    return replace(_replace_page_at(doc, idx, replace(page, items=page.items + given)), projects=projects), new_ids

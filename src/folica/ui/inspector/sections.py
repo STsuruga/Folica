@@ -15,6 +15,7 @@ from folica.model.document import Arrow, Box, Curve, Graph, Id, Item, Page, Proj
 from ..theme import ThemePalette
 from .fields import CheckField, ChoiceField, ColorField, FontField, NumberField, SectionCard
 from .missing import MissingNote
+from .sync_card import SyncCard
 
 SelectionKind = Literal["page", "graph", "text", "box", "arrow", "curve", "group_or_mixed"]
 DASH_OPTIONS = (("solid", "実線"), ("dash", "破線"), ("dot", "点線"))
@@ -223,6 +224,10 @@ class ItemSection(BaseSection):
         card.body_layout.addWidget(err)
         self._graph_pt.committed.connect(lambda v: self._emit_simple("font_pt", v))
         self._connect_choice(self._graph_font.font_committed, lambda v: self._emit_simple("font", v))
+        self.sync_card = SyncCard()
+        self._cards.append(self.sync_card)
+        self._layout.addWidget(self.sync_card)
+        self._connect_choice(self.sync_card.toggled, lambda on: self.feature_requested.emit("sync_on" if on else "sync_off"))
         self._graphica_btn = action_button("Graphica で直す", "openGraphicaButton")
         self._graphica_btn.clicked.connect(lambda _c=False: self.feature_requested.emit("graphica"))
         self._layout.addWidget(self._graphica_btn)

@@ -17,7 +17,8 @@ from folica import __version__
 from folica.model import document as dm
 from folica.model.renders import KeptRender
 
-FORMAT_VERSION = 3  # 2 は、グラフの最後の絵(renders/)が入ったもの。3 は、データを抜いたグラフがあるもの。書くときは、要る番号だけを使う
+FORMAT_VERSION = 4  # 2 は、グラフの最後の絵(renders/)が入ったもの。3 は、データを抜いたグラフがあるもの。
+# 4 は、同期を切ったグラフがあるもの。書くときは、要る番号だけを使う
 MAX_UNCOMPRESSED_BYTES = 2 * 1024 * 1024 * 1024  # 2 GB
 _READ_CHUNK_SIZE = 1024 * 1024
 _META_ENTRY, _PROJECTS_PREFIX, _PROJECT_SUFFIX = "folica.json", "projects/", ".gra"
@@ -119,6 +120,8 @@ def _item_to_dict(item: dm.Item) -> dict[str, Any]:
     if isinstance(item, dm.Graph):
         base.update(type="graph", x=item.x, y=item.y, w=item.w, h=item.h, project=item.project,
                     font_pt=item.font_pt, font=item.font, keep_ratio=item.keep_ratio)
+        if item.apart_from is not None:
+            base["apart_from"] = item.apart_from
     elif isinstance(item, dm.Text):
         base.update(type="text", x=item.x, y=item.y, number=item.number, text=_text_to_dict(item.text))
     elif isinstance(item, dm.Box):
@@ -152,6 +155,8 @@ def _document_to_dict(doc: dm.Document, renders: Sequence[KeptRender]) -> dict[s
         root["renders"] = [render.to_dict() for render in renders]
     if any(pr.removed for pr in doc.projects.values()):
         root["format"] = 3
+    if any(isinstance(i, dm.Graph) and i.apart_from is not None for p in doc.pages for i in p.items):
+        root["format"] = 4
     return root
 
 
@@ -212,6 +217,7 @@ def _parse_item(raw: object, page_label: str, idx: int) -> dm.Item:
             w=_req_float(obj, "w", label, "幅"), h=_req_float(obj, "h", label, "高さ"),
             project=_req_str(obj, "project", label, "グラフデータ ID"), font_pt=_req_opt_float(obj, "font_pt", label, "文字の大きさ"),
             font=_req_opt_str(obj, "font", label, "書体名"), keep_ratio=_req_bool(obj, "keep_ratio", label, "縦横比"),
+            apart_from=_req_opt_str(obj, "apart_from", label, "同期の相手") if "apart_from" in obj else None,
         )
     if item_type == "text":
         return dm.Text(
