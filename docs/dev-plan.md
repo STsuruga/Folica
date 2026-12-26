@@ -63,6 +63,7 @@ src/folica/
   render/
     base.py            グラフを描く人の口(GraphRenderer)
     fake.py            仮の絵を描く人
+    protocol.py  worker_process.py  graphica.py    Graphica の描く役とのやりとり(C1)
   powerpoint/          グラフと図を PowerPoint に渡す(D。Claude が作る。画面の作業では変えない)
   ui/
     main_window.py  header.py  tool_rail.py  align_bar.py  arrange_controller.py  page_tabs.py  shortcuts.py  file_ops.py  theme.py  icons.py
