@@ -4,11 +4,8 @@ from __future__ import annotations
 
 import io
 import math
-import os
-import tempfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any
 
 from pypdf import PageObject, PdfReader, PdfWriter, Transformation
 from PySide6.QtCore import QBuffer, QIODevice, QMarginsF, QRectF, QSizeF
@@ -20,15 +17,12 @@ from folica.model.geometry import PT_TO_MM
 from folica.ui.canvas.items import create_item_graphics
 from folica.ui.canvas.text_layout import measure_text_size_mm
 
+from .files import ExportError, check_target, save_checked
+
 _MM_TO_PT = 72.0 / 25.4
 _QT_PDF_DPI = 1200
 _GRAPH_SIZE_TOLERANCE_MM = 0.1
 _PAGE_SIZE_TOLERANCE_MM = 0.01
-_LOCKED_FILE_MESSAGE = "ほかのソフトで開いているかもしれません。閉じてから、もう一度書き出してください。"
-
-
-class ExportError(Exception):
-    """str(exc) は、そのまま画面に出せる日本語。"""
 
 
 def _validate_page(page: Page) -> None:
@@ -146,32 +140,17 @@ def _verify_written_pdf(path: Path, expected_w_mm: float, expected_h_mm: float) 
         raise ExportError("書き出した PDF の大きさがページと合いませんでした。もう一度書き出してください。")
 
 
-def _is_locked_error(exc: OSError) -> bool:
-    return isinstance(exc, PermissionError) or getattr(exc, "winerror", None) in (5, 32, 33)
-
-
-def _cleanup_temp(tmp_file: Any, tmp_path: Path | None) -> None:
-    if tmp_file is not None:
-        try:
-            tmp_file.close()
-        except OSError:
-            pass
-    if tmp_path is not None:
-        try:
-            tmp_path.unlink(missing_ok=True)
-        except OSError:
-            pass
-
-
 def write_page_pdf(page: Page, graph_pdfs: Mapping[Id, bytes], target: Path) -> None:
     """page を target に書く。graph_pdfs は、隠していないグラフの item.id ごとの PDF。足りない・大きさが違う・書けないなら ExportError。"""
-    _validate_page(page)
     dest = Path(target)
-    if not dest.parent.is_dir():
-        raise ExportError("書き出し先のフォルダが見つかりません。場所を確認してから、もう一度書き出してください。")
-    if dest.is_dir():
-        raise ExportError("同じ名前のフォルダがあるため、書き出せませんでした。別の名前を選んでください。")
+    check_target(dest)
+    data = build_page_pdf(page, graph_pdfs)
+    save_checked(dest, data, lambda path: _verify_written_pdf(path, page.width, page.height), "PDF")
 
+
+def build_page_pdf(page: Page, graph_pdfs: Mapping[Id, bytes]) -> bytes:
+    """write_page_pdf の中身。画素で書き出すときの元にもなる。"""
+    _validate_page(page)
     visible = [item for item in page.items if not item.hidden]
     loaded_graphs: dict[Id, PageObject] = {}
     for item in visible:
@@ -200,34 +179,6 @@ def write_page_pdf(page: Page, graph_pdfs: Mapping[Id, bytes], target: Path) -> 
     writer.add_metadata({"/Creator": "Folica", "/Producer": "Folica"})
     writer.compress_identical_objects()
 
-    tmp_file = None
-    tmp_path: Path | None = None
-    try:
-        tmp_file = tempfile.NamedTemporaryFile(
-            mode="wb", dir=dest.parent, prefix=".folica-pdf-", suffix=".tmp", delete=False
-        )
-        tmp_path = Path(tmp_file.name)
-        writer.write(tmp_file)
-        tmp_file.flush()
-        os.fsync(tmp_file.fileno())
-        tmp_file.close()
-        tmp_file = None
-
-        _verify_written_pdf(tmp_path, page.width, page.height)
-        try:
-            os.replace(tmp_path, dest)
-        except OSError as exc:
-            if _is_locked_error(exc):
-                raise ExportError(_LOCKED_FILE_MESSAGE) from exc
-            raise ExportError("PDF を書き出せませんでした。保存先の空き容量や場所を確認してから、もう一度書き出してください。") from exc
-        tmp_path = None
-    except ExportError:
-        raise
-    except OSError as exc:
-        if _is_locked_error(exc):
-            raise ExportError(_LOCKED_FILE_MESSAGE) from exc
-        raise ExportError("PDF を書き出せませんでした。保存先の空き容量や場所を確認してから、もう一度書き出してください。") from exc
-    except Exception as exc:
-        raise ExportError("PDF を書き出せませんでした。もう一度書き出してください。") from exc
-    finally:
-        _cleanup_temp(tmp_file, tmp_path)
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
