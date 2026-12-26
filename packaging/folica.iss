@@ -32,7 +32,7 @@ Name: "japanese"; MessagesFile: "compiler:Languages\Japanese.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
-Name: "fileassoc"; Description: ".folica を Folica で開く"; GroupDescription: "ファイルの関連付け:"
+Name: "fileassoc"; Description: ".fol を Folica で開く"; GroupDescription: "ファイルの関連付け:"
 
 [InstallDelete]
 ; 前の版だけにあった部品が残って混ざらないようにする
@@ -50,6 +50,9 @@ Name: "{autodesktop}\Folica"; Filename: "{app}\Folica.exe"; Tasks: desktopicon
 Root: HKA; Subkey: "Software\Classes\Folica.Document"; ValueType: string; ValueName: ""; ValueData: "Folica の図"; Flags: uninsdeletekey; Tasks: fileassoc
 Root: HKA; Subkey: "Software\Classes\Folica.Document\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\Folica.exe"",0"; Tasks: fileassoc
 Root: HKA; Subkey: "Software\Classes\Folica.Document\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\Folica.exe"" ""%1"""; Tasks: fileassoc
+Root: HKA; Subkey: "Software\Classes\.fol"; ValueType: string; ValueName: ""; ValueData: "Folica.Document"; Flags: uninsdeletevalue; Tasks: fileassoc
+Root: HKA; Subkey: "Software\Classes\.fol\OpenWithProgids"; ValueType: string; ValueName: "Folica.Document"; ValueData: ""; Flags: uninsdeletevalue; Tasks: fileassoc
+; 前の拡張子のファイルも開けるようにしておく
 Root: HKA; Subkey: "Software\Classes\.folica"; ValueType: string; ValueName: ""; ValueData: "Folica.Document"; Flags: uninsdeletevalue; Tasks: fileassoc
 Root: HKA; Subkey: "Software\Classes\.folica\OpenWithProgids"; ValueType: string; ValueName: "Folica.Document"; ValueData: ""; Flags: uninsdeletevalue; Tasks: fileassoc
 

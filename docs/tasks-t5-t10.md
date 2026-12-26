@@ -295,5 +295,5 @@ dev-plan.md の T5 の表の全部と、次。ページは 180×100。
 
 ### 仕上げ
 
-- `scripts/make_sample.py` で `samples/first.folica` を作る。`.gra` の中身は作り物の文字(`b"Folica sample"` など)。本物のファイルを入れない。
+- `scripts/make_sample.py` で `samples/first.fol` を作る。`.gra` の中身は作り物の文字(`b"Folica sample"` など)。本物のファイルを入れない。
 - dev-plan.md の6章の確認を全部行い、できなかったものは「できない」と書く。

@@ -67,7 +67,7 @@ src/folica/
     part_library.py    部品を作る・置く・ファイルに入れる(F)
     edit.py            足す・動かす・消す・まとめる・重ね順(新しい Document を返す)
     history.py         元に戻す・やり直す
-    storage.py         .folica の読み書き
+    storage.py         .fol の読み書き
     backup.py          自動保存の控えの読み書き(E2)
     graph_edit.py      Graphica で直すための作業用ファイル(C3)
     renders.py         グラフの最後の絵(C2)
@@ -152,7 +152,7 @@ Document       pages; projects: Mapping[Id, Project]
 - `font_pt` と `font` が `None` なら「Graphica で決めたまま」。
 - まとまりは同じ `group` を持つもの同士。まとまりの中のまとまりは作らない。まとまりを含めてまとめ直したら、1つのまとまりになる。
 
-### 保存の形(`.folica`)
+### 保存の形(`.fol`。前の `.folica` も同じ中身)
 
 zip。A では `folica.json` と `projects/` だけを入れる(`renders/` と `preview.png` は C で足す)。
 
@@ -354,7 +354,7 @@ class GraphRenderer(QObject):
 - ダブルクリックと「Graphica で直す」は「まだつながっていません」と出す。
 - (a)(b) を付ける: グラフと画像に付ける。上から、同じ高さなら左から。もう一度押すと付け直す。元からある番号だけを消す。
 - 重ね順の一覧。並べ替え、隠す、動かないようにする(`locked`)。一覧とページの選択が一致する。隠したもの(`hidden`)は、ページで選べず、書き出しにも出ない。
-- 見本にある図(論文用と、バンド図のあるスライド用)を作って `samples/first.folica` に入れる。
+- 見本にある図(論文用と、バンド図のあるスライド用)を作って `samples/first.fol` に入れる。
 - **できた形**: 6章の確認が全部通る。
 
 ## 6. たたき台の終わりの確認

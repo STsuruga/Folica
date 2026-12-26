@@ -74,8 +74,8 @@ def test_make_sample_document_contents_determinism_and_roundtrip(tmp_path: Path)
     script_text = SCRIPT_PATH.read_text(encoding="utf-8")
     assert "C:\\" not in script_text and "D:\\" not in script_text and "Users" not in script_text
 
-    # 一時フォルダへ保存し、load_document で完全に一致して読み直せる(samples/first.folica には触らない)
-    out = tmp_path / "first.folica"
+    # 一時フォルダへ保存し、load_document で完全に一致して読み直せる(samples/first.fol には触らない)
+    out = tmp_path / "first.fol"
     saved = mod.make_sample(out)
     assert saved == out and out.is_file()
     assert load_document(out) == doc1

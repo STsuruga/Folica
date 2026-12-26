@@ -61,8 +61,8 @@ def _save(out: Path) -> str:
     from folica.model.storage import load_document, save_document
 
     doc = Document((_page(),), {})
-    save_document(doc, out / "check.folica")
-    if load_document(out / "check.folica") != doc:
+    save_document(doc, out / "check.fol")
+    if load_document(out / "check.fol") != doc:
         raise RuntimeError("読み直した図が違います")
     return "同じ"
 

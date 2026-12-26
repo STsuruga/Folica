@@ -228,7 +228,7 @@ def test_closing_with_value_being_typed_asks_to_save(qapp, monkeypatch) -> None:
 
 @pytest.mark.parametrize(
     ("typed", "expected"),
-    [("図", "図.folica"), ("図.v1", "図.v1.folica"), ("図.folica", "図.folica"), ("図.FOLICA", "図.FOLICA")],
+    [("図", "図.fol"), ("図.v1", "図.v1.fol"), ("図.fol", "図.fol"), ("図.FOL", "図.FOL"), ("図.folica", "図.folica")],
 )
 def test_save_name_always_gets_the_extension(qapp, tmp_path: Path, monkeypatch, typed: str, expected: str) -> None:
     monkeypatch.setattr(file_ops.QFileDialog, "getSaveFileName", lambda *_a, **_k: (str(tmp_path / typed), ""))
@@ -236,9 +236,25 @@ def test_save_name_always_gets_the_extension(qapp, tmp_path: Path, monkeypatch, 
 
 
 def test_save_asks_before_replacing_when_extension_was_added(qapp, tmp_path: Path, monkeypatch) -> None:
-    (tmp_path / "図.folica").write_bytes(b"old")
+    (tmp_path / "図.fol").write_bytes(b"old")
     monkeypatch.setattr(file_ops.QFileDialog, "getSaveFileName", lambda *_a, **_k: (str(tmp_path / "図"), ""))
     monkeypatch.setattr(file_ops, "ask_overwrite", lambda *_a: False)
     assert file_ops.choose_save_path(None, None) is None
     monkeypatch.setattr(file_ops, "ask_overwrite", lambda *_a: True)
-    assert file_ops.choose_save_path(None, None) == tmp_path / "図.folica"
+    assert file_ops.choose_save_path(None, None) == tmp_path / "図.fol"
+
+
+def test_former_files_open_and_keep_their_name(qapp, tmp_path: Path, monkeypatch) -> None:
+    window = _make_window()
+    former = tmp_path / "前の図.folica"
+    assert window.save_file_as(former)
+    assert window.open_file(former, prompt_if_dirty=False)
+    window.apply_document(_modified_doc(window))
+    assert window.save_file() and [p.name for p in tmp_path.iterdir()] == ["前の図.folica"]  # 上書きでは名前を変えない
+    assert load_document(former) == window.document
+
+    asked: list[str] = []
+    monkeypatch.setattr(file_ops.QFileDialog, "getSaveFileName", lambda *a, **_k: asked.append(a[2]) or ("", ""))
+    file_ops.choose_save_path(None, former)
+    assert Path(asked[0]) == tmp_path / "前の図.fol"  # 名前を付けて保存は、新しい拡張子をすすめる
+    assert "*.fol " in file_ops.FILE_FILTER and "*.folica" in file_ops.FILE_FILTER

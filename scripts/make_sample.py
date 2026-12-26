@@ -1,4 +1,4 @@
-"""見本ファイル samples/first.folica を生成するスクリプト。
+"""見本ファイル samples/first.fol を生成するスクリプト。
 
 論文用(180×100 mm)とスライド用(338.7×190.5 mm)の 2 ページを作り、
 model.storage.save_document で安全に保存する。
@@ -25,7 +25,7 @@ from folica.model.document import (
 from folica.model.storage import save_document
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_OUTPUT = ROOT / "samples" / "first.folica"
+DEFAULT_OUTPUT = ROOT / "samples" / "first.fol"
 GRAPHS = ROOT / "samples" / "graphs"  # 計算で作った、作り物のグラフ(Graphica の見本と同じもの)
 
 _BOX_FILL = "#E6EEF0"
@@ -187,7 +187,7 @@ def build_sample_document() -> Document:
 
 
 def make_sample(output: Path | None = None) -> Path:
-    """見本 Document を指定パス(既定は samples/first.folica)へ保存してそのパスを返す。"""
+    """見本 Document を指定パス(既定は samples/first.fol)へ保存してそのパスを返す。"""
     target = DEFAULT_OUTPUT if output is None else Path(output)
     target.parent.mkdir(parents=True, exist_ok=True)
     save_document(build_sample_document(), target)
