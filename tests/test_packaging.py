@@ -14,6 +14,7 @@ from folica import __main__ as entry
 from folica import receive
 from folica.model.storage import SUFFIX
 from folica.self_check import run
+from folica.ui.icons import APP_ICON
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -59,7 +60,7 @@ def test_installer_tells_graphica_where_folica_is() -> None:
 
 
 def test_icon_has_every_size_and_version_is_one() -> None:
-    with Image.open(entry.ICON) as icon:
+    with Image.open(APP_ICON) as icon:
         assert {16, 24, 32, 48, 256} <= {w for w, _h in icon.info["sizes"]}
     assert version("folica") == folica.__version__
 
@@ -68,7 +69,7 @@ def test_icon_is_made_from_the_drawings_in_the_repository(qapp) -> None:
     spec = importlib.util.spec_from_file_location("make_icon", ROOT / "scripts" / "make_icon.py")
     make_icon = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(make_icon)
-    with Image.open(entry.ICON) as icon:
+    with Image.open(APP_ICON) as icon:
         assert {w for w, _h in icon.info["sizes"]} == set(make_icon.SIZES)
         for size in make_icon.SIZES:
             made = icon.ico.getimage((size, size)).convert("RGBA")
