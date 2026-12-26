@@ -22,7 +22,8 @@ def run(app: QApplication, args: list[str]) -> int:
     out = Path(args[0])
     out.mkdir(parents=True, exist_ok=True)
     checks: list[tuple[str, Callable[[], object]]] = [
-        ("画面の部品", _icons), ("保存と読み込み", lambda: _save(out)), ("書き出し", lambda: _export(out)), ("画像", lambda: _pictures(out)), ("Windows の部品", _windows),
+        ("画面の部品", _icons), ("保存と読み込み", lambda: _save(out)), ("書き出し", lambda: _export(out)),
+        ("画像", lambda: _pictures(out)), ("Windows の部品", _windows),
     ]
     if len(args) > 1:
         checks.append(("図を開いて描く", lambda: _draw(app, Path(args[1]), out)))
