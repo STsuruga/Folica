@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QGraphicsItem, QStyleOptionGraphicsItem, QWidget
 from folica.model.document import Arrow, Box, Curve, Graph, Id, Item, Page, Picture, Stroke, Text
 from folica.model.geometry import (
     PT_TO_MM,
+    Handles,
     Rect,
     arrow_endpoints,
     box_contains_point,
@@ -53,15 +54,15 @@ def _make_stroke_pen(stroke: Stroke | None) -> QPen:
     return pen
 
 
-def make_catmull_rom_path(points: Sequence[tuple[float, float]], closed: bool) -> QPainterPath:
-    """点列から Catmull-Rom 相当の 3次ベジェ曲線の QPainterPath を構築する。"""
+def make_curve_path(points: Sequence[Point], closed: bool, handles: Handles | None = None) -> QPainterPath:
+    """曲線の線。画面・当たりの判定・描きかけの予告が、同じ形になるようにする。"""
     path = QPainterPath()
     if not points:
         return path
-    path.moveTo(points[0][0], points[0][1])
-    for _p1, c1, c2, p2 in curve_segments(points, closed):
-        path.cubicTo(c1[0], c1[1], c2[0], c2[1], p2[0], p2[1])
-    if closed and len(points) >= 2:
+    path.moveTo(*points[0])
+    for _p1, c1, c2, p2 in curve_segments(points, closed, handles):
+        path.cubicTo(QPointF(*c1), QPointF(*c2), QPointF(*p2))
+    if closed:
         path.closeSubpath()
     return path
 
@@ -156,12 +157,12 @@ def _draw_arrow(painter: QPainter, item: Arrow, items_by_id: Mapping[Id, Item]) 
 
 
 def _draw_curve(painter: QPainter, item: Curve) -> None:
-    segments = curve_segments(item.points, item.closed)
+    segments = curve_segments(item.points, item.closed, item.handles)
     first, last = heads_for(item, path_length(segments)) if segments else (None, None)
     painter.setBrush(_fill_brush(item.fill if item.closed else None, item.opacity))
     painter.setPen(_make_stroke_pen(item.stroke))
     if not first and not last:
-        painter.drawPath(make_catmull_rom_path(item.points, item.closed))
+        painter.drawPath(make_curve_path(item.points, item.closed, item.handles))
         return
     shown = trim_path(segments, first.back if first else 0.0, last.back if last else 0.0)
     path = QPainterPath(QPointF(*shown[0][0]))
@@ -223,9 +224,9 @@ class _FolicaShapeItem(QGraphicsItem):
             pad = max(2.0, item.stroke.width_pt * PT_TO_MM * 4.5 + 1.0)
             return QRectF(min(x1, x2) - pad, min(y1, y2) - pad, abs(x2 - x1) + 2.0 * pad, abs(y2 - y1) + 2.0 * pad)
         if isinstance(item, Curve):
-            wide = item.stroke.width_pt * PT_TO_MM
+            wide = item.stroke.width_pt * PT_TO_MM if item.stroke is not None else 0.0
             pad = max(2.0, wide * 4.5 + 1.0) if any(heads_for(item, math.inf)) else max(1.0, wide)
-            rect = curve_bounds(item.points, item.closed)
+            rect = curve_bounds(item.points, item.closed, item.handles)
             return QRectF(rect.x, rect.y, rect.w, rect.h).adjusted(-pad, -pad, pad, pad)
         rect = visible_rect(item) if isinstance(item, Picture) else item_bounds(
             item,
@@ -318,10 +319,11 @@ def _point_to_segment_distance(px: float, py: float, x1: float, y1: float, x2: f
 
 
 def _hit_curve(item: Curve, px: float, py: float, tolerance_mm: float) -> bool:
-    if item.closed and item.fill is not None and make_catmull_rom_path(item.points, item.closed).contains(QPointF(px, py)):
+    if item.closed and item.fill is not None and make_curve_path(item.points, item.closed, item.handles).contains(QPointF(px, py)):
         return True
-    hit = curve_nearest_point(item.points, item.closed, (px, py))
-    return hit is not None and hit[3] <= tolerance_mm
+    hit = curve_nearest_point(item.points, item.closed, (px, py), item.handles)
+    half = item.stroke.width_pt * PT_TO_MM * 0.5 if item.stroke is not None else 0.0
+    return hit is not None and hit[3] <= max(tolerance_mm, half)
 
 
 def hit_test_item(
@@ -350,6 +352,6 @@ def hit_test_item(
             (x1, y1), (x2, y2) = arrow_endpoints(item, items_by_id)
             if _point_to_segment_distance(px, py, x1, y1, x2, y2) <= max(tolerance_mm, item.stroke.width_pt * PT_TO_MM * 0.5):
                 return item
-        elif isinstance(item, Curve) and _hit_curve(item, px, py, max(tolerance_mm, item.stroke.width_pt * PT_TO_MM * 0.5)):
+        elif isinstance(item, Curve) and _hit_curve(item, px, py, tolerance_mm):
             return item
     return None

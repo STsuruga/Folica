@@ -17,7 +17,7 @@ from folica import __version__
 from folica.model import document as dm
 from folica.model.renders import KeptRender
 
-FORMAT_VERSION = 7  # 2 は、グラフの最後の絵(renders/)が入ったもの。3 は、データを抜いたグラフがあるもの。
+FORMAT_VERSION = 8  # 2 は、グラフの最後の絵(renders/)が入ったもの。3 は、データを抜いたグラフがあるもの。
 # 4 は、同期を切ったグラフがあるもの。5 は、画像があるもの。6 は、シートが2枚以上のタブがあるもの。書くときは、要る番号だけを使う
 MAX_UNCOMPRESSED_BYTES = 2 * 1024 * 1024 * 1024  # 2 GB
 _READ_CHUNK_SIZE = 1024 * 1024
@@ -150,6 +150,8 @@ def _looks_to_dict(item: dm.Box | dm.Arrow | dm.Curve) -> dict[str, Any]:
             found[key] = {"shape": head.shape, "size": head.size}
     if isinstance(item, dm.Curve) and (item.head_start or item.head_end):
         found.update(head_start=item.head_start, head_end=item.head_end)
+    if isinstance(item, dm.Curve) and item.handles is not None:
+        found["handles"] = [list(h) for h in item.handles]
     return found
 
 
@@ -175,7 +177,7 @@ def _item_to_dict(item: dm.Item, images: dict[dm.ImageFile, int]) -> dict[str, A
         base.update(_looks_to_dict(item))
     elif isinstance(item, dm.Curve):
         base.update(type="curve", points=[[px, py] for px, py in item.points], closed=item.closed,
-                    fill=item.fill, stroke=_stroke_to_dict(item.stroke))
+                    fill=item.fill, stroke=_stroke_to_dict(item.stroke) if item.stroke is not None else None)
         base.update(_looks_to_dict(item))
     else:
         raise StorageError(f"要素「{item.name}」({item.id})は保存に対応していない種類です。")
@@ -208,6 +210,8 @@ def _document_to_dict(doc: dm.Document, renders: Sequence[KeptRender], images: d
         root["format"] = 6
     if any(_looks_to_dict(i) for p in doc.pages for i in p.items if isinstance(i, (dm.Box, dm.Arrow, dm.Curve))):
         root["format"] = 7
+    if any(isinstance(i, dm.Curve) and (i.handles is not None or i.stroke is None) for p in doc.pages for i in p.items):
+        root["format"] = 8
     return root
 
 
@@ -286,6 +290,9 @@ def _parse_looks(obj: dict[str, Any], label: str) -> dict[str, Any]:
         found["corners"] = tuple(_as_float(v, f"{label}の角の丸み") for v in _as_list(obj["corners"], f"{label}の角の丸み"))
     if "sides" in obj:
         found["sides"] = _as_int(obj["sides"], f"{label}の角の数")
+    if "handles" in obj:
+        what = f"{label}の方向線"
+        found["handles"] = tuple(tuple(_as_float(v, what) for v in _as_list(h, what)) for h in _as_list(obj["handles"], what))
     for key in ("start_head", "end_head"):
         if key in obj:
             raw = _as_dict(obj[key], f"{label}の矢じり")
@@ -351,7 +358,8 @@ def _parse_item(raw: object, page_label: str, idx: int, images: Sequence[dm.Imag
             points.append((px, py))
         return dm.Curve(
             **common, points=tuple(points), closed=_req_bool(obj, "closed", label, "閉じる指定"),
-            fill=_req_opt_str(obj, "fill", label, "塗り色"), stroke=_parse_stroke(_require_key(obj, "stroke", label), label),
+            fill=_req_opt_str(obj, "fill", label, "塗り色"),
+            stroke=None if _require_key(obj, "stroke", label) is None else _parse_stroke(obj["stroke"], label),
             **_parse_looks(obj, label),
         )
     raise StorageError(f"ファイル内の{label}に未知の種類「{item_type}」が含まれています。新しい版の Folica が必要かもしれません。")

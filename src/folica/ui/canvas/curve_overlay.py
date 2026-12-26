@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QGraphicsEllipseItem, QGraphicsItem, QGraphicsPath
 
 from folica.model.document import Curve, Id, Item, Stroke
 from folica.model.geometry import PT_TO_MM, Point
-from folica.ui.canvas.items import make_catmull_rom_path
+from folica.ui.canvas.items import make_curve_path
 
 CURVE_POINT_SIZE_PX = 7.0
 CURVE_POINT_HIT_RADIUS_PX = 8.0
@@ -135,14 +135,14 @@ class CurveOverlayPart:
 
         # 次の線の薄い予告(閉じるときは閉じた形、それ以外は次の点までつないだ形)
         if self.draft_close_hint and len(self.draft_points) >= 3:
-            preview_path = make_catmull_rom_path(self.draft_points, closed=True)
+            preview_path = make_curve_path(self.draft_points, closed=True)
             preview_item = QGraphicsPathItem(preview_path)
             preview_item.setPen(_stroke_pen(self.draft_stroke, alpha=110))
             preview_item.setBrush(no_brush)
             add_item(preview_item, z_value)
         elif self.draft_cursor is not None:
             preview_pts = (*self.draft_points, self.draft_cursor)
-            preview_path = make_catmull_rom_path(preview_pts, closed=False)
+            preview_path = make_curve_path(preview_pts, closed=False)
             preview_item = QGraphicsPathItem(preview_path)
             preview_item.setPen(_stroke_pen(self.draft_stroke, alpha=110))
             preview_item.setBrush(no_brush)
@@ -150,7 +150,7 @@ class CurveOverlayPart:
 
         # すでに置いた点同士を結ぶ確定済みの線
         if len(self.draft_points) >= 2:
-            solid_item = QGraphicsPathItem(make_catmull_rom_path(self.draft_points, closed=False))
+            solid_item = QGraphicsPathItem(make_curve_path(self.draft_points, closed=False))
             solid_item.setPen(_stroke_pen(self.draft_stroke, alpha=255))
             solid_item.setBrush(no_brush)
             add_item(solid_item, z_value + 0.5)

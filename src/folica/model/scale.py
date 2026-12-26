@@ -28,7 +28,8 @@ def scaled(
         (x1, y1), (x2, y2) = at(item.x1, item.y1), at(item.x2, item.y2)
         return replace(item, x1=x1, y1=y1, x2=x2, y2=y2, stroke=line(item.stroke))
     if isinstance(item, Curve):
-        return replace(item, points=tuple(at(*p) for p in item.points), stroke=line(item.stroke))
+        handles = None if item.handles is None else tuple(tuple(v * factor for v in h) for h in item.handles)
+        return replace(item, points=tuple(at(*p) for p in item.points), handles=handles, stroke=line(item.stroke))
     if isinstance(item, Text):
         if looks:
             x, y = at(item.x, item.y)

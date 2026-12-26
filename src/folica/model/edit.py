@@ -331,6 +331,30 @@ def delete_items(doc: Document, page_id: Id, item_ids: Iterable[Id]) -> Document
     return _replace_page_at(doc, idx, replace(page, items=final_items))
 
 
+def free_shape(doc: Document, page_id: Id, curve: Curve, text: Text | None) -> Document:
+    """同じ番号の図形を、自由な形に替える。
+
+    自由な形には、中の文字もつながる矢印も持たせられない。文字は別の文字 text として、すぐ手前に置き、
+    矢印は今の位置に残してつながりだけを外す。
+    """
+    idx = _find_page_index(doc, page_id)
+    page = doc.pages[idx]
+    by_id = {item.id: item for item in page.items}
+    if not isinstance(by_id.get(curve.id), Box):
+        raise KeyError(f"図形「{curve.id}」がシート内に見つかりません。")
+    items: list[Item] = []
+    for item in page.items:
+        if item.id == curve.id:
+            items += [curve] if text is None else [curve, text]
+        elif isinstance(item, Arrow) and curve.id in (item.from_id, item.to_id):
+            items.append(replace(
+                _freeze_arrow_ends(item, by_id),
+                from_id=None if item.from_id == curve.id else item.from_id, to_id=None if item.to_id == curve.id else item.to_id))
+        else:
+            items.append(item)
+    return _replace_page_at(doc, idx, replace(page, items=tuple(items)))
+
+
 def group_items(doc: Document, page_id: Id, item_ids: Iterable[Id], *, group_id: Id | None = None) -> Document:
     """指定要素(および属していた既存まとまりの全要素)を 1 つのまとまりに統合する。"""
     idx = _find_page_index(doc, page_id)

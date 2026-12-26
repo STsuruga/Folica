@@ -5,7 +5,7 @@ from folica.ui.canvas.items import (
     build_page_item_graphics,
     create_item_graphics,
     hit_test_item,
-    make_catmull_rom_path,
+    make_curve_path,
     measure_text_size_mm,
 )
 from folica.ui.canvas.overlay import CanvasOverlay
@@ -29,7 +29,7 @@ __all__ = [
     "build_page_item_graphics",
     "create_item_graphics",
     "hit_test_item",
-    "make_catmull_rom_path",
+    "make_curve_path",
     "make_rich_text_font",
     "measure_text_size_mm",
 ]

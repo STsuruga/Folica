@@ -94,12 +94,12 @@ def curve_shape(item: Curve, shape_id: int, book: FontBook) -> Shape:
     writer = ShapeWriter(0.0, 0.0, shape_id - 1, book)
     writer.path(PathPart(item.name or "曲線", (path,), fill, _line(item.stroke)))
     box = bounds(polygon(path))
-    return Shape(writer.shapes[0], box, _grown(box, item.stroke.width_pt / 2))
+    return Shape(writer.shapes[0], box, _grown(box, item.stroke.width_pt / 2 if item.stroke else 0.0))
 
 
 def curve_segments(item: Curve) -> tuple[tuple[parts.Point, ...], ...]:
     """画面と同じ曲線を、pt で。"""
-    found = geometry.curve_segments(item.points, item.closed)
+    found = geometry.curve_segments(item.points, item.closed, item.handles)
     return tuple(tuple((x * PT, y * PT) for x, y in segment[1:]) for segment in found)
 
 
