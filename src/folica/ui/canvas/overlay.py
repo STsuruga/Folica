@@ -23,6 +23,7 @@ from folica.model.geometry import HandleName, Point, Rect, graph_frame, item_bou
 from folica.model.layers import is_item_locked_for_edit
 from folica.model.scale import group_rect, resizable_group
 from folica.model.snap_points import GapMark, PointMark
+from folica.ui.canvas import many_selected
 from folica.ui.canvas.arrow_overlay import ArrowHandleName, ArrowOverlayPart
 from folica.ui.canvas.corner_overlay import CornerOverlayPart
 from folica.ui.canvas.curve_overlay import CurveOverlayPart, HandleKey
@@ -469,13 +470,21 @@ class CanvasOverlay:
         frame_pen = mark_pen(GUIDE_COLOR, dash=True)
         no_brush = QBrush(Qt.BrushStyle.NoBrush)
 
+        units = {i.group if i.group is not None and not self._direct_mode else i.id for i in self._selected_items}
+        many = len(units) > 1
+        shapes: list[Item] = []
+        points: list[Point] = []
         grouped: dict[Id, list[Item]] = {}
         for item in self._selected_items:
             if item.group is not None and not self._direct_mode:
                 grouped.setdefault(item.group, []).append(item)
+            elif many and many_selected.follows_shape(item):
+                shapes.append(item)
+                points += many_selected.points_on(item, self._items_by_id)
             else:
                 bounds = item_bounds(item, items_by_id=self._items_by_id, text_sizes=self._text_sizes)
                 self._add_rect(bounds, sel_pen, no_brush, OVERLAY_Z_BASE)
+                points += many_selected.corners(bounds)
             if isinstance(item, Graph) and self._graph_frames:
                 frame = graph_frame(item, self._graph_frames.get(item.id))
                 if frame is not None:
@@ -484,6 +493,9 @@ class CanvasOverlay:
         for members in grouped.values():
             u_bounds = selection_bounds(members, items_by_id=self._items_by_id, text_sizes=self._text_sizes)
             self._add_rect(u_bounds, sel_pen, no_brush, OVERLAY_Z_BASE)
+            points += many_selected.corners(u_bounds)
+        if many:
+            many_selected.build(shapes, points, self._items_by_id, self._px_per_mm, self._add, OVERLAY_Z_BASE + 16.0)
 
         whole = resizable_group(self._page, self._selected_ids()) if self._page is not None and not self._direct_mode else ()
         group = group_rect(self._page, whole, self._text_sizes) if whole and self._page is not None else None
