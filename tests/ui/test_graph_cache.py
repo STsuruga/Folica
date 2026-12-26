@@ -82,7 +82,7 @@ def test_cache_key_reads_each_project_only_once(monkeypatch) -> None:
     """1手ごとに全部のグラフの中身を読み直すと、大きなファイルで画面が止まる。"""
     calls: list[int] = []
     real = hashlib.sha256
-    monkeypatch.setattr("folica.ui.graph_cache.hashlib.sha256", lambda data: (calls.append(len(data)), real(data))[1])
+    monkeypatch.setattr("folica.model.renders.hashlib.sha256", lambda data: (calls.append(len(data)), real(data))[1])
 
     def key(project: Project, width: float):
         return make_cache_key(RenderRequest(item_id="g", project=project, width=width, height=50.0, font_pt=8.0, font=None))

@@ -30,6 +30,7 @@ class RenderResult:
     pdf: bytes | None
     frames: tuple[tuple[float, float, float, float], ...]
     notice: str | None = None  # 絵は出たが、使う人に知らせること
+    graphica: str = ""  # 描いた Graphica の版
 
 
 class GraphRenderer(QObject):
@@ -37,6 +38,7 @@ class GraphRenderer(QObject):
 
     rendered = Signal(object)  # RenderResult
     failed = Signal(object, str)  # RenderRequest, 理由
+    pdf_ready = Signal(object, bytes)  # RenderRequest, PDF
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -44,6 +46,9 @@ class GraphRenderer(QObject):
     def request(self, request: RenderRequest) -> None:
         """描画を依頼してすぐ戻る。終わったら rendered または failed を送る。"""
         raise NotImplementedError
+
+    def request_pdf(self, request: RenderRequest) -> None:
+        """手の空いたときに PDF を作ってもらう。できたら pdf_ready。できないときは何も送らない(絵は出ているため)。"""
 
     def close(self) -> None:
         """窓を閉じるときに呼ぶ。裏で動かしているものがあれば止める。"""

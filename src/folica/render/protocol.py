@@ -26,6 +26,7 @@ class Hello:
     major: int
     token: str
     features: frozenset[str]
+    graphica: str = ""
 
 
 @dataclass(frozen=True)
@@ -97,7 +98,8 @@ def parse_line(line: bytes) -> Message | None:
         features = raw.get("features", [])
         if not isinstance(features, list):
             raise ProtocolError("features の形が違います")
-        return Hello(_whole(version[0], "protocol"), _text(raw.get("token"), "token"), frozenset(f for f in features if isinstance(f, str)))
+        names = frozenset(f for f in features if isinstance(f, str))
+        return Hello(_whole(version[0], "protocol"), _text(raw.get("token"), "token"), names, _text(raw.get("graphica", ""), "graphica"))
     if kind == "rendered":
         frames = raw.get("frames_mm")
         if not isinstance(frames, list):

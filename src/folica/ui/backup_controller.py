@@ -13,7 +13,7 @@ from PySide6.QtCore import QLockFile, QObject, QStandardPaths, QTimer
 from folica.model.backup import Backup, Origin, clean_leftovers, list_backups, remove_backup, write_backup
 from folica.model.document import Document, default_document
 from folica.model.edit import replace_page
-from folica.model.storage import StorageError, load_document
+from folica.model.storage import StorageError, load_document, load_with_renders
 from folica.ui.backup_dialog import BackupDialog, Choice
 
 if TYPE_CHECKING:
@@ -173,14 +173,14 @@ class BackupController(QObject):
         except StorageError as exc:
             window._show_error("図を戻せません", str(exc))
             return False
-        base, path = default_document(), None
+        base, path, renders = default_document(), None, ()
         origin = backup.origin
         if origin is not None and origin.is_unchanged():
             try:
-                base, path = load_document(origin.path), origin.path
+                (base, renders), path = load_with_renders(origin.path), origin.path
             except StorageError:
                 pass
-        window._replace_document(base, path)
+        window._replace_document(base, path, renders)
         # 戻した控えを、この窓のものとして引き継ぐ。書き直すまでの間に落ちても、また戻せる
         self._line.submit(remove_backup, self._folder, self._id)
         self._release()

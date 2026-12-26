@@ -19,6 +19,7 @@ from folica.model.edit import (
 )
 from folica.model.history import History
 from folica.model.layers import delete_unlocked_visible_items, duplicate_visible_items, expand_move_ids
+from folica.model.renders import KeptRender
 from folica.render.base import GraphRenderer
 from folica.render.fake import FakeRenderer
 
@@ -275,11 +276,11 @@ class MainWindow(_W.QMainWindow):
         self._on_zoom_changed(self.canvas_view.zoom_factor)
         self._on_selection_changed(self.canvas_view.selected_ids)
 
-    def _replace_document(self, doc: Document, path: Path | None) -> None:
+    def _replace_document(self, doc: Document, path: Path | None, renders: tuple[KeptRender, ...] = ()) -> None:
         self.canvas_view.clear_selection()
         self.history.reset(doc, mark_saved=True)
         self.current_file, self._current_page_id = path, doc.pages[0].id
-        self.graph_controller.reset()
+        self.graph_controller.reset(renders)
         self._sync_document_ui(fit=True)
         self.backup.file_changed()
         self.document_changed.emit(self.history.current)
@@ -395,7 +396,9 @@ class MainWindow(_W.QMainWindow):
         if not self.finish_editing():
             self.show_toast("まだ保存していません。入れた数を直してから、もう一度保存してください")
             return False
-        if (saved := file_ops.save_with_feedback(self, self.history.current, path, self.current_file, self._show_error)) is None:
+        doc = self.history.current
+        kept = self.graph_controller.kept_for(doc)
+        if (saved := file_ops.save_with_feedback(self, doc, path, self.current_file, self._show_error, kept)) is None:
             return False
         self.current_file = saved
         self.history.mark_saved()

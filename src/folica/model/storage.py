@@ -5,19 +5,23 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import tempfile
 import zipfile
 import zlib
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 from folica import __version__
 from folica.model import document as dm
+from folica.model.renders import KeptRender
 
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2  # 2 は、グラフの最後の絵(renders/)が入ったもの。絵が無ければ 1 で書く
 MAX_UNCOMPRESSED_BYTES = 2 * 1024 * 1024 * 1024  # 2 GB
 _READ_CHUNK_SIZE = 1024 * 1024
 _META_ENTRY, _PROJECTS_PREFIX, _PROJECT_SUFFIX = "folica.json", "projects/", ".gra"
+_RENDER_ENTRY = re.compile(r"renders/[0-9]{1,6}\.(png|pdf)")
 _CORRUPT_HINT = "ファイルが壊れていないか確認してください。"
 
 
@@ -132,7 +136,7 @@ def _item_to_dict(item: dm.Item) -> dict[str, Any]:
     return base
 
 
-def _document_to_dict(doc: dm.Document) -> dict[str, Any]:
+def _document_to_dict(doc: dm.Document, renders: Sequence[KeptRender]) -> dict[str, Any]:
     pages = [
         {"id": p.id, "name": p.name, "kind": p.kind, "width": p.width, "height": p.height, "items": [_item_to_dict(i) for i in p.items]}
         for p in doc.pages
@@ -141,7 +145,23 @@ def _document_to_dict(doc: dm.Document) -> dict[str, Any]:
         {"id": pr.id, "file": f"{_PROJECTS_PREFIX}{pr.id}{_PROJECT_SUFFIX}", "file_name": pr.file_name}
         for pr in doc.projects.values()
     ]
-    return {"format": FORMAT_VERSION, "app": __version__, "pages": pages, "projects": projects}
+    root: dict[str, Any] = {"format": 1, "app": __version__, "pages": pages, "projects": projects}
+    if renders:
+        root["format"] = FORMAT_VERSION
+        root["renders"] = [render.to_dict() for render in renders]
+    return root
+
+
+def _renders_that_fit(doc: dm.Document, renders: Sequence[KeptRender]) -> tuple[KeptRender, ...]:
+    """絵を入れたせいで大きすぎて保存できない、ということが無いように、入る分だけ入れる。"""
+    room = MAX_UNCOMPRESSED_BYTES * 9 // 10 - sum(len(p.data) for p in doc.projects.values())
+    fitting: list[KeptRender] = []
+    for render in renders:
+        room -= len(render.image) + len(render.pdf or b"")
+        if room < 0:
+            break
+        fitting.append(render)
+    return tuple(fitting)
 
 
 def _parse_stroke(raw: object, label: str) -> dm.Stroke:
@@ -234,7 +254,7 @@ def _validate_entry_name(name: str) -> None:
         raise StorageError(f"ファイル内に許可されていないパス（{name}）が含まれています。安全のため開けませんでした。")
     if any(ord(ch) < 32 or ord(ch) == 127 for ch in name):
         raise StorageError("ファイル内に不正な文字を含む名前があります。安全のため開けませんでした。")
-    if name == _META_ENTRY:
+    if name == _META_ENTRY or _RENDER_ENTRY.fullmatch(name):
         return
     if name.startswith(_PROJECTS_PREFIX) and name.endswith(_PROJECT_SUFFIX):
         proj_id = name[len(_PROJECTS_PREFIX) : -len(_PROJECT_SUFFIX)]
@@ -294,7 +314,7 @@ def _cleanup_temp(tmp_file: Any, tmp_path: Path | None) -> None:
             pass
 
 
-def save_document(doc: dm.Document, path: Path | str) -> None:
+def save_document(doc: dm.Document, path: Path | str, renders: Sequence[KeptRender] = ()) -> None:
     """Document を一時ファイルへ保存・検証してから対象ファイルと安全に置き換える。"""
     try:
         dm.validate_document(doc)
@@ -307,18 +327,23 @@ def save_document(doc: dm.Document, path: Path | str) -> None:
     tmp_file = None
     try:
         # 片割れの文字(貼り付けで紛れ込む)が 1 つあるだけで保存できなくならないよう、ASCII で書く。
-        payload = json.dumps(_document_to_dict(doc), ensure_ascii=True, allow_nan=False).encode("ascii")
+        renders = _renders_that_fit(doc, renders)
+        payload = json.dumps(_document_to_dict(doc, renders), ensure_ascii=True, allow_nan=False).encode("ascii")
         tmp_file = tempfile.NamedTemporaryFile(mode="wb", dir=target.parent, prefix=".folica-tmp-", suffix=".tmp", delete=False)
         tmp_path = Path(tmp_file.name)
         with zipfile.ZipFile(tmp_file, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
             zf.writestr(_META_ENTRY, payload)
             for proj in doc.projects.values():
                 zf.writestr(f"{_PROJECTS_PREFIX}{proj.id}{_PROJECT_SUFFIX}", proj.data)
+            for index, render in enumerate(renders):
+                zf.writestr(f"renders/{index}.png", render.image, compress_type=zipfile.ZIP_STORED)
+                if render.pdf is not None:
+                    zf.writestr(f"renders/{index}.pdf", render.pdf, compress_type=zipfile.ZIP_STORED)
         tmp_file.flush()
         os.fsync(tmp_file.fileno())
         tmp_file.close()
         tmp_file = None
-        if load_document(tmp_path) != doc:
+        if load_with_renders(tmp_path) != (doc, renders):
             raise StorageError("保存後の確認で元のデータと一致しませんでした。元のファイルは変更していません。")
         os.replace(tmp_path, target)
         tmp_path = None
@@ -334,6 +359,11 @@ def save_document(doc: dm.Document, path: Path | str) -> None:
 
 def load_document(path: Path | str) -> dm.Document:
     """Folica ファイル(.folica)を検証しながら読み込み、Document を返す。失敗は必ず StorageError になる。"""
+    return load_with_renders(path)[0]
+
+
+def load_with_renders(path: Path | str) -> tuple[dm.Document, tuple[KeptRender, ...]]:
+    """load_document に、グラフの最後の絵も付けて返す。壊れた絵は、無いものとして扱う。"""
     try:
         return _load_document(Path(path))
     except StorageError:
@@ -342,7 +372,23 @@ def load_document(path: Path | str) -> dm.Document:
         raise StorageError(f"ファイルを読み取れませんでした。{_CORRUPT_HINT}") from exc
 
 
-def _load_document(target: Path) -> dm.Document:
+def _read_renders(zf: zipfile.ZipFile, raw: Any, infos: dict[str, zipfile.ZipInfo], consumed: list[int]) -> tuple[KeptRender, ...]:
+    found: list[KeptRender] = []
+    for index, entry in enumerate(raw if isinstance(raw, list) else ()):
+        image_info, pdf_info = infos.get(f"renders/{index}.png"), infos.get(f"renders/{index}.pdf")
+        if image_info is None:
+            continue
+        try:
+            image = _read_entry_bytes(zf, image_info, consumed)
+            pdf = _read_entry_bytes(zf, pdf_info, consumed) if pdf_info is not None else None
+        except StorageError:
+            continue
+        if (render := KeptRender.from_dict(entry, image, pdf)) is not None:
+            found.append(render)
+    return tuple(found)
+
+
+def _load_document(target: Path) -> tuple[dm.Document, tuple[KeptRender, ...]]:
     if not target.is_file():
         raise StorageError("指定されたファイルが見つかりません。ファイルの場所を確認してください。")
     try:
@@ -350,7 +396,8 @@ def _load_document(target: Path) -> dm.Document:
     except (zipfile.BadZipFile, zipfile.LargeZipFile, OSError) as exc:
         raise StorageError("ファイルを開けませんでした。壊れているか、Folica の形式ではない可能性があります。") from exc
     with zf:
-        meta_info, project_infos = _validate_and_index_zip(zf)
+        meta_info, infos = _validate_and_index_zip(zf)
+        project_infos = {name: info for name, info in infos.items() if name.startswith(_PROJECTS_PREFIX)}
         consumed = [0]
         raw_meta = _read_entry_bytes(zf, meta_info, consumed)
         try:
@@ -402,9 +449,10 @@ def _load_document(target: Path) -> dm.Document:
                 width=_req_float(pg_obj, "width", pg_label, "幅"), height=_req_float(pg_obj, "height", pg_label, "高さ"),
                 kind=_req_str(pg_obj, "kind", pg_label, "種類"), items=items,  # type: ignore[arg-type]
             ))
+        renders = _read_renders(zf, root.get("renders"), infos, consumed)
     doc = dm.Document(pages=tuple(pages), projects=projects)
     try:
         dm.validate_document(doc)
     except ValueError as exc:
         raise StorageError(f"ファイルの内容に不備があるため開けませんでした: {exc}") from exc
-    return doc
+    return doc, renders

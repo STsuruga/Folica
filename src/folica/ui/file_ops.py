@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Literal
 
 from PySide6.QtWidgets import QFileDialog, QMessageBox, QWidget
 
 from folica.model.document import Document
-from folica.model.storage import StorageError, load_document, save_document
+from folica.model.renders import KeptRender
+from folica.model.storage import StorageError, load_with_renders, save_document
 
 FILE_FILTER = "Folica ファイル (*.folica);;すべてのファイル (*.*)"
 UnsavedChoice = Literal["save", "discard", "cancel"]
@@ -74,13 +75,14 @@ def load_with_feedback(
     parent: QWidget,
     path: Path | str | None,
     on_error: Callable[[str, str], None],
-) -> tuple[Document, Path] | None:
+) -> tuple[Document, Path, tuple[KeptRender, ...]] | None:
     """ファイルを読み込み、失敗時は on_error に理由を渡して None を返す。"""
     target = Path(path) if path is not None else choose_open_path(parent)
     if target is None:
         return None
     try:
-        return load_document(target), target
+        doc, renders = load_with_renders(target)
+        return doc, target, renders
     except StorageError as exc:
         on_error("ファイルを開けません", str(exc))
         return None
@@ -92,13 +94,14 @@ def save_with_feedback(
     path: Path | str | None,
     current_file: Path | None,
     on_error: Callable[[str, str], None],
+    renders: Sequence[KeptRender] = (),
 ) -> Path | None:
     """ファイルを保存し、失敗時は on_error に理由を渡して None を返す。"""
     target = Path(path) if path is not None else choose_save_path(parent, current_file)
     if target is None:
         return None
     try:
-        save_document(doc, target)
+        save_document(doc, target, renders)
     except StorageError as exc:
         on_error("保存できませんでした", str(exc))
         return None

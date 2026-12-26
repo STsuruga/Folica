@@ -175,7 +175,7 @@ def test_atomic_save_preserves_existing_file_on_verify_mismatch_or_error(tmp_pat
     save_document(original_doc, target)
     original_bytes = target.read_bytes()
 
-    monkeypatch.setattr(storage, "load_document", lambda _p: original_doc)
+    monkeypatch.setattr(storage, "load_with_renders", lambda _p: (original_doc, ()))
     with pytest.raises(StorageError, match="一致しませんでした"):
         save_document(_all_types_document(), target)
     assert target.read_bytes() == original_bytes
@@ -184,7 +184,7 @@ def test_atomic_save_preserves_existing_file_on_verify_mismatch_or_error(tmp_pat
     def boom(_p):
         raise StorageError("verify failed")
 
-    monkeypatch.setattr(storage, "load_document", boom)
+    monkeypatch.setattr(storage, "load_with_renders", boom)
     with pytest.raises(StorageError, match="verify failed"):
         save_document(_all_types_document(), target)
     assert target.read_bytes() == original_bytes
@@ -211,7 +211,7 @@ def test_atomic_save_preserves_existing_file_on_replace_failure(tmp_path: Path, 
 def test_rejects_future_format_version(tmp_path: Path) -> None:
     target = tmp_path / "future.folica"
     meta = _valid_meta_dict()
-    meta["format"] = 2
+    meta["format"] = storage.FORMAT_VERSION + 1
     _write_zip(target, {"folica.json": json.dumps(meta).encode("utf-8")})
     raw_before = target.read_bytes()
 
