@@ -117,10 +117,6 @@ QFrame#toolRail, QScrollArea#toolRailScroll, QWidget#toolRailContent {{ backgrou
 QAbstractScrollArea::corner {{ background: transparent; border: none; }}
 QFrame#centerArea {{ background-color: {p.bg}; border: none; }}
 
-QLabel#logoBadge {{
-    background-color: {p.accent}; color: {p.on_accent};
-    border-radius: 6px; font-size: 10pt; font-weight: 700;
-}}
 QLabel#appTitle {{ background: transparent; color: {p.text}; font-size: 10pt; font-weight: 700; }}
 QLabel#fileNameLabel {{ background: transparent; color: {p.sub}; font-size: 9.5pt; }}
 QLabel#toolGroupTitle {{ background: transparent; color: {p.muted}; font-size: 8pt; }}

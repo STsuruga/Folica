@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from folica.ui.header import LogoBadge
 from folica.ui.main_window import MainWindow
 from folica.ui.tools import TOOL_CLASSES, CanvasTool
 
@@ -108,6 +109,16 @@ def test_header_buttons_are_not_clipped_or_overlapping(qapp) -> None:
         for name_b, (bx1, by1, bx2, by2) in rects[i + 1 :]:
             overlap = ax1 < bx2 and bx1 < ax2 and ay1 < by2 and by1 < ay2
             assert not overlap, f"ヘッダーボタンが重なっています: {name_a} と {name_b}"
+
+
+def test_header_shows_the_app_icon_in_both_themes(qapp) -> None:
+    for theme in ("light", "dark"):
+        window = _make_shown_window(theme)
+        logo = window.findChild(LogoBadge)
+        image = logo.grab().toImage()
+        colors = {image.pixelColor(x, y).name() for x in range(image.width()) for y in range(image.height())}
+        assert {"#0f4c5c", "#ffffff", "#f2b134"} <= colors, theme
+        window.close()
 
 
 def test_tool_rail_buttons_are_not_clipped(qapp) -> None:

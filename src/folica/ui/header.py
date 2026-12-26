@@ -3,10 +3,25 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtGui import QIcon, QPainter
 from PySide6.QtWidgets import QAbstractButton, QFrame, QHBoxLayout, QLabel, QPushButton, QToolButton, QWidget
 
-from .icons import load_icon
+from .icons import APP_ICON, load_icon
 from .theme import ThemePalette
+
+
+class LogoBadge(QWidget):
+    """アプリのアイコンと同じ印。描くたびに、画面の倍率に合う大きさの絵を選ぶ。"""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setFixedSize(26, 26)
+        self._icon = QIcon(str(APP_ICON))
+
+    def paintEvent(self, _event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        self._icon.paint(painter, self.rect().adjusted(1, 1, -1, -1))  # 24 は、マス目に合わせた絵がある大きさ
 
 
 class HeaderBar(QFrame):
@@ -34,9 +49,7 @@ class HeaderBar(QFrame):
 
         self.menu_button = self._icon_button("menu-2", "メニュー", self.menu_clicked.emit, name="menuButton")
         layout.addWidget(self.menu_button)
-        logo = QLabel("F", objectName="logoBadge", alignment=Qt.AlignmentFlag.AlignCenter)
-        logo.setFixedSize(26, 26)
-        layout.addWidget(logo)
+        layout.addWidget(LogoBadge())
         layout.addWidget(QLabel("Folica", objectName="appTitle"))
         layout.addSpacing(12)
 

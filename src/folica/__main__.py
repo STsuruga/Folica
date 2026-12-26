@@ -1,7 +1,6 @@
 """Folica の起動入口。"""
 
 import sys
-from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QIcon
@@ -13,11 +12,11 @@ from folica.render.locate import find_graphica
 from folica.self_check import FLAG, run
 from folica.ui.backup_controller import default_backup_folder
 from folica.ui.graph_edit_controller import default_editing_folder
+from folica.ui.icons import APP_ICON
 from folica.ui.main_window import MainWindow
 from folica.ui.parts_controller import default_parts_folder
 from folica.ui.theme import apply_theme
 
-ICON = Path(__file__).resolve().parent / "assets" / "folica.ico"
 RUNNING_NAME = "Folica-Running"  # インストーラー(packaging/folica.iss)と同じ名前
 
 
@@ -41,7 +40,7 @@ def main(argv: list[str] | None = None) -> int:
         return receive.run(args[args.index(receive.FLAG) + 1:])
     app = QApplication(args)
     app.setApplicationName("Folica")
-    app.setWindowIcon(QIcon(str(ICON)))
+    app.setWindowIcon(QIcon(str(APP_ICON)))
     apply_theme(app, "light")
     if FLAG in args[1:]:
         return run(app, args[args.index(FLAG) + 1:])

@@ -10,6 +10,7 @@ from PySide6.QtGui import QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 
 ICONS_DIR = Path(__file__).resolve().parent.parent / "assets" / "icons"
+APP_ICON = ICONS_DIR.parent / "folica.ico"
 _DEFAULT_DPRS: tuple[float, ...] = (1.0, 1.5, 2.0)
 _PIXMAP_CACHE: dict[tuple[int, str, str, int, str, float], QPixmap] = {}
 _ICON_CACHE: dict[tuple[int, str, str, int, str, float | None, str | None], QIcon] = {}

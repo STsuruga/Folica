@@ -1,35 +1,38 @@
-"""アプリの印 src/folica/assets/folica.ico を作る。画面の左上の「F」と同じ形と色。"""
+"""アプリの印 src/folica/assets/folica.ico を、scripts/app_icon/ の SVG から作り直す。
+
+小さい大きさは、にじまないようにマス目に合わせた別の絵(folica-16.svg など)から描く。
+exe、窓、インストーラー、.fol ファイルは、どれもこの ico を使う。
+"""
 
 import io
+import os
 import sys
 from pathlib import Path
 
 from PIL import Image
-from PySide6.QtCore import QBuffer, QIODevice, QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QGuiApplication, QImage, QPainter, QPainterPath
+from PySide6.QtCore import QBuffer, QIODevice
+from PySide6.QtGui import QGuiApplication, QImage, QPainter
+from PySide6.QtSvg import QSvgRenderer
 
+SOURCE = Path(__file__).resolve().parent / "app_icon"
 TARGET = Path(__file__).resolve().parents[1] / "src" / "folica" / "assets" / "folica.ico"
 SIZES = (16, 20, 24, 32, 40, 48, 64, 128, 256)
 
 
+def source_for(size: int) -> Path:
+    own = SOURCE / f"folica-{size}.svg"
+    return own if own.exists() else SOURCE / "folica.svg"
+
+
 def draw(size: int) -> Image.Image:
+    renderer = QSvgRenderer(str(source_for(size)))
+    if not renderer.isValid():
+        raise SystemExit(f"SVG を読めません: {source_for(size).name}")
     image = QImage(size, size, QImage.Format.Format_ARGB32)
     image.fill(0)
     painter = QPainter(image)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QColor("#0F4C5C"))
-    painter.drawRoundedRect(QRectF(0, 0, size, size), size * 6 / 26, size * 6 / 26)
-    font = QFont("Segoe UI")
-    font.setBold(True)
-    font.setPixelSize(100)
-    path = QPainterPath()
-    path.addText(QPointF(0, 0), font, "F")
-    box, scale = path.boundingRect(), size * 0.56 / path.boundingRect().height()
-    painter.translate(size / 2, size / 2)
-    painter.scale(scale, scale)
-    painter.translate(-box.center())
-    painter.fillPath(path, QColor("#FFFFFF"))
+    renderer.render(painter)
     painter.end()
     out = QBuffer()
     out.open(QIODevice.OpenModeFlag.WriteOnly)
@@ -38,6 +41,7 @@ def draw(size: int) -> Image.Image:
 
 
 def main() -> int:
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     app = QGuiApplication(sys.argv)  # noqa: F841
     images = [draw(s) for s in SIZES]
     images[-1].save(TARGET, format="ICO", sizes=[(s, s) for s in SIZES], append_images=images[:-1])
