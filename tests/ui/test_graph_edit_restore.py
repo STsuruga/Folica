@@ -921,8 +921,17 @@ def test_scheduled_offer_waits_for_modal_and_pause_and_stops_on_change_or_close(
         def start(self) -> None:
             assert events[-1] == "show"  # 窓が出てから受け取る
 
+    class _FakeUpdates:
+        def start(self) -> None:
+            events.append("updates")
+
+        def run_installer(self) -> None:
+            assert events[-1] == "exec"  # 窓を閉じ終わってから入れ替える
+            events.append("installer")
+
     class _FakeWindow:
         def __init__(self, renderer=None) -> None:
+            self.updates = _FakeUpdates()
             self.backup = _FakeBackup()
             self.graph_edit = _FakeGraphEdit()
             self.graph_controller = _FakeGraphController()
@@ -958,6 +967,7 @@ def test_scheduled_offer_waits_for_modal_and_pause_and_stops_on_change_or_close(
             pass
 
         def exec(self) -> int:
+            events.append("exec")
             return 0
 
     class _FakeTimer:
@@ -983,6 +993,7 @@ def test_scheduled_offer_waits_for_modal_and_pause_and_stops_on_change_or_close(
 
     assert folica_main.main(["folica", str(folica_path)]) == 0
     assert events.index("schedule_backup_offer") < events.index("open_file")
+    assert events[-3:] == ["updates", "exec", "installer"]
 
 
 def test_dialog_place_uses_verified_bytes_and_place_paths_delegates(

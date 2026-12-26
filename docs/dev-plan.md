@@ -95,6 +95,7 @@ src/folica/
     sync_controller.py  inspector/sync_card.py         グラフの同期の画面(F)
     picture_controller.py  image_view.py               画像を置く、切り抜く、消す色を選ぶ(F)
     inspector/picture_cards.py  canvas/picture_item.py  画像の設定と、描き方(F)
+    update_controller.py  update_dialog.py             新しい版の知らせと「今すぐ更新」(中身の読み方は model/update_info.py)
     parts_controller.py  parts_panel.py                部品集の一覧、登録、受け渡し(F)
     canvas/  view.py  items.py  overlay.py  text_layout.py  text_edit.py  text_buffer.py  text_input.py  text_marks.py  text_breaks.py
     text_bar.py  text_bar_controller.py  symbols.py      文字を打つときの小さな帯と、特殊文字

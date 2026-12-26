@@ -21,7 +21,7 @@ a = Analysis(
     # Graphica をソースから動かすために同じ .venv に入れてあるもの。Folica は使わない
     excludes=["matplotlib", "numpy", "scipy", "pandas", "openpyxl", "tkinter", "PIL.ImageTk", "pytest", "setuptools"],
 )
-# QtNetwork のために、PATH にある OpenSSL(Git のものなど)が拾われる。Folica はネットにつながないので外す
+# QtNetwork のために、PATH にある OpenSSL(Git のものなど)が拾われる。更新の確認には Windows の通信の部品を使うので、外す
 a.binaries = [b for b in a.binaries if not re.fullmatch(r"lib(crypto|ssl)-3-x64\.dll", b[0])]
 ours = tuple(str(Path(p).resolve()).lower() for p in (ROOT, sys.prefix, sys.base_prefix))
 strangers = [b[1] for b in a.binaries if not str(Path(b[1]).resolve()).lower().startswith(ours)]

@@ -59,7 +59,10 @@ def main(argv: list[str] | None = None) -> int:
         window.open_file(args[1], prompt_if_dirty=False)
     window.show()
     window.receive.start()
-    return app.exec()
+    window.updates.start()
+    code = app.exec()
+    window.updates.run_installer()
+    return code
 
 
 if __name__ == "__main__":

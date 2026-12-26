@@ -11,6 +11,7 @@ from folica.model.snap_points import SnapKinds
 
 _OWN_STYLES = "sheet/ownStyles"
 _SNAP = "snap/"
+_UPDATE = "update/"
 
 
 def user_settings() -> QSettings:
@@ -36,3 +37,21 @@ def keep_snap_kinds(kinds: SnapKinds) -> None:
     kept = user_settings()
     for f in fields(SnapKinds):
         kept.setValue(_SNAP + f.name, "true" if getattr(kinds, f.name) else "false")
+
+
+def checks_updates() -> bool:
+    """起動したときに、新しい版を確かめるか。"""
+    return str(user_settings().value(_UPDATE + "check", "true")).lower() != "false"
+
+
+def keep_checks_updates(on: bool) -> None:
+    user_settings().setValue(_UPDATE + "check", "true" if on else "false")
+
+
+def update_checked_on() -> str:
+    """最後に確かめた日。"""
+    return str(user_settings().value(_UPDATE + "checkedOn", ""))
+
+
+def keep_update_checked_on(day: str) -> None:
+    user_settings().setValue(_UPDATE + "checkedOn", day)
