@@ -220,12 +220,12 @@ class LayersController(QObject):
         return self._window.apply_document(new_doc, fit=False)
 
     def number_graphs(self) -> bool:
-        """現在ページの表示中グラフへ (a)(b)... の番号を付け直す。"""
+        """現在ページの表示中グラフと画像へ (a)(b)... の番号を付け直す。"""
         if not self._window.finish_editing():
             return False
         new_doc = number_page_graphs(self._window.document, self._window.current_page_id)
         if new_doc is None:
-            self._window.show_toast("グラフを置いてから押してください")
+            self._window.show_toast("グラフか画像を置いてから押してください")
             return False
         changed = self._window.apply_document(new_doc, fit=False)
         if changed:

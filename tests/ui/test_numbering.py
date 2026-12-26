@@ -55,7 +55,7 @@ def test_number_button_warns_without_graphs_and_preserves_existing_numbers(qapp)
     QApplication.processEvents()
 
     assert window.toast_label.isVisible()
-    assert "グラフを置いてから押してください" in window.toast_label.text()
+    assert "グラフか画像を置いてから押してください" in window.toast_label.text()
     assert window.document == before
     assert not window.history.can_undo
 

@@ -1,10 +1,10 @@
-"""ページ内のグラフへ (a)(b)... の番号を自動で付ける計算ロジック(PySide6 に依存しない)。"""
+"""ページ内のグラフと画像へ (a)(b)... の番号を自動で付ける計算ロジック(PySide6 に依存しない)。"""
 
 from __future__ import annotations
 
 from dataclasses import replace
 
-from folica.model.document import Document, Graph, Id, Item, Page, RichText, Run, Text, new_id
+from folica.model.document import Document, Graph, Id, Item, Page, Picture, RichText, Run, Text, new_id
 from folica.model.layers import cleanup_singleton_groups_page
 
 ROW_TOLERANCE_MM = 10.0
@@ -33,20 +33,20 @@ def number_label(index: int) -> str:
     return f"({''.join(reversed(chars))})"
 
 
-def order_graphs_for_numbering(page: Page, *, row_tolerance_mm: float = ROW_TOLERANCE_MM) -> tuple[Graph, ...]:
-    """隠していないグラフを上から行ごとにまとめ、行の中は左から順に並べる。
+def order_graphs_for_numbering(page: Page, *, row_tolerance_mm: float = ROW_TOLERANCE_MM) -> tuple[Graph | Picture, ...]:
+    """隠していないグラフと画像を上から行ごとにまとめ、行の中は左から順に並べる。
 
     各行では「その行の最初のグラフ」の y 座標と比べるため、少しずつ下にずれたグラフが
     連鎖して同じ行に入ることはなく、入力の並び順が変わっても結果は常に一致する。
     """
-    visible = [item for item in page.items if isinstance(item, Graph) and not item.hidden]
+    visible = [item for item in page.items if isinstance(item, (Graph, Picture)) and not item.hidden]
     if not visible:
         return ()
 
     by_top = sorted(visible, key=lambda g: (g.y, g.x, g.id))
-    rows: list[list[Graph]] = []
+    rows: list[list[Graph | Picture]] = []
     row_anchor_y = by_top[0].y
-    current_row: list[Graph] = [by_top[0]]
+    current_row: list[Graph | Picture] = [by_top[0]]
 
     for graph in by_top[1:]:
         if graph.y - row_anchor_y <= row_tolerance_mm + _ROW_EPS:
@@ -57,7 +57,7 @@ def order_graphs_for_numbering(page: Page, *, row_tolerance_mm: float = ROW_TOLE
             current_row = [graph]
     rows.append(current_row)
 
-    ordered: list[Graph] = []
+    ordered: list[Graph | Picture] = []
     for row in rows:
         ordered.extend(sorted(row, key=lambda g: (g.x, g.y, g.id)))
     return tuple(ordered)
@@ -84,9 +84,9 @@ def _same_items_ignoring_number_ids(old_items: tuple[Item, ...], new_items: tupl
 
 
 def number_page_graphs(doc: Document, page_id: Id) -> Document | None:
-    """指定ページの表示中グラフへ番号を付け直した新しい Document を返す。
+    """指定ページの表示中グラフと画像へ番号を付け直した新しい Document を返す。
 
-    - 表示中のグラフが 1 つも無ければ None を返す(既存番号も消さない)。
+    - 表示中のグラフも画像も無ければ None を返す(既存番号も消さない)。
     - このページの number=True の文字を(隠したもの・鍵の掛かったものも含め)全部消してから、
       新しい番号を最前面にまとまりなしで置く。
     - 付けた結果が今と(番号の id 以外)まったく同じなら元の doc をそのまま返す。
