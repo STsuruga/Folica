@@ -86,6 +86,12 @@ class Rect:
         return Rect(self.x + dx, self.y + dy, self.w, self.h)
 
 
+def page_area(page: Page) -> Rect:
+    """余白の内側。余白が無ければ、シート全体。"""
+    m = page.margins
+    return Rect(m.left, m.top, page.width - m.left - m.right, page.height - m.top - m.bottom)
+
+
 def union_rects(rects: Iterable[Rect]) -> Rect:
     """複数の矩形を包む最小の外接矩形を返す。"""
     items = tuple(rects)

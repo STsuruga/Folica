@@ -68,7 +68,6 @@ def action_button(text: str, object_name: str = "") -> QPushButton:
 class BaseSection(QWidget):
     """全セクション共通のシグナル・補助インターフェース。"""
 
-    page_size_committed = Signal(float, float)
     items_update_requested = Signal(dict)
     items_preview_requested = Signal(dict)  # つまみを動かしている間だけの、仮の見た目
     dimension_focus_changed = Signal(str)

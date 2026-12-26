@@ -10,7 +10,7 @@ from typing import Literal
 
 from folica.model.align import SnapGuide
 from folica.model.document import Arrow, Box, Curve, Document, Graph, Id, Item, Page, Picture, Text
-from folica.model.geometry import MIN_ITEM_SIZE_MM, Rect, resize_item, selection_bounds, union_rects
+from folica.model.geometry import MIN_ITEM_SIZE_MM, Rect, page_area, resize_item, selection_bounds, union_rects
 
 AlignOp = Literal["l", "c", "r", "t", "m", "b", "dh", "dv", "sw", "sh"]
 _EPS = 1e-12
@@ -394,7 +394,7 @@ def plan_arrange(
         for unit in units
     ]
     use_page = to_page or len(units) < 2
-    ref = Rect(0.0, 0.0, page.width, page.height) if use_page else unit_rects[0]
+    ref = page_area(page) if use_page else unit_rects[0]
     if op in ("dh", "dv"):
         return _plan_distribute(page, units, unit_rects, horizontal=(op == "dh"), ungrouped=ungrouped)
     if op in ("sw", "sh"):

@@ -6,7 +6,7 @@ import pytest
 from PySide6.QtCore import QBuffer, QEvent, QIODevice, QPoint, QPointF, Qt
 from PySide6.QtGui import QColor, QImage, QMouseEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QLineEdit
 
 from folica.model.document import Arrow, Box, Document, Graph, Page, Project
 from folica.model.geometry import Rect, graph_frame, item_bounds
@@ -368,9 +368,12 @@ def test_shortcuts_and_text_input_focus_protection(qapp) -> None:
 
     # 入力欄にフォーカスがある間は Delete / V / 矢印キーが図形に作用しない
     doc_before = window.document
-    w_in = window.inspector.width_input
+    both = window.selected_ids
+    view.set_selected_ids((copied[0].id,))
+    w_in = window.inspector.findChild(QLineEdit, "itemXInput")
     w_in.setFocus()
     QApplication.processEvents()
+    assert window.focusWidget() is w_in
     QTest.keyClick(w_in, Qt.Key.Key_Delete)
     QTest.keyClick(w_in, Qt.Key.Key_V)
     QTest.keyClick(w_in, Qt.Key.Key_Right)
@@ -379,6 +382,7 @@ def test_shortcuts_and_text_input_focus_protection(qapp) -> None:
 
     # キャンバスへフォーカスを戻して Delete で削除
     view.setFocus()
+    view.set_selected_ids(both)
     QApplication.processEvents()
     QTest.keyClick(view, Qt.Key.Key_Delete)
     assert len(window.current_page.items) == 2

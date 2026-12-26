@@ -8,7 +8,7 @@ import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QLineEdit
 
 from folica.model.document import Box, Project
 from folica.model.edit import add_item, add_project
@@ -185,7 +185,12 @@ def test_close_event_dirty_save_success_cancel_and_failure(qapp, tmp_path: Path,
 
 
 def _type_width(window: MainWindow, text: str) -> None:
-    edit = window.inspector.width_input
+    """四角の幅の欄に、決めずに打つ。"""
+    box = Box(id="b1", name="箱", kind="rect", x=10.0, y=10.0, w=40.0, h=20.0)
+    window.apply_document(add_item(window.document, window.current_page_id, box))
+    window.history.mark_saved()
+    window.canvas_view.set_selected_ids(("b1",))
+    edit = window.inspector.findChild(QLineEdit, "itemWInput")
     edit.selectAll()
     QTest.keyClicks(edit, text)
 
@@ -196,7 +201,7 @@ def test_value_being_typed_is_saved(qapp, tmp_path: Path) -> None:
     path = tmp_path / "図.folica"
     _type_width(window, "150")
     assert window.save_file_as(path) is True
-    assert load_document(path).pages[0].width == 150.0
+    assert load_document(path).pages[0].items[0].w == 150.0
 
 
 def test_unusable_value_being_typed_stops_saving(qapp, tmp_path: Path) -> None:
@@ -206,7 +211,7 @@ def test_unusable_value_being_typed_stops_saving(qapp, tmp_path: Path) -> None:
     _type_width(window, "0")
     assert window.save_file_as(path) is False
     assert not path.exists()
-    assert window.inspector.page_error_label.text()
+    assert window.inspector.findChild(QLineEdit, "itemWInput").property("error") is True
 
 
 def test_closing_with_value_being_typed_asks_to_save(qapp, monkeypatch) -> None:

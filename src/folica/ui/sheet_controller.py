@@ -12,11 +12,14 @@ from PySide6.QtWidgets import QApplication, QGraphicsScene
 
 from folica.model.document import Document, Graph, Id, Page
 from folica.model.edit import get_page, update_page
+from folica.model.sheet_style import find_style
 from folica.model.sheets import add_sheet, duplicate_sheet, move_sheet, remove_sheet, remove_tab, sheet_tab, sheets_with, tabs
 
 from .canvas.graph_item import GraphVisual
 from .canvas.items import build_page_item_graphics
+from .settings import own_styles
 from .sheet_list import THUMB_MAX_HEIGHT, THUMB_WIDTH
+from .sheet_style_dialog import SheetStyleDialog
 
 if TYPE_CHECKING:
     from .main_window import MainWindow
@@ -135,6 +138,31 @@ class SheetController(QObject):
     def rename(self, first: Id, name: str) -> None:
         if name.strip():
             self._change(lambda doc, here: (update_page(doc, first, name=name.strip()), here))
+
+    def add_tab(self) -> None:
+        window = self._window
+        if not window.ready_to_leave():
+            return
+        dialog = SheetStyleDialog(window)
+        if dialog.exec():
+            style = dialog.chosen()
+            window.add_page_from_preset(style.name, style.width, style.height, style.kind, style.margins)
+        window.inspector_link.sync()  # マイスタイルが増えると、呼び名が変わることがある
+
+    def edit_style(self) -> None:
+        window = self._window
+        if not window.ready_to_leave():
+            return
+        page = window.current_page
+        before = find_style(page, own_styles())
+        dialog = SheetStyleDialog(window, page, len(sheets_with(window.document, page.id)))
+        if dialog.exec():
+            style = dialog.chosen()
+            # スタイルの名前のままのタブは、名前もいっしょに変える。自分で付けた名前は残す
+            name = style.name if before is not None and page.name == before.name else None
+            self._change(lambda doc, here: (update_page(
+                doc, page.id, name=name, width=style.width, height=style.height, kind=style.kind, margins=style.margins), here), fit=True)
+        window.inspector_link.sync()
 
     def delete_tab(self, first: Id) -> None:
         doc = self._window.document

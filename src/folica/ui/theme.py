@@ -171,6 +171,7 @@ QPushButton[role="action"] {{
 }}
 QPushButton[role="action"]:hover {{ background-color: {p.soft}; }}
 QPushButton[role="action"]:disabled {{ background-color: transparent; color: {p.muted}; border-color: {p.border}; }}
+QPushButton[role="action"]:checked {{ background-color: {p.soft}; border-color: {p.accent}; }}
 QPushButton[role="action"]:focus {{ border-color: {p.selection}; }}
 
 QPushButton#exportButton, QPushButton[role="primary"] {{
@@ -318,6 +319,14 @@ QToolButton[role="layerIcon"] {{
 }}
 QToolButton[role="layerIcon"]:hover {{ background-color: {p.surface2}; }}
 QFrame[role="layerRow"][selected="true"] QToolButton[role="layerIcon"]:hover {{ background-color: {p.surface}; }}
+
+QLabel#sheetStyleName {{ background: transparent; color: {p.text}; font-size: 9.5pt; }}
+QListWidget#sheetStyleList {{
+    background-color: {p.surface2}; color: {p.text}; border: none; border-radius: 8px; padding: 6px; font-size: 9.5pt; outline: none;
+}}
+QListWidget#sheetStyleList::item {{ padding: 0px 8px; border-radius: 6px; }}
+QListWidget#sheetStyleList::item:selected {{ background-color: {p.soft}; color: {p.text}; }}
+QListWidget#sheetStyleList::item:disabled {{ color: {p.muted}; padding: 0px 2px; }}
 
 QDialog {{ background-color: {p.surface}; color: {p.text}; }}
 QRadioButton {{ background: transparent; color: {p.text}; font-size: 9.5pt; spacing: 6px; }}

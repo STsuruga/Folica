@@ -16,7 +16,7 @@ from folica.model.arrange import (
     unit_bounds,
     unit_label,
 )
-from folica.model.document import Page
+from folica.model.document import NO_MARGINS, Page
 from folica.model.geometry import Rect
 from folica.model.templates import TEMPLATES, TemplateError, apply_template
 
@@ -76,6 +76,7 @@ class ArrangeController(QObject):
             unit_count=len(units),
             basis_name=unit_label(page, units[0], ungrouped=ungrouped) if units else None,
             has_graph=has_graph_unit(page, units, ungrouped=ungrouped),
+            has_margins=page.margins != NO_MARGINS,
         )
         self._sync_basis(page)
 

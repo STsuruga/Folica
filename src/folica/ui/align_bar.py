@@ -71,6 +71,7 @@ class AlignBar(QFrame):
         self._btn_ops: dict[QObject, AlignOp] = {}
         self._hovered_op: AlignOp | None = None
         self._basis_name: str | None = None
+        self._has_margins = False
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(12, 4, 12, 4)
@@ -172,7 +173,7 @@ class AlignBar(QFrame):
                 self.align_hover_ended.emit()
         return super().eventFilter(watched, event)
 
-    def update_state(self, *, unit_count: int, basis_name: str | None, has_graph: bool) -> None:
+    def update_state(self, *, unit_count: int, basis_name: str | None, has_graph: bool, has_margins: bool = False) -> None:
         """選んだ単位の数・基準名・グラフの有無に合わせてボタンと表示を更新する。"""
         for op, btn in self.align_buttons.items():
             enabled = can_run_arrange(unit_count, op)
@@ -189,6 +190,7 @@ class AlignBar(QFrame):
             self.use_frames_checkbox.setVisible(False)
             return
 
+        self._has_margins = has_margins
         self.hint_label.setVisible(False)
         # 基準ごと動かすときは、基準になるものが無い
         self.basis_label.setVisible(unit_count == 1 or self.to_page or self.keep_first)
@@ -216,7 +218,7 @@ class AlignBar(QFrame):
             self.to_page_checkbox.setText(page_text)
             self.use_frames_checkbox.setText(frames_text)
             if self._basis_name is None:
-                self.basis_label.setText("基準: シート")
+                self.basis_label.setText("基準: 余白" if self._has_margins else "基準: シート")
                 self.basis_label.setToolTip("")
             else:
                 metrics = self.basis_label.fontMetrics()

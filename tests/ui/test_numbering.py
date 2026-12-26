@@ -114,10 +114,10 @@ def test_number_button_calls_finish_editing_and_aborts_on_invalid_input(qapp) ->
     window = _make_window((g1, box, txt))
     btn = window.page_tabs.number_button
 
-    # 1) 不正なページ幅を打ちかけた状態で押すと finish_editing() が False を返し、何もしない
-    window.inspector.width_input.setFocus()
-    window.inspector.width_input.selectAll()
-    QTest.keyClicks(window.inspector.width_input, "0")
+    # 1) 使えない文字の大きさを打ちかけた状態で押すと finish_editing() が False を返し、何もしない
+    window.inspector.all_graphs_input.setFocus()
+    window.inspector.all_graphs_input.selectAll()
+    QTest.keyClicks(window.inspector.all_graphs_input, "0")
     doc_before = window.document
     QTest.mouseClick(btn, Qt.MouseButton.LeftButton)
     QApplication.processEvents()

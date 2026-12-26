@@ -9,7 +9,7 @@ import pytest
 from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt, QUrl
 from PySide6.QtGui import QDragEnterEvent, QDropEvent, QInputMethodEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QToolButton
+from PySide6.QtWidgets import QApplication, QLineEdit, QToolButton
 
 from folica.model.document import Box, Curve, Document, Graph, Page, RichText, Run, Text
 from folica.model.richtext import plain_text
@@ -251,11 +251,13 @@ def test_finish_editing_called_before_placing_gra(qapp, tmp_path: Path) -> None:
     window, _ = _make_window((box, text))
 
     # 1) 設定の欄の打ちかけ数が確定してから置かれる
-    window.inspector.width_input.setFocus()
-    window.inspector.width_input.selectAll()
-    QTest.keyClicks(window.inspector.width_input, "160")
+    window.canvas_view.set_selected_ids(("b1",))
+    width = window.inspector.findChild(QLineEdit, "itemWInput")
+    width.setFocus()
+    width.selectAll()
+    QTest.keyClicks(width, "26")
     _drop_on_canvas(window, [gra], 80.0, 50.0)
-    assert window.current_page.width == pytest.approx(160.0)
+    assert next(i for i in window.current_page.items if i.id == "b1").w == pytest.approx(26.0)
     assert any(isinstance(i, Graph) for i in window.current_page.items)
 
     # 2) 打っている途中の文字(日本語)が確定してから置かれる
