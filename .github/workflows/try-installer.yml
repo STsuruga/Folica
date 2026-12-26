@@ -48,7 +48,10 @@ jobs:
               init.write_text(re.sub(r'"[\d.]+"', f'"{version}"', init.read_text(encoding="utf-8")), encoding="utf-8")
               subprocess.run([sys.executable, "scripts/build_app.py"], check=True)
           '@ | Set-Content build_it.py
-          python build_it.py ${{ matrix.way }}
+          $py = (Get-Command python).Source
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          & $py build_it.py ${{ matrix.way }}
+          if ($LASTEXITCODE) { throw "build" }
           Get-ChildItem dist\*.exe | ForEach-Object Name
       - name: Try
         run: |
