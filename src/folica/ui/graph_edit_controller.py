@@ -27,6 +27,7 @@ from folica.model.graph_edit import (
     read_stable_gra,
     write_edit_info,
 )
+from folica.model.sync import pages_using, project_to_update, sync_key
 from folica.render.base import NO_DATA
 from folica.render.launch import outside
 from folica.render.locate import editor_command
@@ -131,6 +132,8 @@ class _EditSession:
     taken_sha256: str
     last_sig: FileSignature | None
     lock_release: LockRelease | None = None
+    graph_id: Id | None = None  # 開いたグラフと、そのときの同期の番号。取り戻したものには無い
+    key: Id | None = None
     debounce_pending: bool = False
     bad_reads: int = 0
     bad_sig: FileSignature | None = None
@@ -197,6 +200,7 @@ class GraphEditController(QObject):
     @property
     def active_folder_ids(self) -> frozenset[str]:
         """今の図で実際に使っているグラフにひも付く作業用フォルダ ID 群。"""
+        self._retarget()
         doc = self._window.document
         return frozenset(
             session.folder.name
@@ -261,6 +265,7 @@ class GraphEditController(QObject):
         if project.removed:
             self._window.show_toast(NO_DATA)
             return False
+        self._retarget()
         session = self._find_reusable_session(project.id, project.data)
         if session is None:
             folder_id = uuid4().hex
@@ -292,6 +297,7 @@ class GraphEditController(QObject):
             )
             self._sessions.append(session)
             self._watcher.addPath(str(session.folder))
+        session.graph_id, session.key = graph.id, sync_key(graph)
         if not self._invoke_launcher(session.path):
             self._window.show_toast(OPEN_FAILED_TOAST)
             return False
@@ -457,6 +463,17 @@ class GraphEditController(QObject):
                 session.lock_release()
                 session.lock_release = None
 
+    def _retarget(self) -> None:
+        """Graphica で開いている間に同期を切り替えたときは、開いたグラフの方に付いていく。"""
+        doc = self._window.document
+        for session in self._sessions:
+            if session.doc_generation != self._doc_generation:
+                continue
+            target = project_to_update(doc, session.graph_id, session.key, session.project_id)
+            if target != session.project_id:
+                session.project_id = target
+                self._update_info(session)
+
     def _find_reusable_session(self, project_id: Id, data: bytes) -> _EditSession | None:
         for session in reversed(self._sessions):
             if session.doc_generation == self._doc_generation and session.project_id == project_id:
@@ -525,6 +542,7 @@ class GraphEditController(QObject):
         skip_debounced: bool,
     ) -> None:
         need_debounce = False
+        self._retarget()
         for session in list(self._sessions):
             if current_doc_only and session.doc_generation != self._doc_generation:
                 continue
@@ -625,7 +643,9 @@ class GraphEditController(QObject):
             session.taken_sha256 = new_sha
             self._update_info(session)
         if applied:
-            self._window.show_toast(REPLACED_TOAST)
+            others = [p for p in pages_using(new_doc, session.project_id) if p.id != self._window.current_page_id]
+            where = f"「{others[0].name}」" if len(others) == 1 else f"ほかの {len(others)} ページ"
+            self._window.show_toast(f"{REPLACED_TOAST}。{where}の同じグラフも替わりました" if others else REPLACED_TOAST)
         return False
 
     def _handle_invalid_read(self, session: _EditSession, sig: FileSignature, *, allow_schedule: bool) -> bool:

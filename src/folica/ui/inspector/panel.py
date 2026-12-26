@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from folica.model.document import MAX_PAGE_SIZE_MM, Arrow, Box, Curve, Graph, Id, Item, Page, Project, Text
+from folica.model.sync import SyncState
 
 from ..layers import LayersPanel
 from ..theme import ThemePalette
@@ -273,6 +274,7 @@ class InspectorPanel(QFrame):
         *,
         projects: Mapping[Id, Project] | None = None,
         ungrouped: bool = False,
+        sync: SyncState | None = None,
     ) -> None:
         self._page, self._selected_ids = page, selected_ids
         if page is None:
@@ -290,6 +292,8 @@ class InspectorPanel(QFrame):
             section.bind(page, items)
         elif isinstance(section, ItemSection) and page is not None:
             section.bind(page, items, dict(projects) if projects is not None else {})
+            if kind == "graph":
+                section.sync_card.show_state(sync, page.id)
         self._section_stack.setCurrentWidget(section)
         if self._palette is not None:
             section.update_icons(self._palette)
