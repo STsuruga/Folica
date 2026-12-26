@@ -61,7 +61,7 @@ def without_data(
                 pixels.append(graph.name)
             key = render_key(project, graph.w, graph.h, graph.font_pt, graph.font)
             renders.append(replace(picture, item=graph.id, key=key, pdf=picture.pdf if keep_lines else None))
-        return replace(graph, project=project.id, name=name)
+        return replace(graph, project=project.id, name=name, apart_from=None)
 
     def items(page: Page) -> tuple[Item, ...]:
         return tuple(bare(item, page) if isinstance(item, Graph) else item for item in page.items)

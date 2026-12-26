@@ -9,6 +9,7 @@ from folica.model.document import Arrow, Document, Graph, Id, Item, Project, new
 from folica.model.edit import _all_group_ids, _all_item_ids, _freeze_arrow_ends, _shift_item, _unique_new_id, get_page, replace_page
 from folica.model.geometry import Rect
 from folica.model.layers import cleanup_singleton_groups_page
+from folica.model.sync import give_own_data
 
 
 @dataclass(frozen=True)
@@ -52,6 +53,16 @@ def offset_into_page(bounds: Rect, width: float, height: float) -> tuple[float, 
     return _axis(bounds.x, bounds.w, width), _axis(bounds.y, bounds.h, height)
 
 
+def _paste_apart(graph: Graph, projects: dict[Id, Project], clip: ItemClip, project_map: dict[Id, Id]) -> Graph:
+    """同期を切ったグラフ。覚えたときの中身を持たせる。"""
+    source = next(p for p in clip.projects if p.id == graph.project)
+    target = source.id
+    while projects.get(target, source) != source:
+        target = new_id()
+    projects.setdefault(target, replace(source, id=target))
+    return replace(graph, project=target, apart_from=project_map.get(graph.apart_from or "", graph.apart_from))
+
+
 def paste_items(doc: Document, page_id: Id, clip: ItemClip, *, dx: float = 0.0, dy: float = 0.0) -> tuple[Document, tuple[Id, ...]]:
     """覚えたものを新しい番号でいちばん手前に置き、(新 Document, 新 ID 群) を返す。"""
     page = get_page(doc, page_id)
@@ -59,8 +70,11 @@ def paste_items(doc: Document, page_id: Id, clip: ItemClip, *, dx: float = 0.0, 
         return doc, ()
     projects = dict(doc.projects)
     project_map: dict[Id, Id] = {}
+    together = {i.project for i in clip.items if isinstance(i, Graph) and i.apart_from is None}
     for project in clip.projects:
         target = project.id
+        if project.id not in together:  # 同期を切ったグラフの中身は、後で1つずつ持たせる
+            continue
         if projects.get(target, project) != project:  # 別のファイルの、同じ番号で中身の違うグラフ
             while (target := new_id()) in projects:
                 pass
@@ -76,7 +90,10 @@ def paste_items(doc: Document, page_id: Id, clip: ItemClip, *, dx: float = 0.0, 
         if isinstance(moved, Arrow):
             moved = replace(moved, from_id=ids.get(moved.from_id or ""), to_id=ids.get(moved.to_id or ""))
         elif isinstance(moved, Graph):
-            moved = replace(moved, project=project_map.get(moved.project, moved.project))
+            moved = _paste_apart(moved, projects, clip, project_map) if moved.apart_from is not None else replace(
+                moved, project=project_map.get(moved.project, moved.project))
         pasted.append(moved)
-    new_page = cleanup_singleton_groups_page(replace(page, items=page.items + tuple(pasted)))
+    used = {i.project for p in doc.pages for i in p.items if isinstance(i, Graph)}
+    projects, given = give_own_data(projects, pasted, used)
+    new_page = cleanup_singleton_groups_page(replace(page, items=page.items + given))
     return replace_page(replace(doc, projects=projects), new_page), tuple(ids[i] for i in clip.order)
