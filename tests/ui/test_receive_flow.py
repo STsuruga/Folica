@@ -102,7 +102,11 @@ def test_graphs_sent_one_after_another_do_not_hide_each_other(window, prefix, gr
     for count in (1, 2, 3):
         assert _send(graph, prefix) == receive.RECEIVED
         _until(lambda n=count: len(window.current_page.items) == n)
-    assert len({(i.x, i.y) for i in window.current_page.items}) == 3
+    items = window.current_page.items
+    assert len({(i.x, i.y) for i in items}) == 3
+    # 同じファイルから送っても、中身は1つずつ別。片方を直しても、ほかは替わらない
+    assert [i.name for i in items] == ["吸光度 A", "吸光度 A (2つ目)", "吸光度 A (3つ目)"]
+    assert len({i.project for i in items}) == 3 and all(i.apart_from is None for i in items)
 
 
 def test_it_waits_while_a_question_is_open(window, prefix, graph) -> None:

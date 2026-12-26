@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QFileDialog
 from folica.model.document import Document, Graph, Id, ImageFile, Page, Project, new_id
 from folica.model.edit import add_items, add_project, get_page
 from folica.model.graph_edit import without_edit_mark
+from folica.model.graph_names import name_copies
 from folica.model.image_data import ImageError, make_image_file
 
 from .picture_controller import MAX_IMAGE_BYTES, add_pictures, is_image
@@ -162,7 +163,7 @@ def build_placed_graphs_doc(
             )
         )
 
-    new_doc = add_items(new_doc, page_id, new_items)
+    new_doc = add_items(new_doc, page_id, name_copies(page.items, new_items))
     return new_doc, tuple(item.id for item in new_items)
 
 

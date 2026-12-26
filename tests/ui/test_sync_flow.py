@@ -106,6 +106,18 @@ def test_saving_in_graphica_changes_both_or_only_one(case) -> None:
     assert window.toast_label.text() == REPLACED_TOAST
 
 
+def test_copies_open_one_file_while_synced_and_differently_named_files_when_apart(case) -> None:
+    window, opened = case
+    window.graph_edit.open_graph("a")
+    window.graph_edit.open_graph("b")
+    assert opened[0] == opened[1], "同じ中身を2つのタブで直すと、後の保存が先の直しを消す"
+    window.canvas_view.set_selected_ids(("a",))
+    _card(window).check.click()
+    window.graph_edit.open_graph("a")
+    window.graph_edit.open_graph("b")
+    assert opened[2].name != opened[3].name and all(p.name.startswith("[Folica") for p in opened)
+
+
 def test_switching_while_graphica_is_open_follows_the_opened_graph(case) -> None:
     window, opened = case
     window.graph_edit.open_graph("a")

@@ -22,6 +22,7 @@ from folica.model.graph_edit import (
     LockRelease,
     create_edit_file,
     data_sha256,
+    edit_file_names,
     file_matches_bytes,
     file_signature,
     read_stable_gra,
@@ -279,7 +280,7 @@ class GraphEditController(QObject):
                 created = create_edit_file(
                     self._folder,
                     project.id,
-                    project.file_name,
+                    self._name_for(project.id),
                     project.data,
                     folder_id=folder_id,
                 )
@@ -486,6 +487,10 @@ class GraphEditController(QObject):
             if _doc_uses_project(doc, session.project_id):
                 # 消えていた間に Graphica で保存した分を、元に戻したグラフに入れる
                 session.warned_missing_proj, session.pending_retry = False, True
+
+    def _name_for(self, project_id: Id) -> str:
+        opened = {s.project_id: s.file_name for s in self._sessions if s.doc_generation == self._doc_generation}
+        return edit_file_names(self._window.document, opened)[project_id]
 
     def _find_reusable_session(self, project_id: Id, data: bytes) -> _EditSession | None:
         for session in reversed(self._sessions):

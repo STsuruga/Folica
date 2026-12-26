@@ -160,8 +160,8 @@ def test_double_click_select_direct_button_locked_and_other_items(make_window) -
     assert len(launched) == 1
     first_path = launched[0]
     assert first_path.parent.parent == editing_dir
-    assert first_path.name == "[Folica] 吸光度.gra"  # Graphica のタブで、元のファイルと見分ける
-    assert window.document.projects["j1"].file_name == "吸光度.gra" and g1.name == window.current_page.items[0].name
+    assert first_path.name == "[Folica] グラフ1.gra"  # 図で見えている名前。元のファイルとも見分けられる
+    assert window.document.projects["j1"].file_name == "吸光度.gra" and window.current_page.items[0].name == "グラフ1"
     assert first_path.read_bytes() == proj.data
 
     # ダイレクト選択でダブルクリック → 中身が同じなので同じファイルをもう一度開く

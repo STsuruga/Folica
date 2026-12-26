@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from folica.model.document import Arrow, Document, Graph, Id, Item, Project, new_id
 from folica.model.edit import _all_group_ids, _all_item_ids, _freeze_arrow_ends, _shift_item, _unique_new_id, get_page, replace_page
 from folica.model.geometry import Rect
+from folica.model.graph_names import name_copies
 from folica.model.layers import cleanup_singleton_groups_page
 from folica.model.sync import give_own_data
 
@@ -95,5 +96,5 @@ def paste_items(doc: Document, page_id: Id, clip: ItemClip, *, dx: float = 0.0, 
         pasted.append(moved)
     used = {i.project for p in doc.pages for i in p.items if isinstance(i, Graph)}
     projects, given = give_own_data(projects, pasted, used)
-    new_page = cleanup_singleton_groups_page(replace(page, items=page.items + given))
+    new_page = cleanup_singleton_groups_page(replace(page, items=page.items + name_copies(page.items, given)))
     return replace_page(replace(doc, projects=projects), new_page), tuple(ids[i] for i in clip.order)
