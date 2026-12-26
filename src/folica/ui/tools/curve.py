@@ -8,13 +8,13 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QKeyEvent, QMouseEvent
 
-from folica.model.align import SnapGuide, compute_point_snap, snap_threshold_mm
+from folica.model.align import SnapMark, compute_point_snap, snap_threshold_mm
 from folica.model.anchors import CORNER, Handle
 from folica.model.document import Curve, Document, Id, Page, new_id
 from folica.model.edit import add_item
 from folica.model.geometry import MIN_CURVE_SPAN_MM, Point, curve_has_nonzero_span
 from folica.ui.canvas.curve_overlay import DEFAULT_CURVE_STROKE
-from folica.ui.tools.base import CanvasTool
+from folica.ui.tools.base import CanvasTool, is_free
 from folica.ui.tools.select import DRAG_THRESHOLD_PX
 
 if TYPE_CHECKING:
@@ -79,13 +79,13 @@ class CurveTool(CanvasTool):
         pt_mm: Point,
         px_per_mm: float,
         modifiers: Qt.KeyboardModifier,
-    ) -> tuple[Point, bool, tuple[SnapGuide, ...]]:
+    ) -> tuple[Point, bool, tuple[SnapMark, ...]]:
         """次の点の座標・閉じる判定・吸い付き線を返す。前の点と重なる吸い付きは使わない。"""
         if self._is_near_start(pt_mm, px_per_mm):
             return self._points[0], True, ()
         if self._points and modifiers & Qt.KeyboardModifier.ShiftModifier:
             return along_45(self._points[-1], pt_mm), False, ()
-        if modifiers & Qt.KeyboardModifier.AltModifier:
+        if is_free(modifiers):
             return pt_mm, False, ()
         snapped, guides = compute_point_snap(
             page,
@@ -93,6 +93,7 @@ class CurveTool(CanvasTool):
             snap_threshold_mm(px_per_mm),
             graph_frames=self._view.graph_frames(page),
             text_sizes=self._view.measure_page_text_sizes(page),
+            kinds=self._view.snap_kinds,
         )
         if self._points:
             px, py = self._points[-1]
@@ -103,7 +104,7 @@ class CurveTool(CanvasTool):
     def _stop_pulling(self) -> None:
         self._pulling_from, self._pulled = None, False
 
-    def _show(self, cursor: Point | None, guides: tuple[SnapGuide, ...] = ()) -> None:
+    def _show(self, cursor: Point | None, guides: tuple[SnapMark, ...] = ()) -> None:
         self._view.overlay_layer.set_curve_draft(
             self._points, cursor, handles=self._handles, close_hint=self._close_hint, guides=guides)
 

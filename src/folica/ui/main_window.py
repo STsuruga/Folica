@@ -7,7 +7,7 @@ from pathlib import Path
 
 from PySide6 import QtWidgets as _W
 from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTimer, Signal
-from PySide6.QtGui import QCloseEvent, QKeyEvent, QKeySequence, QResizeEvent
+from PySide6.QtGui import QAction, QCloseEvent, QKeyEvent, QKeySequence, QResizeEvent
 
 from folica.model.document import NO_MARGINS, Document, Margins, Page, PageKind, default_document, new_id
 from folica.model.edit import (
@@ -19,6 +19,7 @@ from folica.model.edit import (
 from folica.model.history import History
 from folica.model.layers import delete_unlocked_visible_items, duplicate_visible_items, expand_move_ids
 from folica.model.renders import KeptRender
+from folica.model.snap_points import SnapKinds
 from folica.receive import start_folica
 from folica.render.base import GraphRenderer
 from folica.render.fake import FakeRenderer
@@ -44,6 +45,7 @@ from .picture_controller import PictureController
 from .powerpoint_controller import PowerPointController
 from .receive_controller import ReceiveController
 from .rulers import RulerFrame
+from .settings import keep_snap_kinds, snap_kinds
 from .share_controller import ShareController
 from .sheet_controller import SheetController
 from .sheet_list import SheetList
@@ -94,6 +96,7 @@ class MainWindow(_W.QMainWindow):
         self.parts_panel, self.sheet_list = PartsPanel(), SheetList()
         self.start_window: Callable[[], None] = start_folica
         center = self._build_center_area()
+        self.canvas_view.snap_kinds = snap_kinds()
         for w, st in ((self.tool_rail, 0), (self.parts_panel, 0), (self.sheet_list, 0), (center, 1), (self.inspector, 0)):
             body_lay.addWidget(w, stretch=st)
         self.parts = PartsController(self, self.parts_panel)
@@ -167,12 +170,27 @@ class MainWindow(_W.QMainWindow):
             acts[label] = a
         self._undo_action, self._redo_action = acts["元に戻す"], acts["やり直す"]
         menu.addSeparator()
+        self.snap_actions = self._build_snap_menu(menu.addMenu("吸い付き"))
         self._dark_theme_action = menu.addAction("暗い配色にする")
         self._dark_theme_action.setCheckable(True)
         self._dark_theme_action.triggered.connect(lambda _c=False: self.toggle_theme())
         menu.addSeparator()
         menu.addAction("閉じる").triggered.connect(self.close)
         return menu
+
+    def _build_snap_menu(self, menu: _W.QMenu) -> dict[str, QAction]:
+        kinds, made = snap_kinds(), {}
+        labels = {"lines": "端と中心の線", "points": "端・中点・角・中心の点", "paths": "線の上と交点", "spacing": "同じ間隔"}
+        for name, label in labels.items():
+            made[name] = action = menu.addAction(label)
+            action.setCheckable(True)
+            action.setChecked(getattr(kinds, name))
+            action.toggled.connect(lambda _on: self._apply_snap_kinds())
+        return made
+
+    def _apply_snap_kinds(self) -> None:
+        self.canvas_view.snap_kinds = kinds = SnapKinds(**{name: a.isChecked() for name, a in self.snap_actions.items()})
+        keep_snap_kinds(kinds)
 
     def _build_header(self) -> HeaderBar:
         header = HeaderBar()

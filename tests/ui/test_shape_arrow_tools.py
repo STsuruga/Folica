@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QApplication, QGraphicsEllipseItem, QToolButton
 from folica.model.document import Arrow, Box, Document, Graph, Page, Project, RichText, Run, Stroke, Text
 from folica.model.geometry import arrow_endpoints
 from folica.model.richtext import plain_text
+from folica.model.snap_points import PointMark
 from folica.model.storage import load_document
 from folica.ui.canvas.arrow_overlay import ROUND_PX
 from folica.ui.canvas.overlay import SELECTION_COLOR
@@ -192,7 +193,7 @@ def test_shape_snap_start_and_end_with_alt_override(qapp) -> None:
     end_near = _vp_point(window, 120.0 + 4.0 / px_per_mm, 60.0 - 3.0 / px_per_mm)
     _send_mouse(window, QEvent.Type.MouseButtonPress, start_near)
     _send_mouse(window, QEvent.Type.MouseMove, end_near, button=Qt.MouseButton.NoButton, buttons=Qt.MouseButton.LeftButton)
-    assert any(g.axis == "x" and g.value == pytest.approx(120.0) for g in view.overlay_layer.guides)
+    assert view.overlay_layer.guides == (PointMark(120.0, 60.0, "角"),)
     _send_mouse(window, QEvent.Type.MouseButtonRelease, end_near, buttons=Qt.MouseButton.NoButton)
 
     drawn = window.current_page.items[1]

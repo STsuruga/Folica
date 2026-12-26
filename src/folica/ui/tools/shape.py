@@ -9,12 +9,12 @@ from typing import TYPE_CHECKING, Literal
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QMouseEvent
 
-from folica.model.align import SnapGuide, compute_box_draw_snap, compute_point_snap, snap_threshold_mm
+from folica.model.align import SnapGuide, SnapMark, compute_box_draw_snap, compute_point_snap, snap_threshold_mm
 from folica.model.document import Box, BoxKind, Document, Id, Page, Stroke, new_id
 from folica.model.edit import add_item
 from folica.model.geometry import MIN_ITEM_SIZE_MM, Rect, drag_box_rect
 from folica.model.outline import regular_size
-from folica.ui.tools.base import CanvasTool
+from folica.ui.tools.base import CanvasTool, is_free
 
 if TYPE_CHECKING:
     from folica.ui.canvas.view import PageCanvasView
@@ -82,7 +82,7 @@ class _BoxDrawTool(CanvasTool):
         vp_pos = event.position()
         scene_pt = self._view.scene_pos_from_viewport(vp_pos)
         pt_mm = (scene_pt.x(), scene_pt.y())
-        if event.modifiers() & Qt.KeyboardModifier.AltModifier:
+        if is_free(event.modifiers()):
             start_mm = pt_mm
         else:
             start_mm, _ = compute_point_snap(
@@ -91,6 +91,7 @@ class _BoxDrawTool(CanvasTool):
                 snap_threshold_mm(self._view.px_per_mm),
                 graph_frames=self._view.graph_frames(page),
                 text_sizes=self._view.measure_page_text_sizes(page),
+                kinds=self._view.snap_kinds,
             )
 
         self._mode = "pending"
@@ -118,9 +119,9 @@ class _BoxDrawTool(CanvasTool):
         mods = event.modifiers()
         shift = bool(mods & Qt.KeyboardModifier.ShiftModifier)
         square = shift and self.shift_is_square
-        if mods & Qt.KeyboardModifier.AltModifier:
+        if is_free(mods):
             rect = drag_box_rect(self._start_mm, pt_mm, square=square, min_size=MIN_ITEM_SIZE_MM)
-            guides: tuple[SnapGuide, ...] = ()
+            guides: tuple[SnapMark, ...] = ()
         else:
             rect, guides = compute_box_draw_snap(
                 self._orig_page,
@@ -131,12 +132,15 @@ class _BoxDrawTool(CanvasTool):
                 min_size=MIN_ITEM_SIZE_MM,
                 graph_frames=self._view.graph_frames(self._orig_page),
                 text_sizes=self._view.measure_page_text_sizes(self._orig_page),
+                kinds=self._view.snap_kinds,
             )
 
         if shift and not square:
             even = self._regular(rect)
             # 伸ばした方の端は、もう吸い付いた所に無い
-            guides = tuple(g for g in guides if (even.w if g.axis == "x" else even.h) == (rect.w if g.axis == "x" else rect.h))
+            guides = tuple(
+                g for g in guides if isinstance(g, SnapGuide)
+                and (even.w if g.axis == "x" else even.h) == (rect.w if g.axis == "x" else rect.h))
             rect = even
 
         box = Box(

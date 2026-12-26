@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Literal
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QMouseEvent
 
-from folica.model.align import SnapGuide, compute_move_snap, compute_resize_snap, snap_threshold_mm
+from folica.model.align import SnapMark, compute_move_snap, compute_resize_snap, grab_point, snap_threshold_mm
 from folica.model.arrange import promote_unit_to_front
 from folica.model.document import Arrow, Box, Document, Graph, Page, Picture
 from folica.model.edit import move_items, replace_item, replace_page
@@ -26,10 +26,11 @@ from folica.model.geometry import (
 )
 from folica.model.layers import expand_move_ids, is_item_locked_for_edit
 from folica.model.scale import group_rect, resizable_group, resize_group
+from folica.model.snap_points import PointMark
 from folica.ui.canvas.corner_overlay import apply_corner_drag, corner_toward
 from folica.ui.canvas.items import hit_test_item
 from folica.ui.tools.arrow import ArrowEndpointSession
-from folica.ui.tools.base import CanvasTool
+from folica.ui.tools.base import CanvasTool, is_free
 
 if TYPE_CHECKING:
     from folica.ui.canvas.view import PageCanvasView
@@ -109,6 +110,7 @@ class SelectTool(CanvasTool):
         self._selection_before: tuple[str, ...] = ()
         self._clicked_selected_id: str | None = None
         self._changed = False
+        self._grabbed: PointMark | None = None  # 押した所にあった、動かすものの点
         self._arrow_drag = ArrowEndpointSession(view)
         self._last_tool_name = view.active_tool_name
         if not self._ungrouped:
@@ -277,6 +279,9 @@ class SelectTool(CanvasTool):
             if movable or self._clicked_selected_id is not None:
                 self._moving_ids = movable
                 self._mode = "pending_move"
+                self._grabbed = grab_point(
+                    page, movable, pt_mm, snap_threshold_mm(px_per_mm),
+                    graph_frames=self._view.graph_frames(page), text_sizes=text_sizes)
             else:
                 self._reset_state()
             return True
@@ -359,9 +364,9 @@ class SelectTool(CanvasTool):
         raw_dx = pt_mm[0] - self._start_mm[0]
         raw_dy = pt_mm[1] - self._start_mm[1]
         text_sizes = self._view.measure_page_text_sizes(self._orig_page)
-        if modifiers & Qt.KeyboardModifier.AltModifier:
+        if is_free(modifiers):
             dx, dy = raw_dx, raw_dy
-            guides: tuple[SnapGuide, ...] = ()
+            guides: tuple[SnapMark, ...] = ()
         else:
             snap = compute_move_snap(
                 self._orig_page,
@@ -369,8 +374,10 @@ class SelectTool(CanvasTool):
                 raw_dx,
                 raw_dy,
                 snap_threshold_mm(px_per_mm),
+                grabbed=self._grabbed,
                 graph_frames=self._view.graph_frames(self._orig_page),
                 text_sizes=text_sizes,
+                kinds=self._view.snap_kinds,
             )
             dx, dy, guides = snap.dx, snap.dy, snap.guides
 
@@ -403,7 +410,7 @@ class SelectTool(CanvasTool):
             return
         keep_ratio = bool(modifiers & Qt.KeyboardModifier.ShiftModifier) or self._resize_item.keep_ratio
         text_sizes = self._view.measure_page_text_sizes(self._orig_page)
-        if modifiers & Qt.KeyboardModifier.AltModifier:
+        if is_free(modifiers):
             new_rect = resize_rect(
                 self._resize_orig_rect,
                 self._resize_handle,
@@ -412,7 +419,7 @@ class SelectTool(CanvasTool):
                 keep_ratio=keep_ratio,
                 min_size=MIN_ITEM_SIZE_MM,
             )
-            guides: tuple[SnapGuide, ...] = ()
+            guides: tuple[SnapMark, ...] = ()
         else:
             new_rect, guides = compute_resize_snap(
                 replace(self._orig_page, items=tuple(i for i in self._orig_page.items if i.id not in self._resize_ids)),
@@ -425,6 +432,7 @@ class SelectTool(CanvasTool):
                 min_size=MIN_ITEM_SIZE_MM,
                 graph_frames=self._view.graph_frames(self._orig_page),
                 text_sizes=text_sizes,
+                kinds=self._view.snap_kinds,
             )
 
         if self._resize_ids:

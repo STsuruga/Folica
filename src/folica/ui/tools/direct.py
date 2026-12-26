@@ -11,13 +11,14 @@ from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QKeyEvent, QMouseEvent
 
 from folica.model import anchors
-from folica.model.align import SnapGuide, compute_point_snap, snap_threshold_mm
+from folica.model.align import SnapMark, compute_point_snap, snap_threshold_mm
 from folica.model.document import Box, Curve, Document, Id, Page, Text, new_id
 from folica.model.edit import free_shape, replace_item
 from folica.model.geometry import MIN_CURVE_SPAN_MM, PT_TO_MM, Point, curve_has_nonzero_span, curve_nearest_point
 from folica.model.richtext import plain_text
 from folica.ui.canvas.items import hit_test_item
 from folica.ui.canvas.text_layout import layout_for_item
+from folica.ui.tools.base import is_free
 from folica.ui.tools.select import DRAG_THRESHOLD_PX, SelectTool, _find_page
 
 if TYPE_CHECKING:
@@ -160,16 +161,17 @@ class DirectTool(SelectTool):
             self._narrow_inherited_selection(page, pt_mm, px_per_mm)
         return super().mouse_press(event)
 
-    def _dragged(self, edit: _Edit, event: QMouseEvent) -> tuple[Curve, tuple[SnapGuide, ...]] | None:
+    def _dragged(self, edit: _Edit, event: QMouseEvent) -> tuple[Curve, tuple[SnapMark, ...]] | None:
         """今のマウスの所まで引いた形と、吸い付いた線。形にならないときは None。"""
         pt_mm, free = self._at(event), bool(event.modifiers() & Qt.KeyboardModifier.AltModifier)
         if edit.side is not None:
             return anchors.move_handle(edit.path, edit.index, edit.side, pt_mm, alone=free), ()
-        if not free:
+        if not is_free(event.modifiers()):
             px_per_mm = self._view.px_per_mm
             to, guides = compute_point_snap(
                 edit.page, pt_mm, snap_threshold_mm(px_per_mm), exclude_ids=(edit.item.id,),
-                graph_frames=self._view.graph_frames(edit.page), text_sizes=self._view.measure_page_text_sizes(edit.page))
+                graph_frames=self._view.graph_frames(edit.page), text_sizes=self._view.measure_page_text_sizes(edit.page),
+                kinds=self._view.snap_kinds)
             snapped = anchors.move_anchor(edit.path, edit.index, to)
             if curve_has_nonzero_span(snapped.points, MIN_CURVE_SPAN_MM):
                 return snapped, guides

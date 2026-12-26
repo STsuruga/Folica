@@ -9,18 +9,20 @@ from typing import Literal
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QPainter, QPen
 from PySide6.QtWidgets import (
+    QGraphicsEllipseItem,
     QGraphicsItem,
     QGraphicsScene,
     QStyleOptionGraphicsItem,
     QWidget,
 )
 
-from folica.model.align import SnapGuide
+from folica.model.align import SnapGuide, SnapMark
 from folica.model.anchors import Handle
 from folica.model.document import Box, Graph, Id, Item, Page, Picture
 from folica.model.geometry import HandleName, Point, Rect, graph_frame, item_bounds, selection_bounds
 from folica.model.layers import is_item_locked_for_edit
 from folica.model.scale import group_rect, resizable_group
+from folica.model.snap_points import GapMark, PointMark
 from folica.ui.canvas.arrow_overlay import ArrowHandleName, ArrowOverlayPart
 from folica.ui.canvas.corner_overlay import CornerOverlayPart
 from folica.ui.canvas.curve_overlay import CurveOverlayPart, HandleKey
@@ -30,6 +32,7 @@ from folica.ui.canvas.marks import (
     BASIS_LINE_PX,
     GUIDE_BADGE_COLOR,
     GUIDE_COLOR,
+    ROUND_PX,
     SELECTION_COLOR,
     SQUARE_PX,
     CrispLineItem,
@@ -114,7 +117,7 @@ class CanvasOverlay:
         self._preview_targets: tuple[Rect, ...] = ()
         self._preview_line: SnapGuide | None = None
         self._marquee_rect: Rect | None = None
-        self._guides: tuple[SnapGuide, ...] = ()
+        self._guides: tuple[SnapMark, ...] = ()
         self._dimension_mode: DimensionMode = ""
         self._dimension_rect: Rect | None = None
         self._dimension_labels: dict[str, str] = {}
@@ -131,7 +134,7 @@ class CanvasOverlay:
     def marquee_rect(self) -> Rect | None: return self._marquee_rect
 
     @property
-    def guides(self) -> tuple[SnapGuide, ...]: return self._guides
+    def guides(self) -> tuple[SnapMark, ...]: return self._guides
 
     @property
     def dimension_mode(self) -> DimensionMode: return self._dimension_mode
@@ -277,7 +280,7 @@ class CanvasOverlay:
         *,
         handles: Iterable[Handle] = (),
         close_hint: bool = False,
-        guides: Iterable[SnapGuide] = (),
+        guides: Iterable[SnapMark] = (),
     ) -> None:
         """描きかけの曲線と吸い付き線を更新する。"""
         self._curve_part.draft_points = tuple(points)
@@ -313,7 +316,7 @@ class CanvasOverlay:
         self._marquee_rect = rect
         self._rebuild()
 
-    def set_guides(self, guides: Iterable[SnapGuide]) -> None:
+    def set_guides(self, guides: Iterable[SnapMark]) -> None:
         """吸い付きガイド線を更新する。"""
         self._guides = tuple(guides)
         self._rebuild()
@@ -335,7 +338,7 @@ class CanvasOverlay:
     def set_interaction_feedback(
         self,
         *,
-        guides: Iterable[SnapGuide] = (),
+        guides: Iterable[SnapMark] = (),
         dimension_mode: DimensionMode = "",
         dimension_rect: Rect | None = None,
         marquee_rect: Rect | None = None,
@@ -529,7 +532,33 @@ class CanvasOverlay:
             return
         pen = mark_pen(GUIDE_COLOR)
         for guide in self._guides:
-            self._add_guide_line(guide, pen, OVERLAY_Z_BASE + 30.0)
+            if isinstance(guide, PointMark):
+                self._add_point_mark(guide, pen)
+            elif isinstance(guide, GapMark):
+                self._add_gap_mark(guide, pen)
+            else:
+                self._add_guide_line(guide, pen, OVERLAY_Z_BASE + 30.0)
+
+    def _add_point_mark(self, mark: PointMark, pen: QPen) -> None:
+        """吸い付いた点の丸と、呼び名。"""
+        size = ROUND_PX / self._px_per_mm
+        ring = QGraphicsEllipseItem(mark.x - size / 2, mark.y - size / 2, size, size)
+        ring.setPen(pen)
+        ring.setBrush(QBrush(QColor("#FFFFFF")))
+        self._add(ring, OVERLAY_Z_BASE + 42.0)
+        badge = _DimensionBadgeItem(mark.name, anchor="bottom_left")
+        badge.setPos(mark.x + 8.0 / self._px_per_mm, mark.y - 8.0 / self._px_per_mm)
+        self._add(badge, OVERLAY_Z_BASE + 42.0)
+
+    def _add_gap_mark(self, gap: GapMark, pen: QPen) -> None:
+        """そろった間隔の線と、長さ。"""
+        tick, z = 4.0 / self._px_per_mm, OVERLAY_Z_BASE + 30.0
+        for a, b, c, d in ((gap.start, gap.at, gap.end, gap.at), *((v, gap.at - tick, v, gap.at + tick) for v in (gap.start, gap.end))):
+            self._add_line(*((a, b, c, d) if gap.axis == "x" else (b, a, d, c)), pen, z)
+        badge = _DimensionBadgeItem(f"{gap.end - gap.start:.1f} mm")
+        middle = (gap.start + gap.end) / 2
+        badge.setPos(*((middle, gap.at) if gap.axis == "x" else (gap.at, middle)))
+        self._add(badge, OVERLAY_Z_BASE + 43.0)
 
     def _add_dim_pair(self, key: str, x1: float, y1: float, x2: float, y2: float, value: float, pen: QPen) -> None:
         label = f"{value:.1f} mm"
@@ -543,9 +572,10 @@ class CanvasOverlay:
         if self._dimension_mode and self._dimension_rect is not None:
             rect, mode = self._dimension_rect, self._dimension_mode
             pen = mark_pen(GUIDE_COLOR)
-            if "x" in mode:
+            gaps = {g.axis for g in self._guides if isinstance(g, GapMark)}  # 間隔の札と重なる向きは、位置を出さない
+            if "x" in mode and "x" not in gaps:
                 self._add_dim_pair("x", 0.0, rect.cy, rect.left, rect.cy, rect.x, pen)
-            if "y" in mode:
+            if "y" in mode and "y" not in gaps:
                 self._add_dim_pair("y", rect.cx, 0.0, rect.cx, rect.top, rect.y, pen)
             offset = 14.0 / self._px_per_mm
             if "w" in mode:
