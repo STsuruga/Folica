@@ -279,7 +279,9 @@ def test_export_dialog_offers_every_format(qapp) -> None:
     dlg.dpi_combo.setCurrentText("1200 dpi")
     assert dlg.choice() == ExportChoice("raster", 1200)
     dlg.svg_radio.click()
-    assert not dlg.dpi_combo.isEnabled() and dlg.choice().format == "svg"
+    assert not dlg.dpi_combo.isEnabled() and dlg.choice() == ExportChoice("svg", 1200, False)
+    dlg.shapes_check.click()
+    assert dlg.choice().text_as_shapes is True
     dlg.deleteLater()
 
 
@@ -782,3 +784,15 @@ def test_real_files_from_the_button(harness, tmp_path: Path, export_format: str,
     h["ctrl"].show_notes = lambda *said: h["errors"].append(said)
     assert h["ctrl"].export_current_page() is True and not h["errors"]
     assert target.stat().st_size > 100 and [p.name for p in tmp_path.iterdir()] == [target.name]
+
+
+def test_text_as_shapes_reaches_graphs_and_words(harness, tmp_path: Path) -> None:
+    h = _svg_harness(harness, tmp_path, "svg")
+    h["ctrl"].choose_format = lambda: ExportChoice("svg", text_as_shapes=True)
+    chosen: list[ExportChoice] = []
+    h["ctrl"].write_file = lambda _page, _graphs, _target, choice: chosen.append(choice) or ()
+    h["ctrl"].export_current_page()
+    request, as_shapes = h["asked"][0]
+    assert as_shapes is True
+    h["renderer"].svg_done.emit(SvgResult(request, True, b"<svg/>"))
+    assert chosen[0].text_as_shapes and h["results"] == [True]

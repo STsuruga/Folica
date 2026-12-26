@@ -1,4 +1,4 @@
-"""1 ページを SVG にする。線は線、文字は文字のまま。"""
+"""1 ページを SVG にする。線は線のまま。文字は、文字のままか、輪郭の形にする。"""
 
 from __future__ import annotations
 
@@ -7,8 +7,8 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from lxml import etree
-from PySide6.QtCore import QBuffer, QIODevice, QRectF, QSize
-from PySide6.QtGui import QPainter
+from PySide6.QtCore import QBuffer, QIODevice, QPointF, QRectF, QSize, Qt
+from PySide6.QtGui import QPainter, QPainterPath
 from PySide6.QtSvg import QSvgGenerator
 from PySide6.QtWidgets import QStyleOptionGraphicsItem
 
@@ -28,15 +28,25 @@ _URL = re.compile(r"url\(\s*(['\"]?)#([^'\")]+)\1\s*\)")
 _FOR_ALL = re.compile(r"\s*\*\s*\{([^{}]*)\}\s*")
 
 
-def write_page_svg(page: Page, graph_svgs: Mapping[Id, bytes], target: Path) -> None:
-    """graph_svgs は、隠していないグラフの item.id ごとの SVG(文字は文字のまま)。できなければ ExportError。"""
+class _ShapePainter(QPainter):
+    """文字を、輪郭の形で描く。書体の無い PC でも、同じに見える。"""
+
+    def drawText(self, point: QPointF, text: str) -> None:  # noqa: N802
+        path = QPainterPath()
+        path.setFillRule(Qt.FillRule.WindingFill)  # 重なった画が穴にならないように
+        path.addText(point, self.font(), text)
+        self.fillPath(path, self.pen().color())
+
+
+def write_page_svg(page: Page, graph_svgs: Mapping[Id, bytes], target: Path, *, as_shapes: bool = False) -> None:
+    """graph_svgs は、隠していないグラフの item.id ごとの SVG。as_shapes なら文字を形にする(グラフの SVG も形にしたものを渡す)。"""
     target = Path(target)
     check_target(target)
-    data = build_page_svg(page, graph_svgs)
+    data = build_page_svg(page, graph_svgs, as_shapes=as_shapes)
     save_checked(target, data, lambda path: _verify(path, page), "SVG")
 
 
-def build_page_svg(page: Page, graph_svgs: Mapping[Id, bytes]) -> bytes:
+def build_page_svg(page: Page, graph_svgs: Mapping[Id, bytes], *, as_shapes: bool = False) -> bytes:
     width, height = page.width / PT_TO_MM, page.height / PT_TO_MM
     root = etree.Element(f"{{{_SVG}}}svg", nsmap={None: _SVG, "xlink": _XLINK})
     for name, value in (("width", f"{page.width:g}mm"), ("height", f"{page.height:g}mm"), ("viewBox", f"0 0 {width:.6f} {height:.6f}"),
@@ -49,12 +59,12 @@ def build_page_svg(page: Page, graph_svgs: Mapping[Id, bytes]) -> bytes:
             batch.append(item)
             continue
         if batch:
-            root.append(_drawn(page, batch))
+            root.append(_drawn(page, batch, as_shapes))
             batch = []
         count += 1
         root.append(_graph(item, graph_svgs.get(item.id), f"graph{count}"))
     if batch:
-        root.append(_drawn(page, batch))
+        root.append(_drawn(page, batch, as_shapes))
     etree.cleanup_namespaces(root)
     return etree.tostring(root, xml_declaration=True, encoding="UTF-8")
 
@@ -67,7 +77,7 @@ def _tag(name: str) -> str:
     return f"{{{_SVG}}}{name}"
 
 
-def _drawn(page: Page, items: Sequence[Item]) -> etree._Element:
+def _drawn(page: Page, items: Sequence[Item], as_shapes: bool) -> etree._Element:
     """続いた図形と文字を、画面と同じ描き方で描く。"""
     buffer = QBuffer()
     buffer.open(QIODevice.OpenModeFlag.WriteOnly)
@@ -76,7 +86,7 @@ def _drawn(page: Page, items: Sequence[Item]) -> etree._Element:
     generator.setOutputDevice(buffer)
     generator.setSize(size)
     generator.setViewBox(QRectF(0, 0, size.width(), size.height()))
-    painter = QPainter()
+    painter = _ShapePainter() if as_shapes else QPainter()
     if not painter.begin(generator):
         raise ExportError("図形と文字を SVG に描けませんでした。もう一度書き出してください。")
     try:

@@ -9,6 +9,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QButtonGroup,
+    QCheckBox,
     QComboBox,
     QDialog,
     QFileDialog,
@@ -41,10 +42,11 @@ VECTOR_DATA_NOTE = (
 
 @dataclass(frozen=True)
 class ExportChoice:
-    """format は FILE_KINDS の名前。dpi は raster だけで使う。"""
+    """format は FILE_KINDS の名前。dpi は raster、text_as_shapes は svg だけで使う。"""
 
     format: str
     dpi: int = 600
+    text_as_shapes: bool = False
 
 
 def format_progress_text(done: int, total: int) -> str:
@@ -97,8 +99,16 @@ class ExportDialog(QDialog):
 
         self.svg_radio = self._add_option(
             layout, 2, "svg", "SVG",
-            "ほかの作図ソフトで続きを描くとき。書体が無い PC では、文字が別の書体で出ます", enabled=True, checked=False,
+            "ほかの作図ソフトで続きを描くとき", enabled=True, checked=False,
         )
+        self.shapes_check = QCheckBox("文字を形にする(どの PC でも同じに見えます。文字は打ち直せません)")
+        self.shapes_check.setEnabled(False)
+        self.svg_radio.toggled.connect(self.shapes_check.setEnabled)
+        shapes_row = QHBoxLayout()
+        shapes_row.setContentsMargins(24, 0, 8, 4)
+        shapes_row.addWidget(self.shapes_check)
+        layout.addLayout(shapes_row)
+
         self.pptx_radio = self._add_option(
             layout, 3, "pptx", "PowerPoint のファイル", "コピーして貼る代わりに", enabled=True, checked=False,
         )
@@ -175,7 +185,7 @@ class ExportDialog(QDialog):
         return self._formats.get(self._group.checkedId(), "pdf")
 
     def choice(self) -> ExportChoice:
-        return ExportChoice(self.selected_format(), self.dpi_combo.currentData())
+        return ExportChoice(self.selected_format(), self.dpi_combo.currentData(), self.shapes_check.isChecked())
 
 
 class ExportWaitDialog(QDialog):

@@ -109,3 +109,17 @@ def test_dashes_are_as_long_as_on_the_screen(qapp) -> None:
     width = 2.0 / 72 * 25.4
     found = [[float(v) for v in g.get("stroke-dasharray").split(",")] for g in lines]
     assert found == [pytest.approx([3 * width, 2 * width], rel=1e-4), pytest.approx([width, 1.5 * width], rel=1e-4)]
+
+
+def test_words_can_become_shapes_at_the_same_place(qapp) -> None:
+    words = Text(id="t", name="t", x=5.0, y=20.0, text=RichText(((Run("試料 A"),),), "Arial", 10.0, "#d93025"))
+    root = etree.fromstring(build_page_svg(_page(words), {}, as_shapes=True))
+    assert not root.findall(".//s:text", NS) and "試料" not in etree.tostring(root, encoding="unicode")
+    path = root.find(".//s:path", NS)
+    numbers = [float(v) for v in re.findall(r"-?[0-9.]+(?:e-?[0-9]+)?", path.get("d"))]
+    assert len(numbers) > 100
+    owner = path.getparent()
+    assert "#d93025" in (path.get("fill"), owner.get("fill"))
+    a, _b, _c, d, e, f = (float(v) for v in re.findall(r"-?[0-9.]+", owner.get("transform")))
+    xs, ys = [(a * x + e) / 100 for x in numbers[::2]], [(d * y + f) / 100 for y in numbers[1::2]]
+    assert 5.0 <= min(xs) and max(xs) < 20.0 and 20.0 <= min(ys) and max(ys) < 26.0
