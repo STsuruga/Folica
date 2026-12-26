@@ -572,9 +572,10 @@ class CanvasOverlay:
         if self._dimension_mode and self._dimension_rect is not None:
             rect, mode = self._dimension_rect, self._dimension_mode
             pen = mark_pen(GUIDE_COLOR)
-            if "x" in mode:
+            gaps = {g.axis for g in self._guides if isinstance(g, GapMark)}  # 間隔の札と重なる向きは、位置を出さない
+            if "x" in mode and "x" not in gaps:
                 self._add_dim_pair("x", 0.0, rect.cy, rect.left, rect.cy, rect.x, pen)
-            if "y" in mode:
+            if "y" in mode and "y" not in gaps:
                 self._add_dim_pair("y", rect.cx, 0.0, rect.cx, rect.top, rect.y, pen)
             offset = 14.0 / self._px_per_mm
             if "w" in mode:

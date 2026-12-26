@@ -48,6 +48,7 @@ def _drag(window, start, end, mods=NONE):
     _send(window, QEvent.Type.MouseMove, ((start[0] + end[0]) / 2, (start[1] + end[1]) / 2), mods=mods)
     _send(window, QEvent.Type.MouseMove, end, mods=mods)
     marks = window.canvas_view.overlay_layer.guides
+    window.last_labels = window.canvas_view.overlay_layer.dimension_labels
     window.last_rings = [i for i in window.canvas_view.scene().items() if isinstance(i, QGraphicsEllipseItem) and i.zValue() == 1042.0]
     _send(window, QEvent.Type.MouseButtonRelease, end, Qt.MouseButton.NoButton, mods)
     return marks
@@ -100,6 +101,7 @@ def test_equal_gaps_are_shown_while_moving(window) -> None:
     marks = _drag(window, (114.0, 23.0), (69.6, 23.0))
     assert _item(window, "m").x == pytest.approx(65.0)
     assert [(m.start, m.end) for m in marks if isinstance(m, GapMark)] == [(25.0, 35.0), (55.0, pytest.approx(65.0))]
+    assert set(window.last_labels) == {"y"}, "間隔の札と、横の位置の札を重ねない"
 
 
 def test_kinds_are_chosen_in_the_menu_and_remembered(window) -> None:
