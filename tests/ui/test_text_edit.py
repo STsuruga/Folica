@@ -6,7 +6,7 @@ import pytest
 from PySide6.QtCore import QEvent, QPointF, Qt
 from PySide6.QtGui import QGuiApplication, QImage, QInputMethodEvent, QInputMethodQueryEvent, QMouseEvent, QPainter, QTextCharFormat
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QPushButton
 from text_helpers import (
     BOX,
     CTRL,
@@ -366,7 +366,7 @@ def test_visible_conversion_is_kept_when_finished_midway(qapp, tmp_path, how: st
         "finish": window.finish_editing,
         "tool": lambda: window.set_active_tool("text"),
         "outside": lambda: click(window, 150.0, 80.0),
-        "focus": lambda: window.inspector.width_input.setFocus(),
+        "focus": lambda: window.inspector.findChild(QPushButton, "inspectorTabProps").setFocus(),
         "save": lambda: window.save_file_as(tmp_path / "a.folica"),
     }[how]()
     window.finish_editing()

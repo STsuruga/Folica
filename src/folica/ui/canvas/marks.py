@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QGraphicsLineItem, QGraphicsRectItem, QStyleOption
 SELECTION_COLOR = "#6C9BEA"
 GUIDE_COLOR = "#E58DB4"
 BASIS_COLOR = "#D49A5B"
+MARGIN_COLOR = "#B9CDEC"
 # 札は白い文字を載せるので、線より濃くする
 GUIDE_BADGE_COLOR = "#C2477F"
 BASIS_BADGE_COLOR = "#A8651F"

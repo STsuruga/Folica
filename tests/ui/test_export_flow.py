@@ -370,17 +370,17 @@ def test_finish_editing_blocks_invalid_and_commits_text_and_flushes_graph_edit(h
     QApplication.processEvents()
 
     # 1) 設定欄に不正な数がある → finish_editing() が False → 書き出さない
-    window.inspector.width_input.setFocus()
-    window.inspector.width_input.selectAll()
-    QTest.keyClicks(window.inspector.width_input, "0")
+    window.inspector.all_graphs_input.setFocus()
+    window.inspector.all_graphs_input.selectAll()
+    QTest.keyClicks(window.inspector.all_graphs_input, "0")
     assert h["ctrl"].export_current_page() is False
     assert h["suggested_paths"] == [] and h["written"] == []
     assert window.toast_label.text() == INVALID_EDIT_TOAST
 
     # 有効な数に直す
-    window.inspector.width_input.setFocus()
-    window.inspector.width_input.selectAll()
-    QTest.keyClicks(window.inspector.width_input, "180")
+    window.inspector.all_graphs_input.setFocus()
+    window.inspector.all_graphs_input.selectAll()
+    QTest.keyClicks(window.inspector.all_graphs_input, "18")
     window.finish_editing()
 
     # 2) 打ちかけの文字と、未反映の Graphica 保存が先頭で確定・反映される

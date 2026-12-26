@@ -72,10 +72,10 @@ def test_font_of_all_graphs_on_the_page(qapp) -> None:
     combo = window.inspector.findChild(QComboBox, "allGraphsFontCombo")
     assert combo is not None and combo.isEnabled() and combo.currentIndex() == -1  # 違う書体が混ざっている
 
-    window.inspector.width_input.setText("170")  # 打ちかけの値も捨てない
-    window.inspector.width_input.setModified(True)
+    window.inspector.all_graphs_input.setText("17")  # 打ちかけの値も捨てない
+    window.inspector.all_graphs_input.setModified(True)
     combo.setCurrentIndex(combo.findData("Arial"))
-    assert [_by_id(window, g.id).font for g in graphs] == ["Arial", "Arial"] and window.current_page.width == 170.0
+    assert [_by_id(window, g.id).font for g in graphs] == ["Arial", "Arial"] and _by_id(window, "g0").font_pt == 17.0
     assert combo.currentData() == "Arial" and _by_id(window, "t") == note
     assert window.undo() and [_by_id(window, g.id).font for g in graphs] == ["Meiryo", None]
 
@@ -102,10 +102,9 @@ def test_page_graph_and_text_sections(qapp, monkeypatch) -> None:
     assert _by_id(window, "g1").font_pt == 14.0 and _by_id(window, "g2").font_pt == 14.0
     assert window.undo() is True
     assert _by_id(window, "g1").font_pt == 8.0 and _by_id(window, "g2").font_pt == 10.0
-    _commit_text(insp.width_input, "5001")
-    assert insp.width_input.property("error") is True and window.current_page.width == 180.0
-    _commit_text(insp.width_input, "0")
-    assert insp.width_input.property("error") is True and window.current_page.width == 180.0
+    for bad in ("501", "0"):
+        _commit_text(all_pt, bad)
+        assert all_pt.property("error") is True and _by_id(window, "g1").font_pt == 8.0
     sel_g = insp.findChild(QPushButton, "selectAllGraphsButton")
     assert sel_g is not None and sel_g.focusPolicy() == Qt.FocusPolicy.TabFocus
     QTest.mouseClick(sel_g, Qt.MouseButton.LeftButton)

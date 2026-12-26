@@ -10,7 +10,6 @@ from PySide6.QtCore import QObject
 from folica.model.document import Graph, Id
 from folica.model.edit import update_items
 from folica.model.geometry import item_bounds
-from folica.model.sheets import sheets_with
 
 from .picture_controller import preview_of
 from .sync_controller import SyncController
@@ -28,7 +27,6 @@ class InspectorController(QObject):
         self._panel = window.inspector
         self._view = window.canvas_view
         self.graph_sync = SyncController(window)
-        self._panel.page_size_committed.connect(window.update_current_page_size)
         self._panel.items_update_requested.connect(self._update_items)
         self._panel.items_preview_requested.connect(
             lambda changes: self._view.render_preview_page(preview_of(window.current_page, changes)))
@@ -52,7 +50,6 @@ class InspectorController(QObject):
             projects=window.document.projects,
             ungrouped=self._view.active_tool_name == "direct",
             sync=self.graph_sync.state(),
-            sheet_count=len(sheets_with(window.document, window.current_page_id)),
         )
         self._show_dimension(self._panel.focused_axis())
 
@@ -101,6 +98,8 @@ class InspectorController(QObject):
                 self.sync()
         elif name == "pick_clear":
             self._window.pictures.pick_clear_color()
+        elif name == "sheet_style":
+            self._window.sheets.edit_style()
         elif name == "crop":
             self._window.pictures.crop()
         else:

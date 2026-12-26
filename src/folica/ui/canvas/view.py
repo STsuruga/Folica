@@ -18,11 +18,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from folica.model.document import Box, Document, Graph, Id, Page, Text
+from folica.model.document import NO_MARGINS, Box, Document, Graph, Id, Page, Text
 from folica.model.geometry import PT_TO_MM as PT_TO_MM
-from folica.model.geometry import Rect, item_bounds
+from folica.model.geometry import Rect, item_bounds, page_area
 from folica.ui.canvas.graph_item import GraphVisual
 from folica.ui.canvas.items import build_page_item_graphics, hit_test_item, measure_text_size_mm
+from folica.ui.canvas.marks import MARGIN_COLOR, CrispRectItem, mark_pen
 from folica.ui.canvas.overlay import CanvasOverlay
 from folica.ui.canvas.text_edit import TextEditor
 from folica.ui.theme import ThemePalette
@@ -116,6 +117,12 @@ class PageCanvasView(QGraphicsView):
         self._page_rect_item.setBrush(QBrush(QColor(_PAGE_FILL_COLOR)))
         self._page_rect_item.setPen(_make_cosmetic_pen(_PAGE_BORDER_COLOR))
         self._scene.addItem(self._page_rect_item)
+
+        self._margin_item = CrispRectItem()  # 表示だけ。書き出しには出ない
+        self._margin_item.setZValue(-95.0)
+        self._margin_item.setBrush(QBrush(Qt.BrushStyle.NoBrush))
+        self._margin_item.setPen(mark_pen(MARGIN_COLOR, dash=True))
+        self._scene.addItem(self._margin_item)
 
         # スライド題名目安は表示専用とし、Page や Document には保存しない。
         self._slide_guide_group = QGraphicsItemGroup()
@@ -346,6 +353,9 @@ class PageCanvasView(QGraphicsView):
 
     def _update_page_frame(self, page: Page) -> None:
         self._page_rect_item.setRect(QRectF(0.0, 0.0, page.width, page.height))
+        area = page_area(page)
+        self._margin_item.setRect(QRectF(area.x, area.y, area.w, area.h))
+        self._margin_item.setVisible(page.margins != NO_MARGINS)
         if page.kind != "slide":
             self._slide_guide_group.setVisible(False)
             return

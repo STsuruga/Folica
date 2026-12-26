@@ -19,10 +19,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from folica.model.document import MAX_PAGE_SIZE_MM, Arrow, Box, Curve, Graph, Id, Item, Page, Picture, Project, Text
+from folica.model.document import Arrow, Box, Curve, Graph, Id, Item, Page, Picture, Project, Text
+from folica.model.sheet_style import style_label
 from folica.model.sync import SyncState
 
 from ..layers import LayersPanel
+from ..settings import own_styles
 from ..theme import ThemePalette
 from .fields import FontField
 from .sections import BaseSection, ItemSection, SelectionKind, _common, action_button, error_label
@@ -47,23 +49,19 @@ class PageSection(BaseSection):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        size_card = self._card("シートの大きさ")
-        self.page_error_label = error_label("pageErrorLabel")
-        self.width_field = self._num(
-            size_card, "幅", "mm", 0.0, MAX_PAGE_SIZE_MM, exclusive_min=True,
-            object_name="pageWidthInput", error_label=self.page_error_label,
-        )
-        self.height_field = self._num(
-            size_card, "高さ", "mm", 0.0, MAX_PAGE_SIZE_MM, exclusive_min=True,
-            object_name="pageHeightInput", error_label=self.page_error_label,
-        )
-        size_card.body_layout.addWidget(self.page_error_label)
-        self.same_size_note = QLabel("", objectName="inspectorHint")
-        self.same_size_note.setWordWrap(True)
-        self.same_size_note.hide()
-        size_card.body_layout.addWidget(self.same_size_note)
-        self.width_field.committed.connect(lambda v: self._emit_size(width=v))
-        self.height_field.committed.connect(lambda v: self._emit_size(height=v))
+        style_card = self._card("シートスタイル")
+        row = QHBoxLayout()
+        names = QVBoxLayout()
+        names.setSpacing(2)
+        self.style_name_label = QLabel(objectName="sheetStyleName", textFormat=Qt.TextFormat.PlainText)
+        self.style_size_label = QLabel(objectName="inspectorHint")
+        names.addWidget(self.style_name_label)
+        names.addWidget(self.style_size_label)
+        row.addLayout(names, stretch=1)
+        self.style_button = action_button("編集", "editSheetStyleButton")
+        self.style_button.clicked.connect(lambda _c=False: self.feature_requested.emit("sheet_style"))
+        row.addWidget(self.style_button)
+        style_card.body_layout.addLayout(row)
 
         graphs_card = self._card("このシートのグラフ全部")
         self._graphs_error = error_label()
@@ -80,13 +78,6 @@ class PageSection(BaseSection):
         self.select_all_graphs_btn.clicked.connect(lambda _c=False: self.select_all_graphs_requested.emit())
         graphs_card.body_layout.addWidget(self.select_all_graphs_btn)
 
-    def _emit_size(self, *, width: float | None = None, height: float | None = None) -> None:
-        if self._page is not None:
-            self.page_size_committed.emit(
-                self._page.width if width is None else width,
-                self._page.height if height is None else height,
-            )
-
     def _emit_all_graphs(self, name: str, value: object) -> None:
         if self._page is None:
             return
@@ -94,23 +85,21 @@ class PageSection(BaseSection):
         if graphs:
             self.items_update_requested.emit({g.id: {name: value} for g in graphs})
 
-    def show_sheet_count(self, count: int) -> None:
-        self.same_size_note.setText(f"シート {count} 枚すべてに反映")
-        self.same_size_note.setVisible(count > 1)
-
     def bind(self, page: Page | None) -> None:
         self._page = page
         if page is None:
-            self.width_field.set_value(None)
-            self.height_field.set_value(None)
+            self.style_name_label.clear()
+            self.style_size_label.clear()
+            self.style_button.setEnabled(False)
             self.all_graphs_pt.set_value(None)
             self.all_graphs_pt.setEnabled(False)
             self.all_graphs_font.set_value(None)
             self.all_graphs_font.setEnabled(False)
             self.select_all_graphs_btn.setEnabled(False)
             return
-        self.width_field.set_value(page.width)
-        self.height_field.set_value(page.height)
+        self.style_name_label.setText(style_label(page, own_styles()))
+        self.style_size_label.setText(f"{page.width:g} × {page.height:g} mm")
+        self.style_button.setEnabled(True)
         graphs = [item for item in page.items if isinstance(item, Graph)]
         self.all_graphs_pt.setEnabled(bool(graphs))
         self.all_graphs_font.setEnabled(bool(graphs))
@@ -172,7 +161,6 @@ def _heading_for(page: Page | None, items: tuple[Item, ...], kind: SelectionKind
 class InspectorPanel(QFrame):
     """幅 300 px の右側パネル。選択内容に合わせて設定セクションを切り替える。"""
 
-    page_size_committed = Signal(float, float)
     items_update_requested = Signal(dict)
     items_preview_requested = Signal(dict)
     dimension_focus_changed = Signal(str)
@@ -228,7 +216,6 @@ class InspectorPanel(QFrame):
 
     def _register_section(self, section: BaseSection) -> None:
         section.before_change = lambda: self.before_change()
-        section.page_size_committed.connect(self.page_size_committed.emit)
         section.items_preview_requested.connect(self.items_preview_requested.emit)
         section.items_update_requested.connect(self.items_update_requested.emit)
         section.dimension_focus_changed.connect(self.dimension_focus_changed.emit)
@@ -267,9 +254,7 @@ class InspectorPanel(QFrame):
         self._register_section(self._page_section)
 
         # 既存 T3 テスト互換の参照名
-        self.width_input: QLineEdit = self._page_section.width_field.line_edit
-        self.height_input: QLineEdit = self._page_section.height_field.line_edit
-        self.page_error_label: QLabel = self._page_section.page_error_label
+        self.all_graphs_input: QLineEdit = self._page_section.all_graphs_pt.line_edit
 
         layout.addWidget(self._section_stack)
         layout.addStretch(1)
@@ -287,7 +272,6 @@ class InspectorPanel(QFrame):
         projects: Mapping[Id, Project] | None = None,
         ungrouped: bool = False,
         sync: SyncState | None = None,
-        sheet_count: int = 1,
     ) -> None:
         self._page, self._selected_ids = page, selected_ids
         if page is None:
@@ -301,7 +285,6 @@ class InspectorPanel(QFrame):
         section = self._get_section(kind)
         if isinstance(section, PageSection):
             section.bind(page)
-            section.show_sheet_count(sheet_count)
         elif isinstance(section, GroupOrMixedSection) and page is not None:
             section.bind(page, items)
         elif isinstance(section, ItemSection) and page is not None:

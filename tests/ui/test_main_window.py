@@ -235,7 +235,9 @@ def test_clicking_buttons_leaves_keys_working_on_the_page(qapp) -> None:
     for button in window.findChildren(QPushButton) + window.findChildren(QToolButton):
         assert not button.focusPolicy() & Qt.FocusPolicy.ClickFocus, button.text() or button.toolTip()
 
-    window.inspector.width_input.setFocus()
+    style_button = window.inspector.findChild(QPushButton, "editSheetStyleButton")
+    style_button.setFocus()
+    assert window.focusWidget() is style_button
     window.select_page(window.current_page_id)
     assert window.focusWidget() is window.canvas_view
 

@@ -1084,9 +1084,9 @@ def test_open_dialog_calls_finish_editing_and_aborts_on_invalid_input(make_windo
 
     # 使えない数があるときは FIX_INPUT_TOAST を出して一覧を開かない
     window.canvas_view.clear_selection()
-    window.inspector.width_input.setFocus()
-    window.inspector.width_input.selectAll()
-    QTest.keyClicks(window.inspector.width_input, "0")
+    window.inspector.all_graphs_input.setFocus()
+    window.inspector.all_graphs_input.selectAll()
+    QTest.keyClicks(window.inspector.all_graphs_input, "0")
 
     assert window.graph_edit.offer_restore_dialog(
         choose_action=lambda _items: pytest.fail("一覧を開いてはいけない"),
@@ -1097,14 +1097,14 @@ def test_open_dialog_calls_finish_editing_and_aborts_on_invalid_input(make_windo
     rel()
 
     # 有効な数に直して開くと、先に確定してから一覧を開く
-    window.inspector.width_input.setFocus()
-    window.inspector.width_input.selectAll()
-    QTest.keyClicks(window.inspector.width_input, "165")
-    opened_width: list[float] = []
+    window.inspector.all_graphs_input.setFocus()
+    window.inspector.all_graphs_input.selectAll()
+    QTest.keyClicks(window.inspector.all_graphs_input, "16.5")
+    opened_pt: list[float | None] = []
 
     def _check_committed(_items):
-        opened_width.append(window.current_page.width)
+        opened_pt.append(window.current_page.items[0].font_pt)
         return ("close", "")
 
     assert window.graph_edit.offer_restore_dialog(choose_action=_check_committed) is False
-    assert opened_width == [pytest.approx(165.0)]
+    assert opened_pt == [pytest.approx(16.5)]

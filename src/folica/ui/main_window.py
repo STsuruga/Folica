@@ -9,13 +9,12 @@ from PySide6 import QtWidgets as _W
 from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QCloseEvent, QKeyEvent, QKeySequence, QResizeEvent
 
-from folica.model.document import Document, Page, PageKind, default_document, new_id
+from folica.model.document import NO_MARGINS, Document, Margins, Page, PageKind, default_document, new_id
 from folica.model.edit import (
     add_page,
     group_items,
     move_items,
     ungroup_items,
-    update_page,
 )
 from folica.model.history import History
 from folica.model.layers import delete_unlocked_visible_items, duplicate_visible_items, expand_move_ids
@@ -38,7 +37,7 @@ from .header import HeaderBar
 from .inspector import InspectorPanel
 from .inspector_controller import InspectorController
 from .layers_controller import LayersController
-from .page_tabs import AddPageDialog, PageTabBar
+from .page_tabs import PageTabBar
 from .parts_controller import PartsController
 from .parts_panel import PartsPanel
 from .picture_controller import PictureController
@@ -193,7 +192,7 @@ class MainWindow(_W.QMainWindow):
         card_lay, stage = _lay(_W.QVBoxLayout, card), _W.QFrame(objectName="stageArea", frameShape=_NO_FRAME)
         self.page_tabs, self.align_bar, self.canvas_view = PageTabBar(), AlignBar(), PageCanvasView()
         self.sheets = SheetController(self)
-        self.page_tabs.add_page_requested.connect(self.open_add_page_dialog)
+        self.page_tabs.add_page_requested.connect(self.sheets.add_tab)
         self.arrange = ArrangeController(self)
         self.inspector_link = InspectorController(self)
         self.layers_link = LayersController(self)
@@ -257,9 +256,6 @@ class MainWindow(_W.QMainWindow):
     def redo(self) -> bool: return self._step_history(self.history.redo)
 
     def toggle_theme(self) -> None: self.set_theme("light" if self._theme_name == "dark" else "dark")
-
-    def update_current_page_size(self, w: float, h: float) -> bool:
-        return self.apply_document(update_page(self.document, self._current_page_id, width=w, height=h), fit=False)
 
     def show_not_implemented(self, feature_name: str | None = None) -> None:
         self.show_toast(f"「{feature_name}」はまだ作っていません" if feature_name else "まだ作っていません")
@@ -357,8 +353,8 @@ class MainWindow(_W.QMainWindow):
             self._sync_document_ui(fit=True)
         return True
 
-    def add_page_from_preset(self, name: str, width: float, height: float, kind: PageKind) -> Page:
-        page = Page(id=new_id(), name=name, width=width, height=height, kind=kind)
+    def add_page_from_preset(self, name: str, width: float, height: float, kind: PageKind, margins: Margins = NO_MARGINS) -> Page:
+        page = Page(id=new_id(), name=name, width=width, height=height, kind=kind, margins=margins)
         self.show_after(add_page(self.document, page), page.id, fit=True)
         return page
 
@@ -375,12 +371,6 @@ class MainWindow(_W.QMainWindow):
             return True
         self.show_toast("入れた数は使えないので、元の数に戻しました")
         return False
-
-    def open_add_page_dialog(self) -> Page | None:
-        if not self.ready_to_leave():
-            return None
-        dlg = AddPageDialog(self)
-        return None if dlg.exec() != _W.QDialog.DialogCode.Accepted else self.add_page_from_preset(*dlg.selected_preset())
 
     def delete_selected(self) -> bool:
         self.finish_editing()

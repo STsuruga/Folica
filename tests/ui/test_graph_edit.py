@@ -212,18 +212,18 @@ def test_open_calls_finish_editing_and_reports_launch_failure(make_window) -> No
     window, _r, launched, _dir = make_window((g1,), projects={"j1": proj})
 
     # 無効な数が欄にあると finish_editing() が False → 開かない
-    window.inspector.width_input.setFocus()
-    window.inspector.width_input.selectAll()
-    QTest.keyClicks(window.inspector.width_input, "0")
+    window.inspector.all_graphs_input.setFocus()
+    window.inspector.all_graphs_input.selectAll()
+    QTest.keyClicks(window.inspector.all_graphs_input, "0")
     assert window.graph_edit.open_graph("g1") is False
     assert launched == []
 
     # 有効な数に直して開くと、先に確定してから開く
-    window.inspector.width_input.setFocus()
-    window.inspector.width_input.selectAll()
-    QTest.keyClicks(window.inspector.width_input, "170")
+    window.inspector.all_graphs_input.setFocus()
+    window.inspector.all_graphs_input.selectAll()
+    QTest.keyClicks(window.inspector.all_graphs_input, "17")
     assert window.graph_edit.open_graph("g1") is True
-    assert window.current_page.width == pytest.approx(170.0)
+    assert window.current_page.items[0].font_pt == pytest.approx(17.0)
     assert len(launched) == 1
 
     # 起動に失敗したら決められた文を出し、作業用ファイルは残す
@@ -498,17 +498,17 @@ def test_waits_while_dragging_and_while_finish_editing_fails(make_window) -> Non
 
     # finish_editing() が False の間も差し替えずに待ち、直したら差し替える
     window.canvas_view.clear_selection()
-    window.inspector.width_input.setFocus()
-    window.inspector.width_input.selectAll()
-    QTest.keyClicks(window.inspector.width_input, "0")
+    window.inspector.all_graphs_input.setFocus()
+    window.inspector.all_graphs_input.selectAll()
+    QTest.keyClicks(window.inspector.all_graphs_input, "0")
     v3 = b'{"v": 3, "after_fix": true}'
     _atomic_save(work_path, v3)
     window.graph_edit.check()
     assert window.document.projects["j1"].data == v2
 
-    window.inspector.width_input.setFocus()
-    window.inspector.width_input.selectAll()
-    QTest.keyClicks(window.inspector.width_input, "180")
+    window.inspector.all_graphs_input.setFocus()
+    window.inspector.all_graphs_input.selectAll()
+    QTest.keyClicks(window.inspector.all_graphs_input, "18")
     window.graph_edit.check()
     assert window.document.projects["j1"].data == v3
 
@@ -832,20 +832,20 @@ def test_poll_skips_debouncing_and_timers_drive_retries_and_polling(make_window,
         window.graph_edit._watcher.removePaths(watched)
 
     window.canvas_view.clear_selection()
-    window.inspector.width_input.setFocus()
-    window.inspector.width_input.selectAll()
-    QTest.keyClicks(window.inspector.width_input, "0")
+    window.inspector.all_graphs_input.setFocus()
+    window.inspector.all_graphs_input.selectAll()
+    QTest.keyClicks(window.inspector.all_graphs_input, "0")
     v4 = b'{"v": 4, "polled_after_fix": true}'
     _atomic_save(work_path, v4)
     window.graph_edit._on_poll_timeout()
     assert window.document.projects["j1"].data == v3
 
-    window.inspector.width_input.setFocus()
-    window.inspector.width_input.selectAll()
-    QTest.keyClicks(window.inspector.width_input, "175")
+    window.inspector.all_graphs_input.setFocus()
+    window.inspector.all_graphs_input.selectAll()
+    QTest.keyClicks(window.inspector.all_graphs_input, "17.5")
     window.graph_edit._poll_timer.start(25)
     _wait_until(lambda: window.document.projects["j1"].data == v4)
-    assert window.current_page.width == pytest.approx(175.0)
+    assert next(i for i in window.current_page.items if i.id == "g1").font_pt == pytest.approx(17.5)
 
 
 def test_launch_graphica_uses_qprocess_or_startfile_without_real_process(tmp_path: Path, monkeypatch) -> None:
@@ -887,9 +887,9 @@ def test_flush_pending_applies_even_when_finish_editing_fails(make_window, monke
 
     # 使えない数がある間は通常見回りでは待つが、flush_pending(force) では入れる(使えない数は使われない)
     window.canvas_view.clear_selection()
-    window.inspector.width_input.setFocus()
-    window.inspector.width_input.selectAll()
-    QTest.keyClicks(window.inspector.width_input, "0")
+    window.inspector.all_graphs_input.setFocus()
+    window.inspector.all_graphs_input.selectAll()
+    QTest.keyClicks(window.inspector.all_graphs_input, "0")
     v2 = b'{"v": 2, "flushed_with_bad_input": true}'
     _atomic_save(work_path, v2)
     window.graph_edit.check()
@@ -897,13 +897,13 @@ def test_flush_pending_applies_even_when_finish_editing_fails(make_window, monke
 
     window.graph_edit.flush_pending()
     assert window.document.projects["j1"].data == v2
-    assert window.current_page.width == pytest.approx(180.0)
+    assert window.current_page.items[0].font_pt is None
 
     # 閉じる前も使えない数があっても先に図へ入れて未保存確認を出す
     window.history.mark_saved()
-    window.inspector.width_input.setFocus()
-    window.inspector.width_input.selectAll()
-    QTest.keyClicks(window.inspector.width_input, "0")
+    window.inspector.all_graphs_input.setFocus()
+    window.inspector.all_graphs_input.selectAll()
+    QTest.keyClicks(window.inspector.all_graphs_input, "0")
     v3 = b'{"v": 3, "close_with_bad_input": true}'
     _atomic_save(work_path, v3)
     asked: list[str] = []
@@ -911,7 +911,7 @@ def test_flush_pending_applies_even_when_finish_editing_fails(make_window, monke
     assert window.close() is False
     assert asked == ["asked"]
     assert window.document.projects["j1"].data == v3
-    assert window.current_page.width == pytest.approx(180.0)
+    assert window.current_page.items[0].font_pt is None
 
 
 def test_open_graph_fails_without_creating_work_file_when_lock_unavailable(make_window) -> None:

@@ -9,7 +9,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QLineEdit, QPushButton
 
 from folica.model.document import Box, Page, Project, validate_document
-from folica.model.edit import add_items, add_page, add_project
+from folica.model.edit import add_items, add_page, add_project, update_page
 from folica.model.sheets import sheets_with
 from folica.ui.export_dialog import ExportChoice
 from folica.ui.main_window import MainWindow
@@ -81,9 +81,7 @@ def test_moving_a_sheet_keeps_the_shown_one(window) -> None:
 
 def test_size_changes_every_sheet_of_the_tab(window) -> None:
     window.sheets.add()
-    note = window.inspector._page_section.same_size_note
-    assert note.isVisibleTo(window.inspector) and "2 枚" in note.text()
-    window.update_current_page_size(120.0, 80.0)
+    window.apply_document(update_page(window.document, window.current_page_id, width=120.0, height=80.0))
     assert {(p.width, p.height) for p in window.document.pages} == {(120.0, 80.0)}
     window.undo()
     assert {(p.width, p.height) for p in window.document.pages} == {(180.0, 100.0)}
@@ -296,8 +294,10 @@ def test_a_wrong_number_stops_the_move_to_another_sheet(window) -> None:
     first = window.current_page_id
     window.sheets.add()
     second = window.current_page_id
-    edit = window.inspector.findChild(QLineEdit, "pageWidthInput")
+    window.select_page(first)
+    window.canvas_view.set_selected_ids(("b",))
+    edit = window.inspector.findChild(QLineEdit, "itemWInput")
     edit.setText("-5")
-    assert not window.select_page(first)
-    assert window.current_page_id == second and "元の数に戻しました" in window.toast_label.text()
-    assert edit.text() == "180" and window.select_page(first)
+    assert not window.select_page(second)
+    assert window.current_page_id == first and "元の数に戻しました" in window.toast_label.text()
+    assert edit.text() == "90" and window.select_page(second)

@@ -1,108 +1,27 @@
-"""タブの帯と「タブを足す」ダイアログ。"""
+"""上のタブの帯。"""
 
 from __future__ import annotations
 
 from PySide6.QtCore import QPoint, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QKeyEvent, QMouseEvent, QPainter, QPen, QPixmap, QWheelEvent
 from PySide6.QtWidgets import (
-    QButtonGroup,
-    QDialog,
     QFrame,
     QHBoxLayout,
-    QLabel,
     QMenu,
     QPushButton,
-    QRadioButton,
     QScrollArea,
     QSizePolicy,
     QToolButton,
-    QVBoxLayout,
     QWidget,
 )
 
-from folica.model.document import Page, PageKind
+from folica.model.document import Page
 from folica.model.templates import TEMPLATES, Template
 
 from .icons import load_icon
 from .inspector.fields import repolish
 from .name_edit import NameEdit
 from .theme import ThemePalette
-
-PAGE_PRESETS: tuple[tuple[str, str, str, float, float, PageKind], ...] = (
-    ("paper_1col", "論文 1段幅", "幅 89 mm。高さは後から変えられます", 89.0, 60.0, "paper"),
-    ("paper_2col", "論文 2段幅", "幅 180 mm", 180.0, 100.0, "paper"),
-    ("slide_16_9", "スライド 16:9", "文字は 18 pt から始めます", 338.7, 190.5, "slide"),
-    ("slide_4_3", "スライド 4:3", "", 254.0, 190.5, "slide"),
-)
-
-
-class AddPageDialog(QDialog):
-    """4 種類のプリセットから新しいタブの大きさを選ぶダイアログ。"""
-
-    def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self.setWindowTitle("タブを足す")
-        self.setMinimumWidth(360)
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(18, 16, 18, 16)
-        layout.setSpacing(8)
-
-        heading = QLabel("タブの大きさ")
-        heading.setObjectName("inspectorHeading")
-        layout.addWidget(heading)
-
-        self._group = QButtonGroup(self)
-        self._group.setExclusive(True)
-        for index, (_preset_id, title, note, _w, _h, _kind) in enumerate(PAGE_PRESETS):
-            card = QFrame()
-            card.setObjectName("presetOptionCard")
-            card.setFrameShape(QFrame.Shape.NoFrame)
-            card_layout = QVBoxLayout(card)
-            card_layout.setContentsMargins(10, 8, 10, 8)
-            card_layout.setSpacing(2)
-
-            radio = QRadioButton(title)
-            radio.setChecked(index == 0)
-            self._group.addButton(radio, index)
-            card_layout.addWidget(radio)
-
-            if note:
-                desc = QLabel(note)
-                desc.setProperty("role", "fieldLabel")
-                desc.setIndent(22)
-                card_layout.addWidget(desc)
-            layout.addWidget(card)
-
-        btn_row = QHBoxLayout()
-        btn_row.setContentsMargins(0, 8, 0, 0)
-        btn_row.setSpacing(8)
-        btn_row.addStretch(1)
-
-        cancel_btn = QPushButton("やめる")
-        cancel_btn.setProperty("role", "action")
-        cancel_btn.setFixedHeight(32)
-        cancel_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        cancel_btn.clicked.connect(self.reject)
-
-        add_btn = QPushButton("足す")
-        add_btn.setProperty("role", "primary")
-        add_btn.setFixedHeight(32)
-        add_btn.setDefault(True)
-        add_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        add_btn.clicked.connect(self.accept)
-
-        btn_row.addWidget(cancel_btn)
-        btn_row.addWidget(add_btn)
-        layout.addLayout(btn_row)
-
-    def selected_preset(self) -> tuple[str, float, float, PageKind]:
-        """選択されているプリセットの (名前, 幅 mm, 高さ mm, 種別) を返す。"""
-        idx = self._group.checkedId()
-        if idx < 0 or idx >= len(PAGE_PRESETS):
-            idx = 0
-        _preset_id, title, _note, width, height, kind = PAGE_PRESETS[idx]
-        return title, width, height, kind
 
 
 class _TabButton(QPushButton):
@@ -193,7 +112,7 @@ class PageTabBar(QFrame):
         self.add_page_button.setObjectName("addPageButton")
         self.add_page_button.setProperty("role", "icon")
         self.add_page_button.setFixedSize(32, 32)
-        self.add_page_button.setToolTip("タブを足す")
+        self.add_page_button.setToolTip("タブを追加")
         self.add_page_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.add_page_button.clicked.connect(lambda _checked=False: self.add_page_requested.emit())
         layout.addWidget(self.add_page_button)
