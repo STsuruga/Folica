@@ -104,7 +104,7 @@ def write_page_file(page: Page, graphs: Mapping[Id, bytes], target: Path, choice
     if choice.format == "svg":
         from folica.export.svg import write_page_svg
 
-        write_page_svg(page, graphs, target)
+        write_page_svg(page, graphs, target, as_shapes=choice.text_as_shapes)
         return ()
     from folica.powerpoint.output import PowerPointError, save_page
 
@@ -321,7 +321,8 @@ class ExportController(QObject):
 
     def _start_svgs(self, session: _ExportSession) -> bool:
         self._active, self._svg_notices = session, ()
-        self._svgs.collect(session.doc, [(graph, False) for graph in session.visible_graphs])
+        shapes = session.choice.format == "svg" and session.choice.text_as_shapes
+        self._svgs.collect(session.doc, [(graph, shapes) for graph in session.visible_graphs])
         return self._active is session or self._last_ok
 
     def _on_svg_progress(self, done: int, total: int) -> None:
