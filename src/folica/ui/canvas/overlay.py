@@ -23,6 +23,7 @@ from folica.model.geometry import HandleName, Point, Rect, graph_frame, item_bou
 from folica.model.layers import is_item_locked_for_edit
 from folica.model.scale import group_rect, resizable_group
 from folica.ui.canvas.arrow_overlay import ArrowHandleName, ArrowOverlayPart
+from folica.ui.canvas.corner_overlay import CornerOverlayPart
 from folica.ui.canvas.curve_overlay import CurveOverlayPart
 
 DimensionMode = Literal["", "xy", "wh", "x", "y", "w", "h"]
@@ -120,9 +121,12 @@ class CanvasOverlay:
         self._dimension_mode: DimensionMode = ""
         self._dimension_rect: Rect | None = None
         self._dimension_labels: dict[str, str] = {}
+        self._corner_radius_mm: float | None = None
+        self._corner_badge_pos: Point | None = None
         self._handle_positions: dict[HandleName, tuple[float, float]] = {}
         self._direct_mode = False
         self._arrow_part = ArrowOverlayPart()
+        self._corner_part = CornerOverlayPart()
         self._curve_part = CurveOverlayPart()
         self._gfx_items: list[QGraphicsItem] = []
 
@@ -143,6 +147,12 @@ class CanvasOverlay:
 
     @property
     def handle_positions(self) -> dict[HandleName, tuple[float, float]]: return dict(self._handle_positions)
+
+    @property
+    def corner_handle_positions(self) -> tuple[Point, ...]: return self._corner_part.handle_positions
+
+    @property
+    def selected_corner(self) -> int | None: return self._corner_part.selected_corner
 
     @property
     def arrow_handle_positions(self) -> dict[ArrowHandleName, tuple[float, float]]: return dict(self._arrow_part.handle_positions)
@@ -191,8 +201,11 @@ class CanvasOverlay:
         self._guides = ()
         self._dimension_mode = ""
         self._dimension_labels = {}
+        self._corner_radius_mm = None
+        self._corner_badge_pos = None
         self._handle_positions = {}
         self._arrow_part.clear()
+        self._corner_part.clear()
         self._curve_part.clear()
         self._remove_gfx()
 
@@ -201,6 +214,8 @@ class CanvasOverlay:
         self._marquee_rect = self._dimension_rect = None
         self._guides = ()
         self._dimension_mode = ""
+        self._corner_radius_mm = None
+        self._corner_badge_pos = None
         self._arrow_part.clear_feedback()
         self._curve_part.clear_draft()
         self._rebuild()
@@ -222,6 +237,7 @@ class CanvasOverlay:
         self._graph_frames = {k: tuple(v) for k, v in graph_frames.items()} if graph_frames is not None else None
         if px_per_mm is not None and math.isfinite(px_per_mm) and px_per_mm > 0.0:
             self._px_per_mm = px_per_mm
+        self._corner_part.sync_selection(self._selected_items, self._px_per_mm, direct_mode=self._direct_mode)
         self._curve_part.sync_selection(self._selected_items, direct_mode=self._direct_mode)
         self._rebuild()
 
@@ -230,7 +246,18 @@ class CanvasOverlay:
         if self._direct_mode == enabled:
             return
         self._direct_mode = enabled
+        self._corner_part.selected_corner = None
+        self._corner_part.sync_selection(self._selected_items, self._px_per_mm, direct_mode=enabled)
         self._curve_part.sync_selection(self._selected_items, direct_mode=enabled)
+        self._rebuild()
+
+    def set_selected_corner(self, index: int | None) -> None:
+        """選んでいる角の丸み印の番号(0..3 または None)を更新する。"""
+        if index is not None and not (0 <= index < 4):
+            raise ValueError(f"角の番号が範囲外です: {index}")
+        if index == self._corner_part.selected_corner:
+            return
+        self._corner_part.selected_corner = index
         self._rebuild()
 
     def set_selected_curve_point(self, index: int | None) -> None:
@@ -308,6 +335,8 @@ class CanvasOverlay:
         dimension_rect: Rect | None = None,
         marquee_rect: Rect | None = None,
         connect_targets: Iterable[Box] = (),
+        corner_radius: float | None = None,
+        corner_badge_pos: Point | None = None,
     ) -> None:
         """ドラッグ中のフィードバック要素を一括更新して再描画回数を抑える。"""
         self._guides = tuple(guides)
@@ -315,6 +344,8 @@ class CanvasOverlay:
         self._dimension_rect = dimension_rect
         self._marquee_rect = marquee_rect
         self._arrow_part.connect_targets = tuple(connect_targets)
+        self._corner_radius_mm = corner_radius
+        self._corner_badge_pos = corner_badge_pos
         self._rebuild()
 
     def refresh_scale(self, px_per_mm: float) -> None:
@@ -324,6 +355,7 @@ class CanvasOverlay:
         if abs(self._px_per_mm - px_per_mm) <= 1e-9:
             return
         self._px_per_mm = px_per_mm
+        self._corner_part.sync_selection(self._selected_items, self._px_per_mm, direct_mode=self._direct_mode)
         self._rebuild()
 
     def hit_test_handle(self, point_mm: tuple[float, float], px_per_mm: float) -> HandleName | None:
@@ -348,6 +380,10 @@ class CanvasOverlay:
     def hit_test_arrow_handle(self, point_mm: tuple[float, float], px_per_mm: float) -> ArrowHandleName | None:
         """矢印端点ハンドルから画面距離内の最寄りハンドル名を返す。"""
         return self._arrow_part.hit_test_handle(point_mm, px_per_mm)
+
+    def hit_test_corner_handle(self, point_mm: Point, px_per_mm: float) -> int | None:
+        """角の丸み印から画面距離内の最寄り角番号(0..3)を返す。"""
+        return self._corner_part.hit_test_handle(point_mm, px_per_mm)
 
     def hit_test_curve_point(self, point_mm: Point, px_per_mm: float) -> int | None:
         """曲線の点ハンドルから画面距離内の最寄り点番号を返す。"""
@@ -377,6 +413,7 @@ class CanvasOverlay:
         self._add(line, z_value)
 
     def _build_selection_and_handles(self) -> None:
+        self._corner_part.handle_positions = ()
         if not self._selected_items or self._page is None:
             self._arrow_part.handle_positions = {}
             self._arrow_part.handle_connected = {}
@@ -428,6 +465,14 @@ class CanvasOverlay:
             target = self._selected_items[0]
             if isinstance(target, (Graph, Box, Picture)) and not target.locked and (self._direct_mode or target.group is None):
                 self._add_handles(item_bounds(target, items_by_id=self._items_by_id, text_sizes=self._text_sizes))
+        self._corner_part.build_handles(
+            self._selected_items,
+            self._px_per_mm,
+            self._add,
+            SELECTION_COLOR,
+            OVERLAY_Z_BASE + 11.0,
+            direct_mode=self._direct_mode,
+        )
 
     def _selected_ids(self) -> tuple[Id, ...]:
         return tuple(i.id for i in self._selected_items)
@@ -486,19 +531,25 @@ class CanvasOverlay:
         self._add(badge, OVERLAY_Z_BASE + 41.0)
 
     def _build_dimensions(self) -> None:
-        if not self._dimension_mode or self._dimension_rect is None:
-            return
-        rect, mode = self._dimension_rect, self._dimension_mode
-        pen = _cosmetic_pen(ACCENT_GUIDE_COLOR, 1.4)
-        if "x" in mode:
-            self._add_dim_pair("x", 0.0, rect.cy, rect.left, rect.cy, rect.x, pen)
-        if "y" in mode:
-            self._add_dim_pair("y", rect.cx, 0.0, rect.cx, rect.top, rect.y, pen)
-        offset = 14.0 / self._px_per_mm
-        if "w" in mode:
-            self._add_dim_pair("w", rect.left, rect.top - offset, rect.right, rect.top - offset, rect.w, pen)
-        if "h" in mode:
-            self._add_dim_pair("h", rect.left - offset, rect.top, rect.left - offset, rect.bottom, rect.h, pen)
+        if self._dimension_mode and self._dimension_rect is not None:
+            rect, mode = self._dimension_rect, self._dimension_mode
+            pen = _cosmetic_pen(ACCENT_GUIDE_COLOR, 1.4)
+            if "x" in mode:
+                self._add_dim_pair("x", 0.0, rect.cy, rect.left, rect.cy, rect.x, pen)
+            if "y" in mode:
+                self._add_dim_pair("y", rect.cx, 0.0, rect.cx, rect.top, rect.y, pen)
+            offset = 14.0 / self._px_per_mm
+            if "w" in mode:
+                self._add_dim_pair("w", rect.left, rect.top - offset, rect.right, rect.top - offset, rect.w, pen)
+            if "h" in mode:
+                self._add_dim_pair("h", rect.left - offset, rect.top, rect.left - offset, rect.bottom, rect.h, pen)
+        if self._corner_radius_mm is not None and self._corner_badge_pos is not None:
+            label = f"{self._corner_radius_mm:.1f} mm"
+            self._dimension_labels["r"] = label
+            badge = _DimensionBadgeItem(label)
+            bx, by = self._corner_badge_pos
+            badge.setPos(bx, by - 16.0 / self._px_per_mm)
+            self._add(badge, OVERLAY_Z_BASE + 41.0)
 
     def _rebuild(self) -> None:
         self._remove_gfx()
