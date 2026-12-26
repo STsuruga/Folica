@@ -211,6 +211,8 @@ class MainWindow(_W.QMainWindow):
         self.canvas_view.document_committed.connect(lambda d: self.apply_document(d, fit=False))
         self.canvas_view.selection_changed.connect(self._on_selection_changed)
         self.canvas_view.tool_finished.connect(lambda: self.set_active_tool("select"))
+        self.canvas_view.shape_freed.connect(lambda had_text: self.show_toast(
+            "自由な形に変わりました。中の文字は、別の文字にしました" if had_text else "自由な形に変わりました"))
         self.canvas_view.graph_open_requested.connect(self.graph_edit.open_graph)
         self.canvas_view.installEventFilter(self)  # 矢印キー等を QGraphicsView より先に捕捉
         self.rulers = RulerFrame(self.canvas_view)
