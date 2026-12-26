@@ -7,6 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
+from uuid import uuid4
 
 from PySide6.QtCore import QFileSystemWatcher, QObject, QProcess, QStandardPaths, Qt, QTimer
 from PySide6.QtWidgets import QApplication
@@ -14,16 +15,26 @@ from PySide6.QtWidgets import QApplication
 from folica.model.document import Document, Graph, Id
 from folica.model.edit import replace_project_data
 from folica.model.graph_edit import (
+    Clock,
     FileSignature,
+    LeftoverEdit,
+    LockAcquirer,
+    LockRelease,
     create_edit_file,
     data_sha256,
     file_matches_bytes,
     file_signature,
     read_stable_gra,
-    remove_edit_folder_if_clean,
     write_edit_info,
 )
 from folica.render.locate import editor_command
+
+from .graph_edit_restore import (
+    AskReplaceFn,
+    ChooseActionFn,
+    ChooseSavePathFn,
+    GraphEditRestore,
+)
 
 if TYPE_CHECKING:
     from .main_window import MainWindow
@@ -115,6 +126,7 @@ class _EditSession:
     doc_generation: int
     taken_sha256: str
     last_sig: FileSignature | None
+    lock_release: LockRelease | None = None
     debounce_pending: bool = False
     bad_reads: int = 0
     bad_sig: FileSignature | None = None
@@ -126,29 +138,95 @@ class _EditSession:
 class GraphEditController(QObject):
     """start を呼ぶまで何もしない(テストの窓が本物の Graphica や利用者フォルダを触らないように)。"""
 
-    def __init__(self, window: MainWindow, *, launcher: Launcher | None = None) -> None:
+    def __init__(
+        self,
+        window: MainWindow,
+        *,
+        launcher: Launcher | None = None,
+        take_lock: LockAcquirer | None = None,
+        now: Clock | None = None,
+        ask_replace: AskReplaceFn | None = None,
+        choose_action: ChooseActionFn | None = None,
+        choose_save_path: ChooseSavePathFn | None = None,
+    ) -> None:
         super().__init__(window)
         self._window = window
         self._launcher: Launcher = launcher if launcher is not None else launch_graphica
         self._folder: Path | None = None
         self._closed = False
+        self._pause_count = 0
         self._doc_generation = 0
         self._sessions: list[_EditSession] = []
-        self._created_folders: set[Path] = set()
         self._debounce_ms = DEBOUNCE_MS
+        self.restore = GraphEditRestore(
+            window,
+            self,
+            take_lock=take_lock,
+            now=now,
+            ask_replace=ask_replace,
+            choose_action=choose_action,
+            choose_save_path=choose_save_path,
+        )
         self._watcher = QFileSystemWatcher(self)
         self._watcher.directoryChanged.connect(self._on_directory_changed)
         self._poll_timer = QTimer(self, interval=POLL_INTERVAL_MS)
-        self._poll_timer.timeout.connect(self.check)
+        self._poll_timer.timeout.connect(self._on_poll_timeout)
         self._debounce_timer = QTimer(self, singleShot=True, interval=DEBOUNCE_MS)
         self._debounce_timer.timeout.connect(self._on_debounce_timeout)
 
-    def start(self, folder: Path, *, launcher: Launcher | None = None) -> None:
-        """作業用フォルダを決めて見張りを始める。"""
+    @property
+    def folder(self) -> Path | None:
+        return self._folder
+
+    @property
+    def is_closed(self) -> bool:
+        return self._closed
+
+    @property
+    def is_paused(self) -> bool:
+        return self._pause_count > 0
+
+    @property
+    def doc_generation(self) -> int:
+        return self._doc_generation
+
+    @property
+    def active_folder_ids(self) -> frozenset[str]:
+        return frozenset(session.folder.name for session in self._sessions)
+
+    def pause(self) -> None:
+        """差し替えを一時停止する(未保存確認中など)。"""
+        self._pause_count += 1
+
+    def resume(self) -> None:
+        """差し替えの一時停止を戻す。"""
+        if self._pause_count > 0:
+            self._pause_count -= 1
+        if self._pause_count == 0 and not self._closed and self._folder is not None:
+            if any(s.debounce_pending or s.pending_retry for s in self._sessions):
+                for s in self._sessions:
+                    if s.pending_retry:
+                        s.debounce_pending = True
+                self._debounce_timer.start(self._debounce_ms)
+
+    def start(
+        self,
+        folder: Path,
+        *,
+        launcher: Launcher | None = None,
+        take_lock: LockAcquirer | None = None,
+        now: Clock | None = None,
+    ) -> None:
+        """作業用フォルダを決めて古い作業用フォルダを片付け、見張りを始める。"""
         self._folder = folder
         if launcher is not None:
             self._launcher = launcher
+        if take_lock is not None:
+            self.restore.take_lock = take_lock
+        if now is not None:
+            self.restore.now = now
         self._closed = False
+        self.restore.cleanup_old(folder)
         self._poll_timer.start()
 
     def open_graph(self, graph_id: Id) -> bool:
@@ -165,9 +243,19 @@ class GraphEditController(QObject):
             return False
         session = self._find_reusable_session(project.id, project.data)
         if session is None:
+            folder_id = uuid4().hex
+            lock_release = self.restore.take_lock(self._folder, folder_id)
             try:
-                created = create_edit_file(self._folder, project.id, project.file_name, project.data)
+                created = create_edit_file(
+                    self._folder,
+                    project.id,
+                    project.file_name,
+                    project.data,
+                    folder_id=folder_id,
+                )
             except OSError:
+                if lock_release is not None:
+                    lock_release()
                 self._window.show_toast(WORK_FILE_FAILED_TOAST)
                 return False
             session = _EditSession(
@@ -178,46 +266,99 @@ class GraphEditController(QObject):
                 doc_generation=self._doc_generation,
                 taken_sha256=created.taken_sha256,
                 last_sig=created.signature,
+                lock_release=lock_release,
             )
             self._sessions.append(session)
-            self._created_folders.add(session.folder)
             self._watcher.addPath(str(session.folder))
         if not self._invoke_launcher(session.path):
             self._window.show_toast(OPEN_FAILED_TOAST)
             return False
         return True
 
+    def watch_existing(
+        self,
+        leftover: LeftoverEdit,
+        taken_sha256: str,
+        signature: FileSignature | None,
+        lock_release: LockRelease | None,
+    ) -> None:
+        """取り戻した作業用フォルダを、この窓の見張りに加える。"""
+        session = _EditSession(
+            folder=leftover.folder,
+            path=leftover.path,
+            project_id=leftover.project_id,
+            file_name=leftover.file_name,
+            doc_generation=self._doc_generation,
+            taken_sha256=taken_sha256,
+            last_sig=signature,
+            lock_release=lock_release,
+        )
+        self._sessions.append(session)
+        if not self._closed and leftover.folder.is_dir():
+            self._watcher.addPath(str(leftover.folder))
+
+    def offer_restore_dialog(
+        self,
+        *,
+        choose_action: ChooseActionFn | None = None,
+        choose_save_path: ChooseSavePathFn | None = None,
+    ) -> bool:
+        """拾えなかった保存の一覧画面を開く。"""
+        return self.restore.open_dialog(choose_action=choose_action, choose_save_path=choose_save_path)
+
+    def offer_for_document(self, *, ask_replace: AskReplaceFn | None = None) -> int:
+        """今の図と一致する拾えなかった保存があれば聞く。"""
+        return self.restore.offer_for_document(ask_replace=ask_replace)
+
     def check(self) -> None:
         """見張っている作業用ファイルの変化を確かめ、必要なら図へ差し替える。"""
-        if self._folder is None or self._closed:
+        if self._folder is None or self._closed or self.is_paused:
             return
-        self._check_sessions(only_debounced=False, force=False, allow_schedule=True, current_doc_only=False)
+        self._check_sessions(
+            only_debounced=False,
+            force=False,
+            allow_schedule=True,
+            current_doc_only=False,
+            skip_debounced=False,
+        )
 
     def flush_pending(self) -> None:
         """閉じるとき・別の図に替える前に、まだ読んでいない保存があれば今の図へ差し替える。"""
-        if self._folder is None or self._closed:
+        if self._folder is None or self._closed or self.is_paused:
             return
-        self._check_sessions(only_debounced=False, force=True, allow_schedule=False, current_doc_only=True)
+        self._check_sessions(
+            only_debounced=False,
+            force=True,
+            allow_schedule=False,
+            current_doc_only=True,
+            skip_debounced=False,
+        )
 
-    def document_replaced(self) -> None:
+    def document_replaced(self, *, is_new: bool = False) -> None:
         """別の図を開いた・新規作成した後に呼ぶ。それまでの作業用ファイルは前の図のものになる。"""
         self._doc_generation += 1
         for session in self._sessions:
             session.pending_retry = False
+            session.debounce_pending = False
+            session.bad_reads = 0
+            session.bad_sig = None
+            session.warned_bad = False
+            session.last_sig = file_signature(session.path)
+        if not is_new and self._folder is not None and not self._closed:
+            self.restore.schedule_offer_for_document(self._doc_generation)
 
     def close(self) -> None:
-        """監視を止め、図に入ったまま変わっていない作業用フォルダだけを消す。"""
+        """監視を止めて鍵を放す(開いている Graphica が後から保存できるよう、フォルダは消さない)。"""
         self._poll_timer.stop()
         self._debounce_timer.stop()
         self._closed = True
         watched = self._watcher.directories()
         if watched:
             self._watcher.removePaths(watched)
-        if self._folder is None:
-            return
         for session in self._sessions:
-            if session.folder in self._created_folders:
-                remove_edit_folder_if_clean(self._folder, session.folder, session.file_name, session.taken_sha256)
+            if session.lock_release is not None:
+                session.lock_release()
+                session.lock_release = None
 
     def _find_reusable_session(self, project_id: Id, data: bytes) -> _EditSession | None:
         for session in reversed(self._sessions):
@@ -250,12 +391,32 @@ class GraphEditController(QObject):
             session.warned_bad = False
             session.bad_sig = None
         session.debounce_pending = True
+        if self.is_paused:
+            session.pending_retry = True
+            return
         self._debounce_timer.start(self._debounce_ms)
 
-    def _on_debounce_timeout(self) -> None:
-        if self._folder is None or self._closed:
+    def _on_poll_timeout(self) -> None:
+        if self._folder is None or self._closed or self.is_paused:
             return
-        self._check_sessions(only_debounced=True, force=False, allow_schedule=True, current_doc_only=False)
+        self._check_sessions(
+            only_debounced=False,
+            force=False,
+            allow_schedule=True,
+            current_doc_only=False,
+            skip_debounced=True,
+        )
+
+    def _on_debounce_timeout(self) -> None:
+        if self._folder is None or self._closed or self.is_paused:
+            return
+        self._check_sessions(
+            only_debounced=True,
+            force=False,
+            allow_schedule=True,
+            current_doc_only=False,
+            skip_debounced=False,
+        )
 
     def _check_sessions(
         self,
@@ -264,12 +425,15 @@ class GraphEditController(QObject):
         force: bool,
         allow_schedule: bool,
         current_doc_only: bool,
+        skip_debounced: bool,
     ) -> None:
         need_debounce = False
         for session in list(self._sessions):
             if current_doc_only and session.doc_generation != self._doc_generation:
                 continue
             if only_debounced and not session.debounce_pending:
+                continue
+            if skip_debounced and session.debounce_pending and self._debounce_timer.isActive():
                 continue
             if self._check_session(session, force=force, allow_schedule=allow_schedule):
                 need_debounce = True
@@ -339,7 +503,7 @@ class GraphEditController(QObject):
                 self._update_info(session)
             return False
 
-        if _is_pointer_busy(self._window):
+        if not force and _is_pointer_busy(self._window):
             session.pending_retry = True
             return False
 

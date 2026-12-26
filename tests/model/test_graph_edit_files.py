@@ -24,6 +24,7 @@ from folica.model.graph_edit import (
     remove_edit_folder_if_clean,
     safe_gra_filename,
     write_edit_info,
+    write_gra_atomic,
 )
 
 
@@ -214,3 +215,81 @@ def test_remove_edit_folder_if_clean_guards_changes_extras_and_outside_paths(tmp
     os.replace(tmp, created2.path)
     assert read_stable_gra(created2.path).data == new_data
     assert not remove_edit_folder_if_clean(base, created2.folder, created2.file_name, created2.taken_sha256)
+
+
+def test_remove_edit_folder_if_clean_requires_info_deletes_gra_first_and_checks_stamp(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    base = tmp_path / "editing"
+    data = b'{"v": 1}'
+
+    # info.json が無いフォルダは消さない
+    no_info = create_edit_file(base, "j1", "no_info.gra", data)
+    (no_info.folder / INFO_FILE_NAME).unlink()
+    assert not remove_edit_folder_if_clean(base, no_info.folder, no_info.file_name, no_info.taken_sha256)
+    assert no_info.path.is_file()
+
+    # 中身を読んだ後と消す直前で更新時刻と大きさが違えば消さない
+    changing = create_edit_file(base, "j1", "changing.gra", data)
+    real_stamp = graph_edit.file_stamp
+    info_path = changing.folder / INFO_FILE_NAME
+    gra_calls = 0
+
+    def _mutating_stamp(p: Path):
+        nonlocal gra_calls
+        if p == changing.path:
+            gra_calls += 1
+            if gra_calls <= 2:
+                return (1000, len(data))
+            return (2000, len(data) + 5)
+        return real_stamp(p)
+
+    monkeypatch.setattr(graph_edit, "file_stamp", _mutating_stamp)
+    assert not remove_edit_folder_if_clean(base, changing.folder, changing.file_name, changing.taken_sha256)
+    assert changing.path.is_file() and info_path.is_file()
+    monkeypatch.setattr(graph_edit, "file_stamp", real_stamp)
+
+    # .gra を消してから info.json を消す(.gra 削除で失敗したら info.json が残る)
+    fail_gra = create_edit_file(base, "j1", "fail.gra", data)
+    orig_unlink = Path.unlink
+    unlinked: list[str] = []
+
+    def _fail_on_gra(self: Path, *args, **kwargs):
+        unlinked.append(self.name)
+        if self == fail_gra.path:
+            raise OSError("locked")
+        return orig_unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", _fail_on_gra)
+    assert not remove_edit_folder_if_clean(base, fail_gra.folder, fail_gra.file_name, fail_gra.taken_sha256)
+    assert unlinked == ["fail.gra"]
+    assert fail_gra.path.is_file() and (fail_gra.folder / INFO_FILE_NAME).is_file()
+
+    # 正常時の削除順も .gra → info.json
+    order_check = create_edit_file(base, "j1", "order.gra", data)
+    unlinked.clear()
+
+    def _record_unlink(self: Path, *args, **kwargs):
+        unlinked.append(self.name)
+        return orig_unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", _record_unlink)
+    assert remove_edit_folder_if_clean(base, order_check.folder, order_check.file_name, order_check.taken_sha256)
+    assert unlinked == ["order.gra", INFO_FILE_NAME]
+    assert not order_check.folder.exists()
+
+
+def test_read_edit_info_rejects_path_traversal_and_write_gra_atomic(tmp_path: Path) -> None:
+    for bad_name in ("../outside.gra", "sub/a.gra", "sub\\a.gra", "..", "."):
+        (tmp_path / INFO_FILE_NAME).write_text(
+            json.dumps({"project_id": "p1", "file_name": bad_name, "taken_sha256": "abc"}),
+            encoding="utf-8",
+        )
+        assert read_edit_info(tmp_path) is None
+
+    dest = tmp_path / "exported" / "plot.gra"
+    payload = b'{"saved": true}'
+    write_gra_atomic(dest, payload)
+    assert dest.read_bytes() == payload
+    assert [p.name for p in dest.parent.iterdir()] == ["plot.gra"]

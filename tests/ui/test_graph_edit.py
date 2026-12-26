@@ -16,9 +16,9 @@ from folica.model import graph_edit as graph_edit_model
 from folica.model.document import Box, Curve, Document, Graph, Page, Project, RichText, Run, Text
 from folica.model.edit import delete_items
 from folica.model.graph_edit import data_sha256, read_edit_info
-from folica.model.storage import load_document
+from folica.model.storage import load_document, save_document
 from folica.render.base import GraphRenderer, RenderRequest, RenderResult
-from folica.ui import graph_edit_controller
+from folica.ui import file_ops, graph_edit_controller
 from folica.ui.graph_edit_controller import (
     MISSING_GRAPH_TOAST,
     OPEN_FAILED_TOAST,
@@ -26,6 +26,7 @@ from folica.ui.graph_edit_controller import (
     REPLACED_TOAST,
     launch_graphica,
 )
+from folica.ui.graph_edit_restore import take_edit_lock
 from folica.ui.main_window import MainWindow
 
 
@@ -138,6 +139,8 @@ def test_does_nothing_until_started(make_window) -> None:
     assert window.graph_edit.open_graph("g1") is False
     window.graph_edit.check()
     window.graph_edit.flush_pending()
+    assert window.graph_edit.offer_for_document() == 0
+    assert window.graph_edit.offer_restore_dialog() is False
     assert not editing_dir.exists()
 
 
@@ -291,6 +294,7 @@ def test_single_undo_noop_same_bytes_and_duplicates_all_replace(make_window) -> 
 
     assert window.graph_edit.open_graph("g1")
     work_path = launched[0]
+    doc_before = window.document
     undo_before = len(window.history._undo_stack)
     req_before = len(renderer.requests)
 
@@ -302,6 +306,15 @@ def test_single_undo_noop_same_bytes_and_duplicates_all_replace(make_window) -> 
     assert len(window.history._undo_stack) == undo_before + 1
     assert {r.item_id for r in renderer.requests[req_before:]} == {"g1", "g2"}
 
+    # 別ページの複製したグラフも同じ新データで描き直され、位置と大きさは変わらない
+    req_before_p2 = len(renderer.requests)
+    assert window.select_page("p2")
+    p2_reqs = [r for r in renderer.requests[req_before_p2:] if r.item_id == "g3"]
+    assert len(p2_reqs) == 1 and p2_reqs[0].project.data == v2
+    g3_after = window.current_page.items[0]
+    assert isinstance(g3_after, Graph) and (g3_after.x, g3_after.y, g3_after.w, g3_after.h) == (10.0, 10.0, 50.0, 40.0)
+    assert window.select_page("p1")
+
     # 同じ中身で保存し直しても履歴は増えずトーストも出ない
     window.toast_label.hide()
     _atomic_save(work_path, v2)
@@ -309,9 +322,9 @@ def test_single_undo_noop_same_bytes_and_duplicates_all_replace(make_window) -> 
     assert len(window.history._undo_stack) == undo_before + 1
     assert not window.toast_label.isVisible()
 
-    # Ctrl+Z 1 回で元のデータに戻る
+    # Ctrl+Z 1 回で Document 全体がまったく同じに戻る
     assert window.undo() is True
-    assert window.document.projects["j1"].data == b'{"v": 1}'
+    assert window.document == doc_before
     assert not window.history.can_undo
 
 
@@ -485,16 +498,18 @@ def test_waits_while_dragging_and_while_finish_editing_fails(make_window) -> Non
     assert window.document.projects["j1"].data == v3
 
 
-def test_flush_before_close_and_clean_vs_unapplied_folder_cleanup(make_window, tmp_path: Path, monkeypatch) -> None:
-    # 1) 保存に気づく前に閉じても、先に図へ入って未保存確認が出る → 保存すればファイルに残りフォルダは消える
+def test_flush_before_close_keeps_folders_and_releases_locks(make_window, tmp_path: Path, monkeypatch) -> None:
+    # 1) 保存に気づく前に閉じても、先に図へ入って未保存確認が出る → 保存すればファイルに残り、フォルダは残しつつ鍵を放す
     proj = _sample_project(data=b'{"v": 1}')
     g1 = Graph(id="g1", name="G1", x=10.0, y=10.0, w=60.0, h=40.0, project="j1")
-    window, _r, launched, _dir = make_window((g1,), projects={"j1": proj})
+    window, _r, launched, editing_dir = make_window((g1,), projects={"j1": proj})
     target_folica = tmp_path / "saved.folica"
     window.current_file = target_folica
     assert window.graph_edit.open_graph("g1")
     work_path = launched[0]
     assert not window.history.is_dirty
+    # 開いている間は鍵が掛かっている
+    assert take_edit_lock(editing_dir, work_path.parent.name) is None
 
     v2 = b'{"v": 2, "just_saved": true}'
     _atomic_save(work_path, v2)
@@ -507,10 +522,15 @@ def test_flush_before_close_and_clean_vs_unapplied_folder_cleanup(make_window, t
     monkeypatch.setattr(window, "_ask_unsaved_choice", lambda: "save")
     assert window.close() is True
     assert load_document(target_folica).projects["j1"].data == v2
-    assert not work_path.parent.exists()
+    assert work_path.is_file()
+    info = read_edit_info(work_path.parent)
+    assert info is not None and info.taken_sha256 == data_sha256(v2)
+    rel = take_edit_lock(editing_dir, work_path.parent.name)
+    assert rel is not None
+    rel()
 
-    # 2) Ctrl+Z で戻した後に閉じるとき、前の保存を勝手に戻さない
-    window2, _r2, launched2, _dir2 = make_window((g1,), projects={"j1": proj})
+    # 2) Ctrl+Z で戻した後に閉じるとき、前の保存を勝手に戻さない(フォルダは残し鍵は放す)
+    window2, _r2, launched2, editing_dir2 = make_window((g1,), projects={"j1": proj})
     assert window2.graph_edit.open_graph("g1")
     work_path2 = launched2[0]
     _atomic_save(work_path2, v2)
@@ -520,15 +540,297 @@ def test_flush_before_close_and_clean_vs_unapplied_folder_cleanup(make_window, t
     monkeypatch.setattr(window2, "_ask_unsaved_choice", lambda: pytest.fail("戻しただけなので未保存確認は出ない"))
     assert window2.close() is True
     assert window2.document.projects["j1"].data == b'{"v": 1}'
-    assert not work_path2.parent.exists()
+    assert work_path2.is_file()
+    rel2 = take_edit_lock(editing_dir2, work_path2.parent.name)
+    assert rel2 is not None
+    rel2()
 
-    # 3) 壊れたファイルのまま閉じたら、図には入らずフォルダが残る
-    window3, _r3, launched3, _dir3 = make_window((g1,), projects={"j1": proj})
+    # 3) 壊れたファイルのまま閉じたら、図には入らずフォルダが残り鍵は放される
+    window3, _r3, launched3, editing_dir3 = make_window((g1,), projects={"j1": proj})
     assert window3.graph_edit.open_graph("g1")
     work_path3 = launched3[0]
     _atomic_save(work_path3, b"{not-valid-yet")
     assert window3.close() is True
     assert work_path3.is_file()
+    rel3 = take_edit_lock(editing_dir3, work_path3.parent.name)
+    assert rel3 is not None
+    rel3()
+
+
+def test_save_file_as_flushes_changes_made_while_choosing_path(make_window, tmp_path: Path, monkeypatch) -> None:
+    proj = _sample_project(data=b'{"v": 1}')
+    g1 = Graph(id="g1", name="G1", x=10.0, y=10.0, w=60.0, h=40.0, project="j1")
+    window, _r, launched, _dir = make_window((g1,), projects={"j1": proj})
+    assert window.graph_edit.open_graph("g1")
+    work_path = launched[0]
+    target = tmp_path / "latest.folica"
+    v2 = b'{"v": 2, "during_save_dialog": true}'
+
+    # 保存先を選んでいる間に Graphica が保存しても、新しい図を書いて保存済みにする
+    def _fake_choose(_parent, _current):
+        _atomic_save(work_path, v2)
+        return target
+
+    monkeypatch.setattr(file_ops, "choose_save_path", _fake_choose)
+    assert window.save_file_as() is True
+    assert window.document.projects["j1"].data == v2
+    assert load_document(target) == window.document
+    assert not window.history.is_dirty
+
+    # 保存先を選んでいる間にすでに差し替わっていた場合も、書いた図と保存済みの図が一致する
+    target2 = tmp_path / "latest2.folica"
+    v3 = b'{"v": 3, "applied_mid_dialog": true}'
+
+    def _fake_choose_applied(_parent, _current):
+        _atomic_save(work_path, v3)
+        window.graph_edit.check()
+        return target2
+
+    monkeypatch.setattr(file_ops, "choose_save_path", _fake_choose_applied)
+    assert window.save_file_as() is True
+    assert window.document.projects["j1"].data == v3
+    assert load_document(target2) == window.document
+    assert not window.history.is_dirty
+
+
+def test_open_file_chooses_path_before_unsaved_check_and_flushes(make_window, tmp_path: Path, monkeypatch) -> None:
+    proj = _sample_project(data=b'{"v": 1}')
+    g1 = Graph(id="g1", name="G1", x=10.0, y=10.0, w=60.0, h=40.0, project="j1")
+    window, _r, launched, _dir = make_window((g1,), projects={"j1": proj})
+    other_path = tmp_path / "other.folica"
+    other_doc = Document(pages=(Page(id="p_other", name="別図", width=120.0, height=80.0),))
+    save_document(other_doc, other_path)
+
+    # 1) 変更があっても、ファイル選択をやめたら未保存確認を聞かない
+    assert window.graph_edit.open_graph("g1")
+    work_path = launched[0]
+    _atomic_save(work_path, b'{"v": 2}')
+    window.graph_edit.check()
+    assert window.history.is_dirty
+    monkeypatch.setattr(file_ops, "choose_open_path", lambda _p: None)
+    monkeypatch.setattr(window, "_ask_unsaved_choice", lambda: pytest.fail("キャンセル時に聞いてはいけない"))
+    assert window.open_file() is False
+
+    # 2) 未変更の状態で開くファイルを選んでいる間に Graphica が保存 → 未保存確認が出て、やめるなら捨てない
+    saved_here = tmp_path / "here.folica"
+    assert window.save_file_as(saved_here) is True
+    assert not window.history.is_dirty
+    v3 = b'{"v": 3, "saved_during_open_picker": true}'
+
+    def _pick_other(_parent):
+        _atomic_save(work_path, v3)
+        return other_path
+
+    asked: list[str] = []
+    monkeypatch.setattr(file_ops, "choose_open_path", _pick_other)
+    monkeypatch.setattr(window, "_ask_unsaved_choice", lambda: (asked.append("asked"), "cancel")[1])
+    assert window.open_file() is False
+    assert asked == ["asked"]
+    assert window.document.projects["j1"].data == v3
+
+    # 3) 今度は「保存する」を選ぶと、v3 が保存されてから別図が開く
+    monkeypatch.setattr(file_ops, "choose_open_path", lambda _p: other_path)
+    monkeypatch.setattr(window, "_ask_unsaved_choice", lambda: "save")
+    assert window.open_file() is True
+    assert load_document(saved_here).projects["j1"].data == v3
+    assert window.current_file == other_path
+    assert window.document == other_doc
+
+
+def test_confirm_discard_or_save_pauses_and_reasks_unless_cancelled(make_window, monkeypatch) -> None:
+    proj = _sample_project(data=b'{"v": 1}')
+    g1 = Graph(id="g1", name="G1", x=10.0, y=10.0, w=60.0, h=40.0, project="j1")
+    window, _r, launched, _dir = make_window((g1,), projects={"j1": proj})
+    assert window.graph_edit.open_graph("g1")
+    work_path = launched[0]
+    v2 = b'{"v": 2}'
+    v3 = b'{"v": 3}'
+    v4 = b'{"v": 4}'
+    _atomic_save(work_path, v2)
+    window.graph_edit.check()
+
+    # 1) 聞いている間は差し替えが止まり、「保存しない」の後に変わっていれば聞き直す
+    seen_data: list[bytes] = []
+
+    def _ask_discard():
+        seen_data.append(window.document.projects["j1"].data)
+        if len(seen_data) == 1:
+            _atomic_save(work_path, v3)
+            window.graph_edit.check()
+            assert window.document.projects["j1"].data == v2, "確認中は差し替えない"
+        return "discard"
+
+    monkeypatch.setattr(window, "_ask_unsaved_choice", _ask_discard)
+    assert window.confirm_discard_or_save() is True
+    assert seen_data == [v2, v3]
+
+    # 2) 「やめる」のときは、聞いている間に変わっていても聞き直さない
+    cancel_calls: list[bytes] = []
+
+    def _ask_cancel():
+        cancel_calls.append(window.document.projects["j1"].data)
+        _atomic_save(work_path, v4)
+        window.graph_edit.check()
+        assert window.document.projects["j1"].data == v3
+        return "cancel"
+
+    monkeypatch.setattr(window, "_ask_unsaved_choice", _ask_cancel)
+    assert window.confirm_discard_or_save() is False
+    assert cancel_calls == [v3]
+    # 戻った後は通常の見回りで v4 が入る
+    window.graph_edit.check()
+    assert window.document.projects["j1"].data == v4
+
+
+def test_flush_pending_ignores_pointer_busy_and_new_open_flush_before_prompt(make_window, tmp_path: Path, monkeypatch) -> None:
+    proj = _sample_project(data=b'{"v": 1}')
+    g1 = Graph(id="g1", name="G1", x=10.0, y=10.0, w=60.0, h=40.0, project="j1")
+    window, _r, launched, _dir = make_window((g1,), projects={"j1": proj})
+    assert window.graph_edit.open_graph("g1")
+    work_path = launched[0]
+
+    # マウス押下中でも flush_pending は差し替える
+    monkeypatch.setattr(graph_edit_controller, "_is_pointer_busy", lambda _w: True)
+    v2 = b'{"v": 2, "busy_flush": true}'
+    _atomic_save(work_path, v2)
+    window.graph_edit.check()
+    assert window.document.projects["j1"].data == b'{"v": 1}'
+    window.graph_edit.flush_pending()
+    assert window.document.projects["j1"].data == v2
+    monkeypatch.setattr(graph_edit_controller, "_is_pointer_busy", lambda _w: False)
+
+    # 新規・開くの前に、まだ読んでいない保存が入ってから未保存確認が出る
+    saved_path = tmp_path / "base.folica"
+    assert window.save_file_as(saved_path) is True
+    other_path = tmp_path / "another.folica"
+    save_document(Document(pages=(Page(id="p_a", name="別", width=100.0, height=80.0),)), other_path)
+
+    v3 = b'{"v": 3, "before_new": true}'
+    _atomic_save(work_path, v3)
+    asked_new: list[bool] = []
+    monkeypatch.setattr(window, "_ask_unsaved_choice", lambda: (asked_new.append(True), "cancel")[1])
+    assert window.new_document() is False
+    assert asked_new == [True] and window.document.projects["j1"].data == v3
+
+    assert window.save_file_as(saved_path) is True
+    v4 = b'{"v": 4, "before_open": true}'
+    _atomic_save(work_path, v4)
+    asked_open: list[bool] = []
+    monkeypatch.setattr(window, "_ask_unsaved_choice", lambda: (asked_open.append(True), "cancel")[1])
+    assert window.open_file(other_path) is False
+    assert asked_open == [True] and window.document.projects["j1"].data == v4
+
+
+def test_switching_document_while_waiting_does_not_toast_missing_graph(make_window, monkeypatch) -> None:
+    proj = _sample_project(data=b'{"v": 1}')
+    g1 = Graph(id="g1", name="G1", x=10.0, y=10.0, w=50.0, h=40.0, project="j1")
+    b1 = Box(id="b1", name="箱", kind="rect", x=90.0, y=20.0, w=30.0, h=20.0)
+    window, _r, launched, _dir = make_window((g1, b1), projects={"j1": proj})
+    toasts: list[str] = []
+    monkeypatch.setattr(window, "show_toast", toasts.append)
+
+    assert window.graph_edit.open_graph("g1")
+    work_path = launched[0]
+    window.graph_edit._debounce_ms = 20
+
+    # 引いている途中に保存されて待ち状態になったまま別の図へ替える
+    start_px = _vp_point(window, 105.0, 30.0)
+    mid_px = _vp_point(window, 120.0, 30.0)
+    alt = Qt.KeyboardModifier.AltModifier
+    _send_mouse(window, QEvent.Type.MouseButtonPress, start_px, modifiers=alt)
+    _send_mouse(window, QEvent.Type.MouseMove, mid_px, button=Qt.MouseButton.NoButton, modifiers=alt)
+    _atomic_save(work_path, b'{"v": 2, "waiting": true}')
+    window.graph_edit.check()
+    assert window.document.projects["j1"].data == b'{"v": 1}'
+
+    other_doc = Document(pages=(Page(id="p_other", name="別図", width=180.0, height=100.0),))
+    window._replace_document(other_doc, None)
+    _send_mouse(window, QEvent.Type.MouseButtonRelease, mid_px, buttons=Qt.MouseButton.NoButton, modifiers=alt)
+
+    # 別の図に替えた後に保存していなければ「今の図にありません」は出ない
+    window.graph_edit._on_debounce_timeout()
+    window.graph_edit.check()
+    assert toasts == []
+
+    # 替えた後に新しく保存されたら 1 回だけ知らせる
+    _atomic_save(work_path, b'{"v": 3, "after_switch": true}')
+    window.graph_edit.check()
+    assert toasts == [MISSING_GRAPH_TOAST]
+
+
+def test_poll_skips_debouncing_and_timers_drive_retries_and_polling(make_window, monkeypatch) -> None:
+    proj = _sample_project(data=b'{"v": 1}')
+    g1 = Graph(id="g1", name="G1", x=10.0, y=10.0, w=60.0, h=40.0, project="j1")
+    window, _r, launched, _dir = make_window((g1,), projects={"j1": proj})
+    toasts: list[str] = []
+    monkeypatch.setattr(window, "show_toast", toasts.append)
+
+    assert window.graph_edit.open_graph("g1")
+    work_path = launched[0]
+
+    # 1) 150 ms 待ちの途中は 2 秒見回りが読まず、待ちタイマーに任せる
+    window.graph_edit._debounce_ms = 120
+    v2 = b'{"v": 2, "debounced": true}'
+    _atomic_save(work_path, v2)
+    window.graph_edit._on_directory_changed(str(work_path.parent))
+    assert window.graph_edit._debounce_timer.isActive()
+
+    reads: list[Path] = []
+    real_read = graph_edit_controller.read_stable_gra
+    monkeypatch.setattr(graph_edit_controller, "read_stable_gra", lambda p: (reads.append(p), real_read(p))[1])
+    window.graph_edit._on_poll_timeout()
+    assert reads == [] and window.document.projects["j1"].data == b'{"v": 1}'
+    _wait_until(lambda: window.document.projects["j1"].data == v2)
+    assert len(reads) >= 1
+    monkeypatch.setattr(graph_edit_controller, "read_stable_gra", real_read)
+
+    # 2) 書きかけの読み直しがタイマーで本当に動く
+    window.graph_edit._debounce_ms = 20
+    v3 = b'{"v": 3, "timer_changing": true}'
+    real_stamp = graph_edit_model.file_stamp
+    changing_once = iter([(1, 10), (2, 20)])
+
+    def _stamp_changing_once(p: Path):
+        if p == work_path:
+            val = next(changing_once, None)
+            if val is not None:
+                return val
+        return real_stamp(p)
+
+    monkeypatch.setattr(graph_edit_model, "file_stamp", _stamp_changing_once)
+    _atomic_save(work_path, v3)
+    window.graph_edit._on_directory_changed(str(work_path.parent))
+    _wait_until(lambda: window.document.projects["j1"].data == v3)
+    assert next(changing_once, None) is None
+    monkeypatch.setattr(graph_edit_model, "file_stamp", real_stamp)
+
+    # 3) 壊れたファイルの読み直しがタイマーで 5 回動き、1 回だけ知らせる
+    toasts.clear()
+    _atomic_save(work_path, b"{corrupt-timer")
+    window.graph_edit._on_directory_changed(str(work_path.parent))
+    _wait_until(lambda: READ_FAILED_TOAST in toasts)
+    assert toasts == [READ_FAILED_TOAST]
+
+    # 4) フォルダ監視を外しても、見回りタイマーで変化を拾う + 使えない値を直した後に差し替わる
+    watched = window.graph_edit._watcher.directories()
+    if watched:
+        window.graph_edit._watcher.removePaths(watched)
+
+    window.canvas_view.clear_selection()
+    window.inspector.width_input.setFocus()
+    window.inspector.width_input.selectAll()
+    QTest.keyClicks(window.inspector.width_input, "0")
+    v4 = b'{"v": 4, "polled_after_fix": true}'
+    _atomic_save(work_path, v4)
+    window.graph_edit._on_poll_timeout()
+    assert window.document.projects["j1"].data == v3
+
+    window.inspector.width_input.setFocus()
+    window.inspector.width_input.selectAll()
+    QTest.keyClicks(window.inspector.width_input, "175")
+    window.graph_edit._poll_timer.start(25)
+    _wait_until(lambda: window.document.projects["j1"].data == v4)
+    assert window.current_page.width == pytest.approx(175.0)
 
 
 def test_launch_graphica_uses_qprocess_or_startfile_without_real_process(tmp_path: Path, monkeypatch) -> None:

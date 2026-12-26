@@ -28,11 +28,11 @@ def main(argv: list[str] | None = None) -> int:
     window.graph_controller.versions_mixed.connect(lambda new, old: window.show_toast(
         f"今描いたグラフは Graphica {new}、ほかのグラフは {old} の絵です。見た目が少し違うかもしれません",
     ))
+    window.backup.start(default_backup_folder())
+    window.graph_edit.start(default_editing_folder())
     if len(args) > 1 and args[1]:
         window.open_file(args[1], prompt_if_dirty=False)
     window.show()
-    window.backup.start(default_backup_folder())
-    window.graph_edit.start(default_editing_folder())
     QTimer.singleShot(0, window.backup.offer)
     return app.exec()
 
