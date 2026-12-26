@@ -17,11 +17,9 @@
 ## 要るもの
 
 - Windows(64 ビット)
-- **Graphica v2.11.0 より新しい版。** グラフを描くのは Graphica です。v2.11.0 までの版では、Folica は起動しますが、グラフは表示されません。
+- **Graphica v2.12.0 以降。** グラフを描くのは Graphica です。それより前の版では、Folica は起動しますが、グラフは表示されません。
 
 ## 入れ方
-
-> インストーラーは準備中です。グラフを描く機能の入った Graphica の次の版と一緒に公開します。
 
 1. [Releases](https://github.com/STsuruga/Folica/releases/latest) から `Folica-(版)-setup.exe` をダウンロードして開きます。Python は要りません。
 2. 「Windows によって PC が保護されました」と出たら、「詳細情報」を押し、「実行」を選びます。発行元を証明する有料の署名を付けていないために出ます。

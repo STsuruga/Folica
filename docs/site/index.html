@@ -61,7 +61,7 @@
       <h1>Folica</h1>
       <p class="lead"><a href="https://stsuruga.github.io/Graphica/">Graphica</a> のグラフを並べ、番号・文字・矢印・図形を足して、論文の図や PowerPoint の図に仕上げるアプリです。並べた後でも、グラフはいつでも直せます。</p>
       <div class="cta">
-        <a class="btn primary" id="cta-windows" href="#download">Windows 版は、まもなく公開</a>
+        <a class="btn primary" id="cta-windows" href="https://github.com/STsuruga/Folica/releases/latest">Windows 版をダウンロード</a>
         <a class="btn" href="https://github.com/STsuruga/Folica/wiki">使い方を見る</a>
       </div>
       <p class="release-note" id="release-note">無料・オープンソース(MIT License)</p>
@@ -199,11 +199,10 @@
       <h2>ダウンロード</h2>
       <p class="sub">インストーラーを開いて進めるだけです。Python は要りません。</p>
       <div class="cta" style="justify-content:flex-start">
-        <a class="btn primary" id="dl-setup" href="https://github.com/STsuruga/Folica/releases">Windows 版は、まもなく公開</a>
+        <a class="btn primary" id="dl-setup" href="https://github.com/STsuruga/Folica/releases/latest">Windows 版をダウンロード</a>
         <a class="btn" href="https://github.com/STsuruga/Folica/releases">すべての版と変更点</a>
       </div>
-      <p id="soon">インストーラーは準備中です。グラフを描く機能の入った Graphica の次の版と一緒に公開します。</p>
-      <div class="note"><strong>Graphica も入れてください。</strong>グラフを描くのは Graphica です。<strong>v2.11.0 より新しい</strong> <a href="https://stsuruga.github.io/Graphica/#download">Graphica</a> が要ります。v2.11.0 までの版では、Folica は起動しますが、グラフは表示されません。</div>
+      <div class="note"><strong>Graphica も入れてください。</strong>グラフを描くのは Graphica です。<strong>v2.12.0 以降の</strong> <a href="https://stsuruga.github.io/Graphica/#download">Graphica</a> が要ります。それより前の版では、Folica は起動しますが、グラフは表示されません。</div>
       <h3 style="margin-top:32px">入れ方</h3>
       <ol class="steps">
         <li>Graphica を入れる(もう入っていれば、最新の版にする)。</li>
@@ -246,7 +245,7 @@
 </footer>
 
 <script>
-// 版とインストーラーは、最新のリリースから埋める。リリースが無い間は「まもなく公開」のまま
+// 版とインストーラーは、最新のリリースから埋める。取れなければ Releases のページへのリンクのまま
 fetch('https://api.github.com/repos/STsuruga/Folica/releases/latest')
   .then(function (r) { return r.ok ? r.json() : null; })
   .then(function (release) {
@@ -255,12 +254,7 @@ fetch('https://api.github.com/repos/STsuruga/Folica/releases/latest')
       '最新版 ' + release.tag_name + '(' + (release.published_at || '').slice(0, 10).replace(/-/g, '/') + ') · 無料・オープンソース(MIT License)';
     var setup = (release.assets || []).filter(function (a) { return /-setup\.exe$/.test(a.name); })[0];
     if (!setup) return;
-    ['cta-windows', 'dl-setup'].forEach(function (id) { 
-      var link = document.getElementById(id);
-      link.href = setup.browser_download_url;
-      link.textContent = 'Windows 版をダウンロード';
-    });
-    document.getElementById('soon').remove();
+    ['cta-windows', 'dl-setup'].forEach(function (id) { document.getElementById(id).href = setup.browser_download_url; });
   })
   .catch(function () {});
 </script>
