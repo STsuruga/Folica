@@ -7,6 +7,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtWidgets import QApplication
 
+from folica import receive
 from folica.render.graphica import GraphicaRenderer
 from folica.render.locate import find_graphica
 from folica.self_check import FLAG, run
@@ -36,6 +37,8 @@ def main(argv: list[str] | None = None) -> int:
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough,
     )
     args = sys.argv if argv is None else argv
+    if receive.FLAG in args[1:]:  # Graphica からの使い。窓は出さない
+        return receive.run(args[args.index(receive.FLAG) + 1:])
     app = QApplication(args)
     app.setApplicationName("Folica")
     app.setWindowIcon(QIcon(str(ICON)))
@@ -56,6 +59,7 @@ def main(argv: list[str] | None = None) -> int:
     if len(args) > 1 and args[1]:
         window.open_file(args[1], prompt_if_dirty=False)
     window.show()
+    window.receive.start()
     return app.exec()
 
 

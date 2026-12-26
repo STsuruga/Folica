@@ -42,6 +42,7 @@ from .parts_controller import PartsController
 from .parts_panel import PartsPanel
 from .picture_controller import PictureController
 from .powerpoint_controller import PowerPointController
+from .receive_controller import ReceiveController
 from .share_controller import ShareController
 from .shortcuts import handle_key
 from .text_bar_controller import TextBarController
@@ -111,6 +112,7 @@ class MainWindow(_W.QMainWindow):
             button.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.canvas_view.setFocus()
         self.backup = BackupController(self)
+        self.receive = ReceiveController(self)
 
     @property
     def theme_name(self) -> ThemeName: return self._theme_name

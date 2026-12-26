@@ -53,5 +53,11 @@ Root: HKA; Subkey: "Software\Classes\Folica.Document\shell\open\command"; ValueT
 Root: HKA; Subkey: "Software\Classes\.folica"; ValueType: string; ValueName: ""; ValueData: "Folica.Document"; Flags: uninsdeletevalue; Tasks: fileassoc
 Root: HKA; Subkey: "Software\Classes\.folica\OpenWithProgids"; ValueType: string; ValueName: "Folica.Document"; ValueData: ""; Flags: uninsdeletevalue; Tasks: fileassoc
 
+; Graphica の「Folica に送る」が見る(docs/receive-protocol.md)
+Root: HKA; Subkey: "Software\Folica"; Flags: uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Folica\Install"; ValueType: string; ValueName: "ExePath"; ValueData: "{app}\Folica.exe"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Folica\Install"; ValueType: string; ValueName: "Version"; ValueData: "{#AppVersion}"
+Root: HKA; Subkey: "Software\Folica\Install"; ValueType: dword; ValueName: "AddGraph"; ValueData: "1"
+
 [Run]
 Filename: "{app}\Folica.exe"; Description: "{cm:LaunchProgram,Folica}"; Flags: nowait postinstall skipifsilent

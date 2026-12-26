@@ -10,6 +10,7 @@ from PIL import Image
 
 import folica
 from folica import __main__ as entry
+from folica import receive
 from folica.self_check import run
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,6 +36,16 @@ def test_installer_waits_for_the_running_app_and_keeps_the_users_files() -> None
     text = (ROOT / "packaging" / "folica.iss").read_text(encoding="utf-8-sig")
     assert f"AppMutex={entry.RUNNING_NAME}\n" in text and "CloseApplications=no" in text
     assert "[UninstallDelete]" not in text and "localappdata" not in text.lower(), "自動保存の控えには触らない"
+
+
+def test_installer_tells_graphica_where_folica_is() -> None:
+    text = (ROOT / "packaging" / "folica.iss").read_text(encoding="utf-8-sig")
+    lines = [line for line in text.splitlines() if r'"Software\Folica\Install"' in line]
+    assert [name for name in ("ExePath", "Version", "AddGraph") if any(f'ValueName: "{name}"' in line for line in lines)] == [
+        "ExePath", "Version", "AddGraph"]
+    note = (ROOT / "docs" / "receive-protocol.md").read_text(encoding="utf-8")
+    assert receive.FLAG in note and r"Software\Folica\Install" in note
+    assert (receive.RECEIVED, receive.BAD_FILE, receive.NO_ANSWER) == (0, 2, 3), "Graphica と決めた番号"
 
 
 def test_icon_has_every_size_and_version_is_one() -> None:
