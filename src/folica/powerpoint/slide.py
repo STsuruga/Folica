@@ -1,9 +1,11 @@
-"""python-pptx のスライドに図形を足す。1枚の .pptx に書き出す。"""
+"""python-pptx のスライドに図形を足す。.pptx に書き出す。"""
+
+from __future__ import annotations
 
 import io
 import os
 import tempfile
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 
 from lxml import etree
@@ -30,7 +32,14 @@ class DeckError(Exception):
     """ファイルに書き出せない。文は、そのまま画面に出せる。"""
 
 
-def add_graph(slide: Slide, drawing: Drawing, name: str, left_mm: float, top_mm: float, book: FontBook | None = None) -> tuple[Notice, ...]:
+def add_graph(
+    slide: Slide,
+    drawing: Drawing,
+    name: str,
+    left_mm: float,
+    top_mm: float,
+    book: FontBook | None = None,
+) -> tuple[Notice, ...]:
     """グラフを、直せる図形のまとまりとして足す。返り値は、そのまま直せなかったことの一覧。"""
     used = [int(v) for v in slide.shapes._spTree.xpath("//p:cNvPr/@id") if v.isdigit()]
     group = build_group(drawing, name, left_mm * _PT_PER_MM, top_mm * _PT_PER_MM, max(used, default=1) + 1, book)
@@ -39,33 +48,51 @@ def add_graph(slide: Slide, drawing: Drawing, name: str, left_mm: float, top_mm:
 
 
 def _add(slide: Slide, shapes: Iterable[str], media: Iterable[Media]) -> None:
-    names = {}
-    for i, m in enumerate(media, 1):
+    already = {str(p.partname) for p in slide.part.package.iter_parts()}
+    names: dict[str, str] = {}
+    for m in media:
         if m.kind == "svg":
-            part = Part(PackURI(f"/ppt/media/graph{i}.svg"), "image/svg+xml", slide.part.package, m.data)
+            num = 1
+            while f"/ppt/media/graph{num}.svg" in already:
+                num += 1
+            uri = f"/ppt/media/graph{num}.svg"
+            already.add(uri)
+            part = Part(PackURI(uri), "image/svg+xml", slide.part.package, m.data)
             names[m.key] = slide.part.relate_to(part, _IMAGE)
         else:
             names[m.key] = slide.part.get_or_add_image_part(io.BytesIO(m.data))[1]
     head = f'<x xmlns:p="{NS_P}" xmlns:a="{NS_A}" xmlns:r="{NS_R}">'
     root = etree.fromstring(f"{head}{''.join(shapes)}</x>", etree.XMLParser(huge_tree=True))
     for element in root.iter():
-        if element.get(_EMBED) in names:
-            element.set(_EMBED, names[element.get(_EMBED)])
+        key = element.get(_EMBED)
+        if key in names:
+            element.set(_EMBED, names[key])
     for shape in root:
         slide.shapes._spTree.append(parse_xml(etree.tostring(shape)))
 
 
 def write_deck(page: PageShapes, path: Path | str) -> tuple[Notice, ...]:
-    """一時ファイルに書き、読み直して確かめてから置き換える。途中で失敗しても、前のファイルは変わらない。"""
+    """1 枚のスライドを一時ファイルに書き、読み直して確かめてから置き換える。"""
+    return write_slides((page,), path)
+
+
+def write_slides(pages: Sequence[PageShapes], path: Path | str) -> tuple[Notice, ...]:
+    """複数のスライドを一時ファイルに書き、読み直して確かめてから置き換える。途中で失敗しても、前のファイルは変わらない。"""
+    if not pages:
+        raise DeckError("書き出すシートがありません。")
     target = Path(path)
     if not target.parent.is_dir():
         raise DeckError("保存先のフォルダが見つかりません。保存先を確認してからやり直してください。")
+    if target.is_dir():
+        raise DeckError("同じ名前のフォルダがあるため、書き出せませんでした。別の名前を選んでください。")
     deck = Presentation()
-    sides = [min(max(v, _SMALLEST), _LARGEST) for v in (page.width, page.height)]
+    first = pages[0]
+    sides = [min(max(v, _SMALLEST), _LARGEST) for v in (first.width, first.height)]
     deck.slide_width, deck.slide_height = map(Pt, sides)
     info = deck.core_properties
     info.author = info.last_modified_by = info.title = ""  # python-pptx の見本に入っている名前と題名
-    _add(deck.slides.add_slide(deck.slide_layouts[6]), page.shapes, page.media)
+    for page in pages:
+        _add(deck.slides.add_slide(deck.slide_layouts[6]), page.shapes, page.media)
     temp: Path | None = None
     try:
         with tempfile.NamedTemporaryFile("wb", dir=target.parent, prefix=".folica-tmp-", suffix=".tmp", delete=False) as f:
@@ -74,8 +101,9 @@ def write_deck(page: PageShapes, path: Path | str) -> tuple[Notice, ...]:
             f.flush()
             os.fsync(f.fileno())
         with open(temp, "rb") as f:
-            written = Presentation(f).slides[0].shapes._spTree
-        if len(written.xpath("./p:sp|./p:pic|./p:grpSp|./p:cxnSp")) != len(page.shapes):
+            loaded = Presentation(f)
+            counts = [len(s.shapes._spTree.xpath("./p:sp|./p:pic|./p:grpSp|./p:cxnSp")) for s in loaded.slides]
+        if counts != [len(p.shapes) for p in pages]:
             raise DeckError("書き出した後の確認で、中身が足りませんでした。前のファイルは変更していません。")
         os.replace(temp, target)
         temp = None
@@ -84,7 +112,7 @@ def write_deck(page: PageShapes, path: Path | str) -> tuple[Notice, ...]:
     finally:
         if temp is not None:
             temp.unlink(missing_ok=True)
-    if sides != [page.width, page.height]:
+    if sides != [first.width, first.height]:
         limits = "PowerPoint のスライドの1辺は 25.4〜1422.4 mm なので、スライドの大きさがシートと違います。"
         return (Notice("size", f"{limits}図の大きさは変わりません。"),)
     return ()

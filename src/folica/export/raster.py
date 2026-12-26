@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import io
 import warnings
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from PIL import Image
@@ -12,9 +12,9 @@ from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QSize
 from PySide6.QtGui import QImage, QPainter
 from PySide6.QtPdf import QPdfDocument
 
-from folica.model.document import Id, Page
+from folica.model.document import Document, Id, Page
 
-from .files import ExportError, check_target, save_checked
+from .files import ExportError, PreparedFile, check_target, label_for_sheet, save_all_checked, with_sheet_label
 from .pdf import build_page_pdf
 
 MAX_PIXELS = 150_000_000  # 180×240 mm を 1200 dpi で約 9600 万。これより大きいと、メモリが足りなくなりうる
@@ -25,21 +25,59 @@ def pixel_size(page: Page, dpi: int) -> tuple[int, int]:
     return max(1, round(page.width / 25.4 * dpi)), max(1, round(page.height / 25.4 * dpi))
 
 
-def write_page_image(page: Page, graph_pdfs: Mapping[Id, bytes], target: Path, dpi: int) -> None:
-    """拡張子で PNG か TIFF を選ぶ。背景は白。できなければ ExportError。"""
-    target = Path(target)
-    kind = KINDS.get(target.suffix.lower())
+def prepare_page_image(
+    page: Page,
+    graph_pdfs: Mapping[Id, bytes],
+    target: Path,
+    dpi: int,
+    *,
+    sheet: str = "",
+) -> PreparedFile:
+    dest = Path(target)
+    kind = KINDS.get(dest.suffix.lower())
     if kind is None:
         raise ExportError("ファイルの名前の終わりを .png か .tif にしてください。")
-    check_target(target)
+    check_target(dest)
     size = pixel_size(page, dpi)
     if size[0] * size[1] > MAX_PIXELS:
         raise ExportError(f"{dpi} dpi では絵が大きすぎます。解像度を下げてから、もう一度書き出してください。")
-    image = _draw(build_page_pdf(page, graph_pdfs), size)
+    try:
+        image = _draw(build_page_pdf(page, graph_pdfs), size)
+    except ExportError as exc:
+        raise with_sheet_label(exc, sheet) from exc
     out = io.BytesIO()
     options = {"compression": "tiff_lzw"} if kind == "TIFF" else {}
     image.save(out, kind, dpi=(dpi, dpi), **options)
-    save_checked(target, out.getvalue(), lambda path: _verify(path, kind, size), kind)
+    return PreparedFile(dest, out.getvalue(), lambda path, k=kind, s=size: _verify(path, k, s), kind)
+
+
+def write_page_image(page: Page, graph_pdfs: Mapping[Id, bytes], target: Path, dpi: int) -> None:
+    """拡張子で PNG か TIFF を選ぶ。背景は白。できなければ ExportError。"""
+    save_all_checked((prepare_page_image(page, graph_pdfs, target, dpi),))
+
+
+def write_pages_image(
+    pages: Sequence[Page],
+    graph_pdfs: Mapping[Id, bytes],
+    targets: Sequence[Path],
+    dpi: int,
+    *,
+    doc: Document | None = None,
+) -> None:
+    """全部のシートの画像を先に作ってから置く。どれか 1 枚でも作れなければ 1 つも書かない。"""
+    if not pages or len(pages) != len(targets):
+        raise ExportError("書き出すシートと保存先の数が合いません。")
+    prepared = [
+        prepare_page_image(
+            page,
+            graph_pdfs,
+            target,
+            dpi,
+            sheet=label_for_sheet(doc, page) if doc is not None or len(pages) > 1 else "",
+        )
+        for page, target in zip(pages, targets, strict=True)
+    ]
+    save_all_checked(prepared)
 
 
 def _draw(pdf: bytes, size: tuple[int, int]) -> Image.Image:
