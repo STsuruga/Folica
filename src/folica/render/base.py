@@ -43,3 +43,6 @@ class GraphRenderer(QObject):
     def request(self, request: RenderRequest) -> None:
         """描画を依頼してすぐ戻る。終わったら rendered または failed を送る。"""
         raise NotImplementedError
+
+    def close(self) -> None:
+        """窓を閉じるときに呼ぶ。裏で動かしているものがあれば止める。"""
