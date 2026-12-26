@@ -49,7 +49,7 @@ Message = Hello | Rendered | WorkerError
 
 def render_line(
     job_id: int, project: str, size_mm: tuple[float, float], outputs: Mapping[str, str], *,
-    dpi: int, font_pt: float | None, font: str | None,
+    dpi: int, font_pt: float | None, font: str | None, svg_as_shapes: bool = False,
 ) -> bytes:
     job: dict[str, Any] = {
         "type": "render", "id": job_id, "project": project, "size_mm": list(size_mm), "dpi": dpi,
@@ -59,6 +59,9 @@ def render_line(
         job["font_pt"] = font_pt
     if font is not None:
         job["font"] = font
+    if "svg" in outputs:
+        # 枠の外は Folica が切る。Graphica に切らせると、端の点が欠け、点の多い図で遅くなる
+        job["svg_text_as_path"], job["crop_outside_frame"] = svg_as_shapes, False
     return (json.dumps(job, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
 
 

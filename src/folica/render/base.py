@@ -33,6 +33,17 @@ class RenderResult:
     graphica: str = ""  # 描いた Graphica の版
 
 
+@dataclass(frozen=True)
+class SvgResult:
+    """data が空なら失敗で、reason に理由。as_shapes は、文字を輪郭の形にしたもの(「図」として貼るとき)。"""
+
+    request: RenderRequest
+    as_shapes: bool
+    data: bytes
+    reason: str = ""
+    notice: str | None = None
+
+
 class GraphRenderer(QObject):
     """非同期にグラフを描くクラスの土台。"""
 
@@ -40,6 +51,7 @@ class GraphRenderer(QObject):
     failed = Signal(object, str)  # RenderRequest, 理由
     pdf_ready = Signal(object, bytes)  # RenderRequest, PDF
     pdf_failed = Signal(object, str)  # RenderRequest, 理由
+    svg_done = Signal(object)  # SvgResult。成功でも失敗でも、頼み1つに1回
     pdf_notice = Signal(object, str)  # RenderRequest, 使う人に知らせること。pdf_ready の直前に送る
 
     def __init__(self, parent: QObject | None = None) -> None:
@@ -52,6 +64,13 @@ class GraphRenderer(QObject):
     def request_pdf(self, request: RenderRequest) -> None:
         """手の空いたときに PDF を作ってもらう。できたら pdf_ready、だめなら pdf_failed。"""
         self.pdf_failed.emit(request, "グラフの PDF を作れません。")
+
+    def request_svg(self, request: RenderRequest, as_shapes: bool) -> None:
+        """SVG を作ってもらう。PDF と違い、後から来た別の頼みで捨てない。返事は svg_done。"""
+        self.svg_done.emit(SvgResult(request, as_shapes, b"", "グラフの SVG を作れません。"))
+
+    def cancel_svgs(self) -> None:
+        """まだ描いていない SVG の頼みを捨てる。返事は来ない。"""
 
     def close(self) -> None:
         """窓を閉じるときに呼ぶ。裏で動かしているものがあれば止める。"""
