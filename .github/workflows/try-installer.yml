@@ -1,46 +1,78 @@
 name: Try installer
-# 公開された Graphica と Folica を、まっさらな Windows に両方入れ、グラフが出るかを確かめる。main には入れない
+# 下書きのリリースを、前の版に上から入れ、公開中の Graphica とつないで確かめる。main には入れない
 on:
   push:
     branches: [claude/try-installer]
 permissions:
-  contents: read
+  contents: write  # 下書きのリリースは、この権限が無いと見えない
 jobs:
   try:
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
     defaults:
       run:
-        shell: powershell
+        shell: pwsh
     steps:
       - uses: actions/checkout@v4
-      - name: Install both
+        with:
+          persist-credentials: false
+      - name: Install Graphica and the previous Folica, then update
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          Set-DisplayResolution -Width 1920 -Height 1080 -Force
-          curl.exe -sLO https://github.com/STsuruga/Graphica/releases/download/v2.12.0/Graphica-2.12.0-setup.exe
-          curl.exe -sLO https://github.com/STsuruga/Folica/releases/latest/download/Folica-0.1.0-setup.exe
-          foreach ($f in "Graphica-2.12.0-setup.exe", "Folica-0.1.0-setup.exe") {
-            (Get-FileHash $f).Hash
+          powershell -Command "Set-DisplayResolution -Width 1920 -Height 1080 -Force"
+          gh release download v2.12.0 -R STsuruga/Graphica -p "*-setup.exe"
+          gh release download v0.1.0 -R STsuruga/Folica -p "*-setup.exe"
+          gh release download v0.1.1 -R STsuruga/Folica -p "*-setup.exe"
+          $hash = (Get-FileHash Folica-0.1.1-setup.exe).Hash
+          $hash
+          if ($hash -ne "e4eaea7c3309fe663165b4fa88f5a35bc5f4d7689f13daaf153fef473413db03") { throw "wrong file" }
+          foreach ($f in "Graphica-2.12.0-setup.exe", "Folica-0.1.0-setup.exe", "Folica-0.1.1-setup.exe") {
             $p = Start-Process ".\$f" "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER" -Wait -PassThru
             if ($p.ExitCode) { throw "$f $($p.ExitCode)" }
+            if ($f -like "Folica*") { (Get-ItemProperty HKCU:\Software\Folica\Install).Version }
           }
-          foreach ($n in "Graphica", "Folica") { Get-ItemProperty "HKCU:\Software\$n\Install" | Format-List ExePath, Version, AddGraph }
-      - name: Send a graph
+          if ((Get-ItemProperty HKCU:\Software\Folica\Install).Version -ne "0.1.1") { throw "not updated" }
+      - name: Self check
         run: |
-          $folica = (Get-ItemProperty HKCU:\Software\Folica\Install).ExePath
-          Copy-Item samples\graphs\japanese_math.gra "$env:TEMP\graph 1.gra"
-          $p = Start-Process $folica "--add-graph `"$env:TEMP\graph 1.gra`"" -Wait:$false -PassThru
-          if (-not $p.WaitForExit(120000)) { throw "no answer" }
-          "exit $($p.ExitCode)"
-          Start-Sleep 20
-          Get-Process Folica, Graphica -ErrorAction SilentlyContinue | Format-Table Id, ProcessName, MainWindowTitle, Path
+          mkdir check | Out-Null
+          $exe = (Get-ItemProperty HKCU:\Software\Folica\Install).ExePath
+          $p = Start-Process $exe "--self-check $pwd\check" -Wait -PassThru
+          (Get-Content check\result.json -Raw | Select-String '"ok": (true|false)' -AllMatches).Matches.Value
+          if ($p.ExitCode) { throw $p.ExitCode }
+      - name: Send twice and open the second in Graphica
+        run: |
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-          $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-          [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size)
-          $i.Save("$pwd\screen.png")
+          Add-Type 'using System; using System.Runtime.InteropServices; public class M { [DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f,uint x,uint y,uint d,IntPtr e); [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); public struct R { public int l,t,r,b; } }'
+          [M]::SetProcessDPIAware() | Out-Null
+          function Shot($name) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size)
+            $i.Save("$pwd\$name.png")
+          }
+          $exe = (Get-ItemProperty HKCU:\Software\Folica\Install).ExePath
+          Copy-Item samples\graphs\japanese_math.gra "$env:TEMP\cooling_curve.gra"
+          foreach ($n in 1, 2) {
+            $p = Start-Process $exe "--add-graph `"$env:TEMP\cooling_curve.gra`"" -PassThru
+            if (-not $p.WaitForExit(120000) -or $p.ExitCode) { throw "send $n $($p.ExitCode)" }
+            Start-Sleep 6
+          }
+          $w = (Get-Process Folica | Where-Object MainWindowTitle)[0]
+          [M]::SetForegroundWindow($w.MainWindowHandle) | Out-Null
+          Start-Sleep 5
+          Shot "folica"
+          $r = New-Object M+R
+          [M]::GetWindowRect($w.MainWindowHandle, [ref]$r) | Out-Null
+          [M]::SetCursorPos($r.l + 470, $r.t + 400) | Out-Null
+          foreach ($n in 1, 2) { [M]::mouse_event(2, 0, 0, 0, 0); Start-Sleep -Milliseconds 30; [M]::mouse_event(4, 0, 0, 0, 0); Start-Sleep -Milliseconds 60 }
+          foreach ($n in 1..40) { Start-Sleep 1; $g = Get-Process Graphica -ErrorAction SilentlyContinue | Where-Object MainWindowTitle -like "*cooling*"; if ($g) { break } }
+          Start-Sleep 4
+          Shot "graphica"
+          Get-Process Folica, Graphica | ForEach-Object { "title: $($_.MainWindowTitle)" }
+          if (-not $g) { throw "Graphica did not open it" }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: screen
-          path: screen.png
+          path: "*.png"
