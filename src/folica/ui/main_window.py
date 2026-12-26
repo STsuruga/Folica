@@ -191,6 +191,7 @@ class MainWindow(_W.QMainWindow):
         self.layers_link = LayersController(self)
         self.clipboard_link = ClipboardController(self)
         self.page_tabs.number_clicked.connect(self.layers_link.number_graphs)
+        self.page_tabs.template_chosen.connect(self.arrange.use_template)
         self.text_bar_link = TextBarController(self.canvas_view)
         self.graph_controller = GraphController(self._graph_renderer, self.canvas_view, parent=self)
         self.graph_controller.visuals_updated.connect(self.arrange.refresh_basis)

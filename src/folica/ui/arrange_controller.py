@@ -18,6 +18,7 @@ from folica.model.arrange import (
 )
 from folica.model.document import Page
 from folica.model.geometry import Rect
+from folica.model.templates import TEMPLATES, TemplateError, apply_template
 
 if TYPE_CHECKING:
     from .main_window import MainWindow
@@ -108,3 +109,26 @@ class ArrangeController(QObject):
                 self._window.show_toast(f"{name}を変えられるのは、グラフと四角と丸だけです")
             return False
         return self._window.apply_document(apply_arrange(self._window.document, page.id, plan), fit=False)
+
+    def use_template(self, template_id: str) -> bool:
+        """今のページのグラフと画像を、選んだ並びに置き直す。"""
+        window = self._window
+        if not window.finish_editing():
+            return False
+        page = window.current_page
+        template = next(t for t in TEMPLATES if t.id == template_id)
+        try:
+            made = apply_template(window.document, page.id, template, self._view.measure_page_text_sizes(page))
+        except TemplateError as exc:
+            window.show_toast(str(exc))
+            return False
+        changed = window.apply_document(made.document, fit=False)
+        notes = [f"「{template.name}」に並べました" if changed else "もう、この並びになっています"]
+        if made.left_over:
+            notes.append(f"場所が足りないので、残りの{made.left_over}個は動かしていません")
+        if made.locked:
+            notes.append(f"動かないようにした{made.locked}個は、そのままです")
+        if made.others and changed:
+            notes.append("ほかの文字や図形は動かしていません")
+        window.show_toast("。".join(notes))
+        return changed

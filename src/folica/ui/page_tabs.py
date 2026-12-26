@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QPoint, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QButtonGroup,
     QDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
+    QMenu,
     QPushButton,
     QRadioButton,
     QToolButton,
@@ -17,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from folica.model.document import Page, PageKind
+from folica.model.templates import TEMPLATES, Template
 
 from .icons import load_icon
 from .theme import ThemePalette
@@ -99,11 +102,12 @@ class AddPageDialog(QDialog):
 
 
 class PageTabBar(QFrame):
-    """ページ切替タブ、「+」ボタン、「(a)(b) を付ける」ボタンを並べる帯。"""
+    """ページ切替タブ、「+」ボタン、「並べ方」「(a)(b) を付ける」ボタンを並べる帯。"""
 
     page_selected = Signal(str)
     add_page_requested = Signal()
     number_clicked = Signal()
+    template_chosen = Signal(str)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -130,6 +134,18 @@ class PageTabBar(QFrame):
 
         layout.addStretch(1)
 
+        self.template_button = QPushButton("並べ方")
+        self.template_button.setObjectName("templateButton")
+        self.template_button.setProperty("role", "action")
+        self.template_button.setFixedHeight(32)
+        self.template_button.setToolTip("グラフと画像を、決まった並びに置き直す")
+        self.template_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.template_menu = QMenu(self)
+        self.template_actions = {
+            t.id: self.template_menu.addAction(t.name, lambda tid=t.id: self.template_chosen.emit(tid)) for t in TEMPLATES}
+        self.template_button.clicked.connect(self._open_templates)
+        layout.addWidget(self.template_button)
+
         self.number_button = QPushButton("(a)(b) を付ける")
         self.number_button.setObjectName("numberButton")
         self.number_button.setProperty("role", "action")
@@ -137,6 +153,9 @@ class PageTabBar(QFrame):
         self.number_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.number_button.clicked.connect(lambda _checked=False: self.number_clicked.emit())
         layout.addWidget(self.number_button)
+
+    def _open_templates(self) -> None:
+        self.template_menu.exec(self.template_button.mapToGlobal(QPoint(0, self.template_button.height() + 2)))
 
     def set_pages(self, pages: tuple[Page, ...], current_page_id: str) -> None:
         """現在のページ一覧に合わせてタブボタンを作り直す。"""
@@ -164,3 +183,20 @@ class PageTabBar(QFrame):
         """現在の配色に合わせて「+」アイコンを再生成する。"""
         self.add_page_button.setIcon(load_icon("plus", size=18, color=palette.sub))
         self.add_page_button.setIconSize(QSize(18, 18))
+        for template in TEMPLATES:
+            self.template_actions[template.id].setIcon(template_icon(template, palette.sub))
+
+
+def template_icon(template: Template, color: str) -> QIcon:
+    """並び方の小さな絵。"""
+    scale, wide, high = 3, 24, 18  # 200% の画面でもぼけないように、大きく描く
+    pixmap = QPixmap(wide * scale, high * scale)
+    pixmap.setDevicePixelRatio(scale)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(QPen(QColor(color), 1.2))
+    for x, y, w, h in template.cells:
+        painter.drawRect(QRectF(x * wide + 1, y * high + 1, w * wide - 2, h * high - 2))
+    painter.end()
+    return QIcon(pixmap)
