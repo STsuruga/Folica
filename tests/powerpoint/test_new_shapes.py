@@ -332,3 +332,12 @@ def test_new_shapes_open_in_python_pptx(tmp_path):
     assert len(slide.shapes._spTree.xpath(".//a:custGeom")) == 4
     assert len(slide.shapes._spTree.xpath(".//a:headEnd")) == 2
     assert len(slide.shapes._spTree.xpath(".//a:tailEnd")) == 2
+
+
+def test_large_heads_are_large_in_both_directions_unless_the_arrow_is_short():
+    def end(length: float) -> tuple[str, str]:
+        arrow = Arrow("a", "矢印", 10.0, 10.0, 10.0 + length, 10.0, end_head=Head("triangle", "l"))
+        node = tree(arrow_shape(arrow, 1, {}, {})).find(".//a:tailEnd", NS)
+        return node.get("w"), node.get("len")
+
+    assert end(40.0) == ("lg", "lg") and end(1.0) == ("sm", "sm")

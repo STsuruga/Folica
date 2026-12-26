@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from folica.model import geometry
 from folica.model.document import Arrow, Box, Curve, Head, Id, Item, Stroke, Text
 from folica.model.geometry import PT_TO_MM, arrow_endpoints, heads_for
-from folica.model.outline import HeadDrawing, corner_radii, path_length, polygon_points
+from folica.model.outline import HeadDrawing, corner_radii, head_drawing, path_length, polygon_points
 from folica.powerpoint import parts
 from folica.powerpoint.fonts import FontBook
 from folica.powerpoint.geometry import bounds, polygon
@@ -166,7 +166,10 @@ def _head_xml(tag: str, head: Head, drawing: HeadDrawing, stroke_pt: float) -> s
     def nearest(wanted: float) -> str:
         return min(_HEAD_SIZES, key=lambda k: abs(_HEAD_SIZES[k] * unit - wanted))
 
-    return f'<{tag} type="{head.shape}" w="{nearest(_head_width(drawing) * PT)}" len="{nearest(drawing.length * PT)}"/>'
+    wide, long = nearest(_head_width(drawing) * PT), nearest(drawing.length * PT)
+    if head.size == "l" and drawing.length >= head_drawing(head, stroke_pt * PT_TO_MM, math.inf).length:
+        wide = long = "lg"  # 細い線では幅だけが中になり、つぶれて見える(短い矢印で縮めたときは、近い大きさのまま)
+    return f'<{tag} type="{head.shape}" w="{wide}" len="{long}"/>'
 
 
 def _line_ends(item: Arrow | Curve, first: HeadDrawing | None, last: HeadDrawing | None) -> str:
