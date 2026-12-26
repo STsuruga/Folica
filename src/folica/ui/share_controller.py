@@ -13,9 +13,9 @@ from PySide6.QtWidgets import QButtonGroup, QDialog, QFileDialog, QRadioButton, 
 from folica.model.document import Graph
 from folica.model.image_data import ImageError
 from folica.model.share import PictureMissing, without_data
-from folica.model.storage import StorageError, save_document
+from folica.model.storage import SUFFIX, StorageError, save_document
 
-from .file_ops import FILE_FILTER, ask_overwrite, show_storage_error
+from .file_ops import FILE_FILTER, show_storage_error, with_suffix
 from .powerpoint_dialog import PlainDialog, card, small_label
 
 if TYPE_CHECKING:
@@ -62,13 +62,7 @@ def choose_way(parent: QWidget | None) -> bool | None:
 
 def choose_path(parent: QWidget, default: Path) -> Path | None:
     selected, _ = QFileDialog.getSaveFileName(parent, TITLE, str(default), FILE_FILTER)
-    if not selected:
-        return None
-    target = Path(selected)
-    if target.suffix.lower() == ".folica":
-        return target
-    target = target.with_name(f"{target.name}.folica")
-    return target if not target.exists() or ask_overwrite(parent, target) else None
+    return with_suffix(parent, Path(selected)) if selected else None
 
 
 def _is_same_file(a: Path, b: Path) -> bool:
@@ -94,7 +88,7 @@ class ShareController(QObject):
         if keep_lines is None:
             return False
         current = window.current_file
-        name = f"{current.stem if current is not None else '図1'}_データなし.folica"
+        name = f"{current.stem if current is not None else '図1'}_データなし{SUFFIX}"
         target = self.choose_path(current.with_name(name) if current is not None else Path(name))
         if target is None or not self._settle():
             return False

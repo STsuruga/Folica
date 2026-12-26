@@ -11,6 +11,7 @@ from PIL import Image
 import folica
 from folica import __main__ as entry
 from folica import receive
+from folica.model.storage import SUFFIXES
 from folica.self_check import run
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,7 +21,7 @@ def test_self_check_passes_and_writes_what_it_made(qapp, tmp_path: Path) -> None
     assert run(qapp, [str(tmp_path / "out")]) == 0
     result = json.loads((tmp_path / "out" / "result.json").read_text(encoding="utf-8"))
     assert all(v["ok"] for v in result.values() if isinstance(v, dict))
-    made = {"check.pdf", "check.png", "check.tif", "check.svg", "check_shapes.svg", "check.pptx", "check.folica"}
+    made = {"check.pdf", "check.png", "check.tif", "check.svg", "check_shapes.svg", "check.pptx", "check.fol"}
     assert set(result["書き出し"]["detail"]) == made
 
 
@@ -36,6 +37,14 @@ def test_installer_waits_for_the_running_app_and_keeps_the_users_files() -> None
     text = (ROOT / "packaging" / "folica.iss").read_text(encoding="utf-8-sig")
     assert f"AppMutex={entry.RUNNING_NAME}\n" in text and "CloseApplications=no" in text
     assert "[UninstallDelete]" not in text and "localappdata" not in text.lower(), "自動保存の控えには触らない"
+
+
+def test_installer_opens_both_the_new_and_the_former_files() -> None:
+    text = (ROOT / "packaging" / "folica.iss").read_text(encoding="utf-8-sig")
+    assert SUFFIXES == (".fol", ".folica")
+    for suffix in SUFFIXES:
+        assert f'Subkey: "Software\\Classes\\{suffix}"; ValueType: string; ValueName: ""; ValueData: "Folica.Document"' in text
+        assert f'Subkey: "Software\\Classes\\{suffix}\\OpenWithProgids"' in text
 
 
 def test_installer_tells_graphica_where_folica_is() -> None:

@@ -76,7 +76,7 @@ def test_saves_a_copy_and_leaves_the_open_drawing_alone(case, tmp_path: Path) ->
     before = (window.document, window.current_file, (tmp_path / "元.folica").read_bytes())
     assert window.share.save_copy() is True and not errors
     assert (window.document, window.current_file, (tmp_path / "元.folica").read_bytes()) == before
-    doc, renders = load_with_renders(tmp_path / "元_データなし.folica")
+    doc, renders = load_with_renders(tmp_path / "元_データなし.fol")
     assert all(p.removed and not p.data for p in doc.projects.values()) and [r.pdf for r in renders] == [None]
     assert window.toast_label.text() == SAVED_TOAST
 
@@ -101,7 +101,7 @@ def test_waits_for_the_picture_and_tells_which_one(case, tmp_path: Path) -> None
 
 def _open_copy(window: MainWindow, tmp_path: Path) -> Graph:
     assert window.share.save_copy()
-    assert window.open_file(tmp_path / "元_データなし.folica", prompt_if_dirty=False)
+    assert window.open_file(tmp_path / "元_データなし.fol", prompt_if_dirty=False)
     return window.document.pages[0].items[0]
 
 

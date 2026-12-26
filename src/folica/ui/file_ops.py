@@ -10,9 +10,9 @@ from PySide6.QtWidgets import QFileDialog, QMessageBox, QWidget
 
 from folica.model.document import Document
 from folica.model.renders import KeptRender
-from folica.model.storage import StorageError, load_with_renders, save_document
+from folica.model.storage import SUFFIX, SUFFIXES, StorageError, load_with_renders, save_document
 
-FILE_FILTER = "Folica ファイル (*.folica);;すべてのファイル (*.*)"
+FILE_FILTER = f"Folica ファイル ({' '.join(f'*{s}' for s in SUFFIXES)});;すべてのファイル (*.*)"
 UnsavedChoice = Literal["save", "discard", "cancel"]
 
 
@@ -23,16 +23,20 @@ def choose_open_path(parent: QWidget) -> Path | None:
 
 
 def choose_save_path(parent: QWidget, current_file: Path | None) -> Path | None:
-    """保存先を選ぶダイアログを出し、拡張子が無ければ .folica を補う。"""
-    default_path = str(current_file) if current_file is not None else "図1.folica"
+    """保存先を選ぶダイアログを出し、拡張子が無ければ .fol を補う。"""
+    default_path = str(current_file.with_suffix(SUFFIX)) if current_file is not None else f"図1{SUFFIX}"
     selected, _ = QFileDialog.getSaveFileName(parent, "名前を付けて保存", default_path, FILE_FILTER)
     if not selected:
         return None
-    target = Path(selected)
-    if target.suffix.lower() == ".folica":
+    return with_suffix(parent, Path(selected))
+
+
+def with_suffix(parent: QWidget | None, target: Path) -> Path | None:
+    """選んだ名前に拡張子が無ければ補う。補った名前のファイルがすでにあって、置き換えないなら None。"""
+    if target.suffix.lower() in SUFFIXES:
         return target
     # 名前を足した後の行き先は、ファイル選択の画面では上書きの確認がされていない。
-    target = target.with_name(f"{target.name}.folica")
+    target = target.with_name(f"{target.name}{SUFFIX}")
     return target if not target.exists() or ask_overwrite(parent, target) else None
 
 
