@@ -6,9 +6,9 @@ import math
 from collections.abc import Mapping
 from dataclasses import astuple, dataclass, replace
 
-from folica.model.document import Document, Id, Item, Page, Text
+from folica.model.document import NO_MARGINS, Document, Id, Item, Page, Text
 from folica.model.edit import get_page, replace_page
-from folica.model.geometry import MIN_ITEM_SIZE_MM, Rect, item_bounds, resize_item
+from folica.model.geometry import MIN_ITEM_SIZE_MM, Rect, item_bounds, page_area, resize_item
 from folica.model.layers import expand_group_with_hidden, group_has_locked
 from folica.model.numbering import NUMBER_OFFSET_X_MM, NUMBER_OFFSET_Y_MM, order_graphs_for_numbering
 from folica.model.scale import group_rect, resize_group
@@ -59,9 +59,14 @@ def cell_rects(template: Template, page: Page) -> tuple[Rect, ...]:
     """ページの上での枠(mm)。間には、番号の文字が入るだけの空きを取る。"""
     slide = page.kind == "slide"
     side, top, gap_x, gap_y = (14.0, SLIDE_TITLE_END_MM + 8.0, 10.0, 10.0) if slide else (5.0, 6.0, 5.0, 7.0)
+    area = Rect(side, top, page.width - side * 2, page.height - top - side)
+    if page.margins != NO_MARGINS:
+        inner = page_area(page)
+        top = max(inner.top, top) if slide else inner.top - NUMBER_OFFSET_Y_MM  # 番号も余白の内側に入れる
+        area = Rect(inner.left, top, inner.w, inner.bottom - top)
     # 範囲を空きの分だけ広く取り、どの枠からも右と下の空きを引く
-    wide, high = page.width - side * 2 + gap_x, page.height - top - side + gap_y
-    found = tuple(Rect(side + x * wide, top + y * high, w * wide - gap_x, h * high - gap_y) for x, y, w, h in template.cells)
+    wide, high = area.w + gap_x, area.h + gap_y
+    found = tuple(Rect(area.x + x * wide, area.y + y * high, w * wide - gap_x, h * high - gap_y) for x, y, w, h in template.cells)
     if any(min(r.w, r.h) < MIN_ITEM_SIZE_MM for r in found):
         raise TemplateError("シートが小さくて、この並びにできません。シートを大きくするか、ほかの並びを選んでください。")
     return found

@@ -7,7 +7,7 @@ from collections.abc import Container, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Literal
 
-from folica.model.document import Arrow, Box, Graph, Id, Item, Page
+from folica.model.document import NO_MARGINS, Arrow, Box, Graph, Id, Item, Page
 from folica.model.geometry import (
     MIN_ITEM_SIZE_MM,
     HandleName,
@@ -16,6 +16,7 @@ from folica.model.geometry import (
     drag_box_rect,
     graph_frame,
     item_bounds,
+    page_area,
     resize_rect,
     union_rects,
 )
@@ -77,6 +78,10 @@ def collect_snap_targets(
     excluded = set(exclude_ids)
     xs: list[float] = [0.0, page.width / 2.0, page.width]
     ys: list[float] = [0.0, page.height / 2.0, page.height]
+    if page.margins != NO_MARGINS:
+        area = page_area(page)
+        xs.extend((area.left, area.cx, area.right))
+        ys.extend((area.top, area.cy, area.bottom))
     items_by_id = {item.id: item for item in page.items}
     for item in page.items:
         if item.hidden or item.id in excluded:

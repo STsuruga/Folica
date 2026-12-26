@@ -17,12 +17,14 @@ from folica.model.document import (
     Graph,
     Id,
     Item,
+    Margins,
     Page,
     PageKind,
     Picture,
     Project,
     Text,
     is_safe_project_id,
+    margins_problem,
     new_id,
     sheet_tab,
 )
@@ -187,10 +189,11 @@ def remove_page(doc: Document, page_id: Id) -> Document:
 
 def update_page(
     doc: Document, page_id: Id, *, name: str | None = None, width: float | None = None,
-    height: float | None = None, kind: PageKind | None = None,
+    height: float | None = None, kind: PageKind | None = None, margins: Margins | None = None,
 ) -> Document:
     """ページの属性を更新した新しい Document を返す。同じタブのシートは、いっしょに変える。"""
-    tab = sheet_tab(doc.pages[_find_page_index(doc, page_id)])
+    page = doc.pages[_find_page_index(doc, page_id)]
+    tab = sheet_tab(page)
     changes: dict[str, object] = {}
     if name is not None:
         if not isinstance(name, str):
@@ -204,8 +207,13 @@ def update_page(
         if kind not in PAGE_KINDS:
             raise ValueError(f"シートの種類「{kind}」は指定できません。")
         changes["kind"] = kind
-    if not changes:
+    if margins is not None:
+        changes["margins"] = margins
+    if all(getattr(page, key) == value for key, value in changes.items()):
         return doc
+    made = replace(page, **changes)
+    if (problem := margins_problem(made.margins, made.width, made.height)) is not None:
+        raise ValueError(f"{problem}。")
     return Document(tuple(replace(p, **changes) if sheet_tab(p) == tab else p for p in doc.pages), doc.projects)
 
 

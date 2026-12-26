@@ -189,6 +189,28 @@ class Picture(Item):
 
 
 @dataclass(frozen=True)
+class Margins:
+    """シートの余白(mm)。物を置く目安で、書き出しには出ない。"""
+
+    top: float = 0.0
+    bottom: float = 0.0
+    left: float = 0.0
+    right: float = 0.0
+
+
+NO_MARGINS = Margins()
+
+
+def margins_problem(margins: Margins, width: float, height: float) -> str | None:
+    """この大きさのシートで使えない理由。使えるなら None。"""
+    if not all(math.isfinite(v) and v >= 0 for v in (margins.top, margins.bottom, margins.left, margins.right)):
+        return "余白は 0 以上にしてください"
+    if margins.left + margins.right >= width or margins.top + margins.bottom >= height:
+        return "余白が大きすぎます"
+    return None
+
+
+@dataclass(frozen=True)
 class Page:
     id: Id
     name: str
@@ -197,6 +219,7 @@ class Page:
     kind: PageKind = "paper"
     items: tuple[Item, ...] = ()
     tab: Id | None = None  # 同じタブのシートで等しい番号。None は、自分の id がタブの番号
+    margins: Margins = NO_MARGINS
 
 
 @dataclass(frozen=True)
@@ -490,6 +513,11 @@ def validate_document(doc: Document) -> None:
         _require_positive(page.height, f"{page_label}の高さ")
         if max(page.width, page.height) > MAX_PAGE_SIZE_MM:
             raise ValueError(f"{page_label}が大きすぎます。{MAX_PAGE_SIZE_MM:g} mm までにしてください。")
+        if not isinstance(page.margins, Margins) or any(
+                isinstance(v, bool) or not isinstance(v, (int, float)) for v in vars(page.margins).values()):
+            raise ValueError(f"{page_label}の余白が不正です。")
+        if (problem := margins_problem(page.margins, page.width, page.height)) is not None:
+            raise ValueError(f"{page_label}の{problem}。")
         if page.kind not in PAGE_KINDS:
             raise ValueError(f"{page_label}の種類が不正です。")
         if not isinstance(page.items, tuple):
@@ -501,7 +529,8 @@ def validate_document(doc: Document) -> None:
         if first is not page:
             if tab != last_tab:
                 raise ValueError(f"{page_label}と同じタブのシートが、離れて並んでいます。")
-            if (first.name, first.width, first.height, first.kind) != (page.name, page.width, page.height, page.kind):
+            if (first.name, first.width, first.height, first.kind, first.margins) != (
+                    page.name, page.width, page.height, page.kind, page.margins):
                 raise ValueError(f"{page_label}と同じタブのシートの、名前か大きさがそろっていません。")
         last_tab = tab
 

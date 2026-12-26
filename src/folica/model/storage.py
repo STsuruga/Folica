@@ -10,6 +10,7 @@ import tempfile
 import zipfile
 import zlib
 from collections.abc import Sequence
+from dataclasses import astuple
 from pathlib import Path
 from typing import Any
 
@@ -17,8 +18,9 @@ from folica import __version__
 from folica.model import document as dm
 from folica.model.renders import KeptRender
 
-FORMAT_VERSION = 8  # 2 は、グラフの最後の絵(renders/)が入ったもの。3 は、データを抜いたグラフがあるもの。
-# 4 は、同期を切ったグラフがあるもの。5 は、画像があるもの。6 は、シートが2枚以上のタブがあるもの。書くときは、要る番号だけを使う
+FORMAT_VERSION = 9  # 2 は、グラフの最後の絵(renders/)が入ったもの。3 は、データを抜いたグラフがあるもの。
+# 4 は、同期を切ったグラフがあるもの。5 は、画像があるもの。6 は、シートが2枚以上のタブがあるもの。
+# 7 は、図形の細かい見た目、8 は、方向線のある曲線、9 は、余白があるもの。書くときは、要る番号だけを使う
 MAX_UNCOMPRESSED_BYTES = 2 * 1024 * 1024 * 1024  # 2 GB
 _READ_CHUNK_SIZE = 1024 * 1024
 _META_ENTRY, _PROJECTS_PREFIX, _PROJECT_SUFFIX = "folica.json", "projects/", ".gra"
@@ -188,6 +190,7 @@ def _document_to_dict(doc: dm.Document, renders: Sequence[KeptRender], images: d
     pages = [
         {"id": p.id, "name": p.name, "kind": p.kind, "width": p.width, "height": p.height,
          "items": [_item_to_dict(i, images) for i in p.items]} | ({} if p.tab is None else {"tab": p.tab})
+        | ({} if p.margins == dm.NO_MARGINS else {"margins": list(astuple(p.margins))})
         for p in doc.pages
     ]
     projects = [
@@ -212,6 +215,8 @@ def _document_to_dict(doc: dm.Document, renders: Sequence[KeptRender], images: d
         root["format"] = 7
     if any(isinstance(i, dm.Curve) and (i.handles is not None or i.stroke is None) for p in doc.pages for i in p.items):
         root["format"] = 8
+    if any(p.margins != dm.NO_MARGINS for p in doc.pages):
+        root["format"] = 9
     return root
 
 
@@ -301,6 +306,13 @@ def _parse_looks(obj: dict[str, Any], label: str) -> dict[str, Any]:
         if key in obj:
             found[key] = _req_bool(obj, key, label, "矢じり")
     return found
+
+
+def _parse_margins(raw: object, label: str) -> dm.Margins:
+    values = [_as_float(v, f"{label}の余白") for v in _as_list(raw, f"{label}の余白")]
+    if len(values) != 4:
+        raise StorageError(f"ファイル内の{label}の余白が不正です。{_CORRUPT_HINT}")
+    return dm.Margins(*values)
 
 
 def _parse_item(raw: object, page_label: str, idx: int, images: Sequence[dm.ImageFile]) -> dm.Item:
@@ -589,6 +601,7 @@ def _load_document(target: Path) -> tuple[dm.Document, tuple[KeptRender, ...]]:
                 width=_req_float(pg_obj, "width", pg_label, "幅"), height=_req_float(pg_obj, "height", pg_label, "高さ"),
                 kind=_req_str(pg_obj, "kind", pg_label, "種類"), items=items,  # type: ignore[arg-type]
                 tab=_req_opt_str(pg_obj, "tab", pg_label, "タブ") if "tab" in pg_obj else None,
+                margins=_parse_margins(pg_obj["margins"], pg_label) if "margins" in pg_obj else dm.NO_MARGINS,
             ))
         renders = _read_renders(zf, root.get("renders"), infos, consumed)
     doc = dm.Document(pages=tuple(pages), projects=projects)
