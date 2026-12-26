@@ -10,12 +10,13 @@ from typing import Literal
 from PySide6.QtCore import Qt, Signal, SignalInstance
 from PySide6.QtWidgets import QFrame, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
-from folica.model.document import Arrow, Box, Curve, Graph, Id, Item, Page, Picture, Project, Stroke, Text
+from folica.model.document import MAX_SIDES, MIN_SIDES, Arrow, Box, Curve, Graph, Id, Item, Page, Picture, Project, Stroke, Text
+from folica.model.outline import corner_changes
 
 from ..theme import ThemePalette
-from .fields import CheckField, ChoiceField, ColorField, FontField, NumberField, SectionCard
+from .fields import CheckField, ChoiceField, ColorField, FontField, HeadField, NumberField, SectionCard
 from .missing import MissingNote
-from .picture_cards import PictureCards
+from .picture_cards import PictureCards, SliderField
 from .sync_card import SyncCard
 
 SelectionKind = Literal["page", "graph", "text", "box", "arrow", "curve", "picture", "group_or_mixed"]
@@ -103,6 +104,21 @@ class BaseSection(QWidget):
         card.body_layout.addWidget(field)
         return field
 
+    def _slider(
+        self, card: SectionCard, label: str, low: int, high: int, object_name: str, changes: Callable[[float], dict[Id, dict[str, object]]],
+    ) -> SliderField:
+        field = SliderField(label, low, high, object_name)
+        field.before_commit = lambda: self.before_change()
+        self._number_fields.append(field)
+        card.body_layout.addWidget(field)
+        field.previewed.connect(lambda v: self.items_preview_requested.emit(changes(v)))
+        self._connect_choice(field.value_committed, lambda v: self._emit_if_any(changes(v)))
+        return field
+
+    def _emit_if_any(self, changes: dict[Id, dict[str, object]]) -> None:
+        if changes:
+            self.items_update_requested.emit(changes)
+
     def focused_axis(self) -> str:
         """今いる欄が位置か大きさなら、その名前(x・y・w・h)。"""
         return ""
@@ -159,6 +175,7 @@ class ItemSection(BaseSection):
         self._h_field: NumberField | None = None
         self._ratio_check: CheckField | None = None
         self._stroke_check: CheckField | None = None
+        self._each_ids: tuple[Id, ...] = ()  # 「角ごとに決める」を押した相手。選び直したら戻る
         self._build_ui()
 
     def _build_ui(self) -> None:
@@ -217,6 +234,42 @@ class ItemSection(BaseSection):
             self._fill_check.value_committed, lambda on: self._emit_fill_enabled(on, default_color, closed_only=closed_only),
         )
         self._connect_choice(self._fill_color.color_committed, lambda v: self._emit_fill_color(v, closed_only=closed_only))
+        self._clear_slider = self._slider(card, "透明度", 0, 100, "clearnessSlider", self._clearness_changes)
+        self._clear_slider.setToolTip("塗りだけが薄くなります。線と文字は変わりません")
+
+    def _clearness_changes(self, value: float) -> dict[Id, dict[str, object]]:
+        return {i.id: {"opacity": round(1 - value / 100, 2)} for i in self._items
+                if isinstance(i, (Box, Curve)) and i.fill is not None and (isinstance(i, Box) or i.closed)}
+
+    def _build_heads(self, card: SectionCard) -> None:
+        self._heads = {"start": HeadField("始まり", "headStart"), "end": HeadField("終わり", "headEnd")}
+        for side, field in self._heads.items():
+            card.body_layout.addWidget(field)
+            self._connect_choice(field.shape_committed, lambda v, s=side: self._emit_head(s, shape=v))
+            self._connect_choice(field.size_committed, lambda v, s=side: self._emit_head(s, size=v))
+
+    def _with_heads(self) -> list[Arrow | Curve]:
+        return [i for i in self._items if isinstance(i, Arrow) or (isinstance(i, Curve) and not i.closed)]
+
+    def _emit_head(self, side: str, **values: str) -> None:
+        """side は start か end。形を「なし」にしても、前の形と大きさは覚えておく。"""
+        if values.get("shape") == "":
+            self._emit_if_any({i.id: {f"head_{side}": False} for i in self._with_heads()})
+            return
+        changes: dict[Id, dict[str, object]] = {}
+        for i in self._with_heads():
+            if "shape" in values or getattr(i, f"head_{side}"):
+                changes[i.id] = {f"head_{side}": True, f"{side}_head": replace(getattr(i, f"{side}_head"), **values)}
+        self._emit_if_any(changes)
+
+    def _bind_heads(self) -> None:
+        items = self._with_heads()
+        for side, field in self._heads.items():
+            field.setVisible(bool(items))
+            on = [getattr(i, f"{side}_head") for i in items if getattr(i, f"head_{side}")]
+            shape, _mixed = _common([getattr(i, f"{side}_head").shape if getattr(i, f"head_{side}") else "" for i in items])
+            size, _mixed = _common([h.size for h in on])
+            field.set_values(shape, size)
 
     def _build_graph_extra(self) -> None:
         card, err = self._card("グラフの文字"), error_label()
@@ -258,8 +311,19 @@ class ItemSection(BaseSection):
         self._build_stroke(card, optional=True)
         rad_err, txt_err = error_label(), error_label()
         self._radius_field = self._num(card, "角の丸み", "mm", 0.0, 5000.0, object_name="boxRadiusInput", error_label=rad_err)
+        self._radius_field.committed.connect(lambda v: self._emit_if_any({i: corner_changes((v,) * 4) for i in self._rect_corners()}))
+        self._each_corner = CheckField("角ごとに決める", object_name="eachCornerCheck")
+        self._connect_choice(self._each_corner.value_committed, self._set_each_corner)
+        card.body_layout.addWidget(self._each_corner)
+        self._corner_fields = [
+            self._num(card, label, "mm", 0.0, 5000.0, object_name=f"boxCorner{n}Input", error_label=rad_err)
+            for n, label in enumerate(("左上", "右上", "右下", "左下"))]
+        for n, field in enumerate(self._corner_fields):
+            field.committed.connect(lambda v, n=n: self._emit_corner(n, v))
         card.body_layout.addWidget(rad_err)
-        self._radius_field.committed.connect(lambda v: self._emit_simple("radius", v))
+        self._sides_slider = self._slider(
+            card, "角の数", MIN_SIDES, MAX_SIDES, "sidesSlider", lambda v: {i.id: {"sides": round(v)} for i in self._items})
+        self._sides_slider.slider.setPageStep(1)
         self._box_text_pt = self._num(card, "文字", "pt", 1.0, 500.0, object_name="boxTextSizeInput", error_label=txt_err)
         card.body_layout.addWidget(txt_err)
         self._box_text_pt.committed.connect(self._emit_box_text_pt)
@@ -269,23 +333,16 @@ class ItemSection(BaseSection):
     def _build_arrow_extra(self) -> None:
         card = self._card("線と矢じり")
         self._build_stroke(card, optional=False)
-        self._head_start = CheckField("始めに矢じり", object_name="arrowHeadStartCheck")
-        self._head_end = CheckField("終わりに矢じり", object_name="arrowHeadEndCheck")
-        for attr, w in (("head_start", self._head_start), ("head_end", self._head_end)):
-            card.body_layout.addWidget(w)
-            self._connect_choice(w.value_committed, lambda v, k=attr: self._emit_simple(k, v))
+        self._build_heads(card)
 
     def _build_curve_extra(self) -> None:
         card = self._card("線と塗り")
         self._build_stroke(card, optional=False)
+        self._build_heads(card)
         self._closed_check = CheckField("閉じる", object_name="curveClosedCheck")
         self._connect_choice(self._closed_check.value_committed, lambda v: self._emit_simple("closed", v))
         card.body_layout.addWidget(self._closed_check)
         self._build_fill(card, _DEFAULT_CURVE_FILL, closed_only=True)
-
-    def _emit_if_any(self, changes: dict[Id, dict[str, object]]) -> None:
-        if changes:
-            self.items_update_requested.emit(changes)
 
     def _emit_simple(self, key: str, value: object) -> None:
         self._emit_if_any({item.id: {key: value} for item in self._items})
@@ -340,13 +397,49 @@ class ItemSection(BaseSection):
             for i in self._items if isinstance(i, (Box, Arrow, Curve)) and i.stroke is not None
         })
 
-    def _bind_fills(self, fills: list[str | None]) -> None:
-        self._fill_check.set_state(_flag_state([f is not None for f in fills]))
-        active = [f for f in fills if f is not None]
+    def _rect_corners(self, items: tuple[Item, ...] | None = None) -> dict[Id, tuple[float, float, float, float]]:
+        shown = self._items if items is None else items
+        return {i.id: i.corners or (i.radius,) * 4 for i in shown if isinstance(i, Box) and i.kind == "rect"}
+
+    def _emit_corner(self, index: int, value: float) -> None:
+        self._emit_if_any({
+            i: corner_changes((*old[:index], value, *old[index + 1:])) for i, old in self._rect_corners().items()})  # type: ignore[arg-type]
+
+    def _set_each_corner(self, on: object) -> None:
+        """付けただけでは、図は変わらない。外すと、いちばん大きい丸みに4つともそろえる。"""
+        self._each_ids = tuple(i.id for i in self._items) if on else ()
+        uneven = {i: c for i, c in self._rect_corners().items() if len(set(c)) > 1}
+        if on or not uneven:
+            self._bind_corners()
+        else:
+            self._emit_if_any({i: corner_changes((max(c),) * 4) for i, c in uneven.items()})
+
+    def _bind_corners(self, items: tuple[Item, ...] | None = None) -> None:
+        found = list(self._rect_corners(items).values())
+        all_rect = len(found) == len(self._items)
+        each = all_rect and (self._each_ids == tuple(i.id for i in self._items) or any(len(set(c)) > 1 for c in found))
+        self._radius_field.setVisible(all_rect and not each)
+        self._each_corner.setVisible(all_rect)
+        self._each_corner.set_state(each)
+        for n, field in enumerate(self._corner_fields):
+            field.setVisible(each)
+            if each:
+                value, mixed = _common([c[n] for c in found])
+                field.set_value(value, mixed=mixed)
+        if all_rect:
+            value, mixed = _common([c[0] for c in found])
+            self._radius_field.set_value(value, mixed=mixed)
+
+    def _bind_fills(self, items: list[Box] | list[Curve]) -> None:
+        self._fill_check.set_state(_flag_state([i.fill is not None for i in items]))
+        active = [i for i in items if i.fill is not None]
         self._fill_color.setVisible(bool(active))
+        self._clear_slider.setVisible(bool(active))
         if active:
-            color, mix = _common(active)
+            color, mix = _common([i.fill for i in active])
             self._fill_color.set_color(color, mixed=mix)
+            opacity, mix = _common([i.opacity for i in active])
+            self._clear_slider.set_value(None if mix else (1 - opacity) * 100)
 
     def _bind_strokes(self, strokes: list[Stroke | None], *, optional: bool) -> None:
         if optional and self._stroke_check is not None:
@@ -406,13 +499,14 @@ class ItemSection(BaseSection):
             self._text_align.set_value(av, mixed=am)
         elif self._kind == "box":
             boxes = [i for i in items if isinstance(i, Box)]
-            self._bind_fills([b.fill for b in boxes])
+            self._bind_fills(boxes)
             self._bind_strokes([b.stroke for b in boxes], optional=True)
-            all_rect = all(b.kind == "rect" for b in boxes)
-            self._radius_field.setVisible(all_rect)
-            if all_rect:
-                rv, rm = _common([b.radius for b in boxes])
-                self._radius_field.set_value(rv, mixed=rm)
+            self._bind_corners()
+            all_polygon = all(b.kind == "polygon" for b in boxes)
+            self._sides_slider.setVisible(all_polygon)
+            if all_polygon:
+                nv, nm = _common([b.sides for b in boxes])
+                self._sides_slider.set_value(None if nm else nv)
             with_text = [b.text.size_pt for b in boxes if b.text is not None]
             self._box_text_pt.setVisible(bool(with_text))
             if with_text:
@@ -421,17 +515,18 @@ class ItemSection(BaseSection):
         elif self._kind == "arrow":
             arrows = [i for i in items if isinstance(i, Arrow)]
             self._bind_strokes([a.stroke for a in arrows], optional=False)
-            self._head_start.set_state(_flag_state([a.head_start for a in arrows]))
-            self._head_end.set_state(_flag_state([a.head_end for a in arrows]))
+            self._bind_heads()
         elif self._kind == "curve":
             curves = [i for i in items if isinstance(i, Curve)]
             self._bind_strokes([c.stroke for c in curves], optional=False)
             self._closed_check.set_state(_flag_state([c.closed for c in curves]))
+            self._bind_heads()
             closed_curves = [c for c in curves if c.closed]
             self._fill_check.setVisible(bool(closed_curves))
             if closed_curves:
-                self._bind_fills([c.fill for c in closed_curves])
+                self._bind_fills(closed_curves)
             else:
+                self._clear_slider.setVisible(False)
                 self._fill_color.setVisible(False)
 
     def update_preview(self, page: Page, selected_ids: tuple[Id, ...]) -> None:
@@ -441,6 +536,8 @@ class ItemSection(BaseSection):
             return
         if self._kind in ("text", "box"):
             self._missing_note.show_for(items)
+        if self._kind == "box" and not any(f.line_edit.hasFocus() for f in (self._radius_field, *self._corner_fields)):
+            self._bind_corners(items)
         if len(items) == 1 and self._x_field is not None and self._y_field is not None:
             for attr, field in (("x", self._x_field), ("y", self._y_field)):
                 if not field.line_edit.hasFocus():

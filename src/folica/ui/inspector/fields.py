@@ -69,6 +69,11 @@ def _row_with_label(parent: QWidget, label: str) -> QHBoxLayout:
     return layout
 
 
+HEAD_OPTIONS = (
+    ("", "なし"), ("triangle", "三角"), ("stealth", "細い三角"), ("arrow", "開いた矢"), ("diamond", "ひし形"), ("oval", "丸"))
+HEAD_SIZE_OPTIONS = (("s", "小"), ("m", "中"), ("l", "大"))
+
+
 class _ListBox(QComboBox):
     """一覧から選ぶ欄。設定をホイールで送ったとき、通りすがりに値が変わらないようにする。"""
 
@@ -336,6 +341,40 @@ class ChoiceField(QWidget):
         self._syncing = True
         try:
             self.combo.setCurrentIndex(-1 if mixed or value is None else self.combo.findData(value))
+        finally:
+            self._syncing = False
+
+
+class HeadField(QWidget):
+    """線の端の形と大きさを、1行で選ぶ欄。"""
+
+    shape_committed = Signal(str)  # 付けないときは空
+    size_committed = Signal(str)
+
+    def __init__(self, label: str, object_name: str) -> None:
+        super().__init__()
+        layout = _row_with_label(self, label)
+        self.shape, self.size_box = _ListBox(f"{object_name}Shape"), _ListBox(f"{object_name}Size")
+        self._syncing = False
+        for box, options, signal in (
+            (self.shape, HEAD_OPTIONS, self.shape_committed), (self.size_box, HEAD_SIZE_OPTIONS, self.size_committed),
+        ):
+            box.setPlaceholderText(MIXED_TEXT)
+            for value, text in options:
+                box.addItem(text, value)
+            box.currentIndexChanged.connect(lambda i, b=box, s=signal: None if self._syncing or i < 0 else s.emit(str(b.itemData(i))))
+        self.size_box.setFixedWidth(64)
+        self.size_box.setToolTip("大きさ")
+        layout.addWidget(self.shape, stretch=1)
+        layout.addWidget(self.size_box)
+
+    def set_values(self, shape: str | None, size: str | None) -> None:
+        """None は、選んだものの値が違うとき。付けないときは、大きさを出さない。"""
+        self._syncing = True
+        try:
+            self.shape.setCurrentIndex(-1 if shape is None else self.shape.findData(shape))
+            self.size_box.setCurrentIndex(-1 if size is None else self.size_box.findData(size))
+            self.size_box.setVisible(shape != "")
         finally:
             self._syncing = False
 

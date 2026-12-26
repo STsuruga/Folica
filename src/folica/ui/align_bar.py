@@ -20,14 +20,16 @@ from folica.model.arrange import AlignOp, can_run_arrange
 from .icons import load_icon
 from .theme import ThemePalette
 
+_KEEP_TEXT, _KEEP_TIP = "基準を動かさない", "外すと、選んだもの全体の端や中心に合わせて、全部が動きます"
 _TO_PAGE_TEXT, _USE_FRAMES_TEXT = "シートに合わせる", "グラフは軸の枠でそろえる"
 _TO_PAGE_TIP, _USE_FRAMES_TIP = "基準ではなく、シートに合わせます", "外すと、目盛りの文字まで含めた外側でそろえます"
 # 帯に入りきらないときに、上から順に試す(名前の幅の上限 px、名前の後、印の文字)。帯の中身で窓を広げない。
 _FIT_LEVELS = (
-    (150, "(動かない)", _TO_PAGE_TEXT, _USE_FRAMES_TEXT),
-    (70, "(動かない)", _TO_PAGE_TEXT, _USE_FRAMES_TEXT),
-    (70, "(動かない)", "シート", "軸の枠"),
-    (56, "", "シート", "軸の枠"),
+    (150, "(動かない)", _KEEP_TEXT, _TO_PAGE_TEXT, _USE_FRAMES_TEXT),
+    (70, "(動かない)", _KEEP_TEXT, _TO_PAGE_TEXT, _USE_FRAMES_TEXT),
+    (70, "(動かない)", "動かさない", "シート", "軸の枠"),
+    (56, "", "動かさない", "シート", "軸の枠"),
+    (36, "", "固定", "シート", "軸の枠"),
 )
 
 _ALIGN_GROUPS: tuple[tuple[tuple[AlignOp, str, str], ...], ...] = (
@@ -56,6 +58,7 @@ class AlignBar(QFrame):
     align_clicked = Signal(str, str)
     align_hovered = Signal(str)
     align_hover_ended = Signal()
+    keep_first_changed = Signal(bool)
     to_page_changed = Signal(bool)
     use_frames_changed = Signal(bool)
 
@@ -104,6 +107,15 @@ class AlignBar(QFrame):
         self.basis_label.setTextFormat(Qt.TextFormat.PlainText)
         layout.addWidget(self.basis_label)
 
+        self.keep_first_checkbox = QCheckBox(_KEEP_TEXT)
+        self.keep_first_checkbox.setObjectName("alignKeepFirstCheck")
+        self.keep_first_checkbox.setChecked(True)
+        self.keep_first_checkbox.setToolTip(_KEEP_TIP)
+        self.keep_first_checkbox.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.keep_first_checkbox.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.keep_first_checkbox.toggled.connect(self.keep_first_changed.emit)
+        layout.addWidget(self.keep_first_checkbox)
+
         self.to_page_checkbox = QCheckBox(_TO_PAGE_TEXT)
         self.to_page_checkbox.setObjectName("alignToPageCheck")
         self.to_page_checkbox.setChecked(False)
@@ -126,6 +138,11 @@ class AlignBar(QFrame):
         layout.addStretch(1)
 
         self.update_state(unit_count=0, basis_name=None, has_graph=False)
+
+    @property
+    def keep_first(self) -> bool:
+        """「基準を動かさない」のチェック状態を返す。"""
+        return self.keep_first_checkbox.isChecked()
 
     @property
     def to_page(self) -> bool:
@@ -167,12 +184,16 @@ class AlignBar(QFrame):
         if unit_count == 0:
             self.hint_label.setVisible(True)
             self.basis_label.setVisible(False)
+            self.keep_first_checkbox.setVisible(False)
             self.to_page_checkbox.setVisible(False)
             self.use_frames_checkbox.setVisible(False)
             return
 
         self.hint_label.setVisible(False)
-        self.basis_label.setVisible(True)
+        # 基準ごと動かすときは、基準になるものが無い
+        self.basis_label.setVisible(unit_count == 1 or self.to_page or self.keep_first)
+        self.keep_first_checkbox.setVisible(unit_count >= 2)
+        self.keep_first_checkbox.setEnabled(not self.to_page)
         self._basis_name = None if unit_count == 1 or self.to_page else (basis_name or "")
         self.to_page_checkbox.setVisible(unit_count >= 2)
         self.use_frames_checkbox.setVisible(has_graph)
@@ -190,7 +211,8 @@ class AlignBar(QFrame):
         layout = self.layout()
         if layout is None:
             return
-        for name_px, note, page_text, frames_text in _FIT_LEVELS:
+        for name_px, note, keep_text, page_text, frames_text in _FIT_LEVELS:
+            self.keep_first_checkbox.setText(keep_text)
             self.to_page_checkbox.setText(page_text)
             self.use_frames_checkbox.setText(frames_text)
             if self._basis_name is None:

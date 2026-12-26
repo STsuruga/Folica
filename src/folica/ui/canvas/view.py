@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from folica.model.document import Document, Graph, Id, Page, Text
+from folica.model.document import Box, Document, Graph, Id, Page, Text
 from folica.model.geometry import PT_TO_MM as PT_TO_MM
 from folica.model.geometry import Rect, item_bounds
 from folica.ui.canvas.graph_item import GraphVisual
@@ -93,6 +93,7 @@ class PageCanvasView(QGraphicsView):
         self._scene = QGraphicsScene(self)
         self.setScene(self._scene)
         self._overlay = CanvasOverlay(self._scene)
+        self.next_sides = Box.sides  # 多角形の道具が、次に使う角の数
         self._tools: dict[str, CanvasTool] = {name: cls(self) for name, cls in TOOL_CLASSES.items()}
 
         self.setFrameShape(QFrame.Shape.NoFrame)

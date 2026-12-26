@@ -161,13 +161,7 @@ class PictureCards:
         return note
 
     def _slider(self, card, label: str, key: str, low: int, high: int) -> SliderField:
-        field = SliderField(label, low, high, f"{key}Slider")
-        field.before_commit = lambda: self._section.before_change()
-        self._section._number_fields.append(field)
-        card.body_layout.addWidget(field)
-        field.previewed.connect(lambda v: self._section.items_preview_requested.emit({i.id: {key: v} for i in self._pictures()}))
-        self._section._connect_choice(field.value_committed, lambda v: self._change(**{key: v}))
-        return field
+        return self._section._slider(card, label, low, high, f"{key}Slider", lambda v: {i.id: {key: v} for i in self._pictures()})
 
     def _pictures(self) -> list[Picture]:
         return [i for i in self._section._items if isinstance(i, Picture)]

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from typing import TYPE_CHECKING, Literal
 
 from PySide6.QtCore import QPointF, Qt
@@ -11,7 +12,8 @@ from PySide6.QtGui import QMouseEvent
 from folica.model.align import SnapGuide, compute_box_draw_snap, compute_point_snap, snap_threshold_mm
 from folica.model.document import Box, BoxKind, Document, Id, Page, Stroke, new_id
 from folica.model.edit import add_item
-from folica.model.geometry import MIN_ITEM_SIZE_MM, drag_box_rect
+from folica.model.geometry import MIN_ITEM_SIZE_MM, Rect, drag_box_rect
+from folica.model.outline import regular_size
 from folica.ui.tools.base import CanvasTool
 
 if TYPE_CHECKING:
@@ -43,6 +45,14 @@ class _BoxDrawTool(CanvasTool):
     kind: BoxKind = "rect"
     item_name: str = "四角"
     default_radius: float = 0.0
+    shift_is_square = True
+
+    def _sides(self) -> int:
+        return Box.sides
+
+    def _regular(self, rect: Rect) -> Rect:
+        """Shift のとき、正しい形にした大きさ。描き始めた所は動かさない。"""
+        return rect
 
     def __init__(self, view: PageCanvasView) -> None:
         super().__init__(view)
@@ -106,7 +116,8 @@ class _BoxDrawTool(CanvasTool):
         scene_pt = self._view.scene_pos_from_viewport(vp_pos)
         pt_mm = (scene_pt.x(), scene_pt.y())
         mods = event.modifiers()
-        square = bool(mods & Qt.KeyboardModifier.ShiftModifier)
+        shift = bool(mods & Qt.KeyboardModifier.ShiftModifier)
+        square = shift and self.shift_is_square
         if mods & Qt.KeyboardModifier.AltModifier:
             rect = drag_box_rect(self._start_mm, pt_mm, square=square, min_size=MIN_ITEM_SIZE_MM)
             guides: tuple[SnapGuide, ...] = ()
@@ -122,6 +133,12 @@ class _BoxDrawTool(CanvasTool):
                 text_sizes=self._view.measure_page_text_sizes(self._orig_page),
             )
 
+        if shift and not square:
+            even = self._regular(rect)
+            # 伸ばした方の端は、もう吸い付いた所に無い
+            guides = tuple(g for g in guides if (even.w if g.axis == "x" else even.h) == (rect.w if g.axis == "x" else rect.h))
+            rect = even
+
         box = Box(
             id=self._new_id,
             name=self.item_name,
@@ -133,6 +150,7 @@ class _BoxDrawTool(CanvasTool):
             radius=self.default_radius,
             fill=DEFAULT_BOX_FILL,
             stroke=DEFAULT_BOX_STROKE,
+            sides=self._sides(),
         )
         new_doc = add_item(self._orig_doc, self._orig_page.id, box)
         new_page = _find_page(new_doc, self._orig_page.id)
@@ -189,3 +207,26 @@ class EllipseTool(_BoxDrawTool):
     item_name = "丸"
     default_radius = 0.0
     status_hint = "引いて丸を描く。Shift で正円、Alt で吸い付きを切る"
+
+
+class PolygonTool(_BoxDrawTool):
+    """引いて多角形を描く道具。Shift で正多角形。角の数は、最後に使った数で始まる。"""
+
+    kind: BoxKind = "polygon"
+    item_name = "多角形"
+    shift_is_square = False
+    status_hint = "引いて多角形を描く。角の数は右の設定で変える。Shift で正多角形、Alt で吸い付きを切る"
+
+    def _sides(self) -> int:
+        return self._view.next_sides
+
+    def _regular(self, rect: Rect) -> Rect:
+        w, h = regular_size(self._sides(), rect.w, rect.h)
+        if abs(w - rect.w) < 1e-9:
+            w = rect.w
+        if abs(h - rect.h) < 1e-9:
+            h = rect.h
+        start_x, start_y = self._start_mm
+        left = rect.x if rect.x >= start_x - 1e-9 else rect.right - w
+        top = rect.y if rect.y >= start_y - 1e-9 else rect.bottom - h
+        return replace(rect, x=left, y=top, w=w, h=h)

@@ -67,6 +67,9 @@ class InspectorController(QObject):
 
     def _update_items(self, changes: Mapping[Id, Mapping[str, object]]) -> None:
         window, editor = self._window, self._view.text_editor
+        for change in changes.values():
+            if "sides" in change:
+                self._view.next_sides = int(change["sides"])  # 次に描く多角形も、同じ角の数で始める
         if editor.take_changes(changes):
             self.sync()
             return

@@ -120,7 +120,7 @@ def test_tool_rail_buttons_are_not_clipped(qapp) -> None:
     tool_buttons = [b for b in tool_rail.findChildren(QToolButton) if b.property("role") == "tool"]
     labels = [b.text() for b in tool_buttons]
     assert "ダイレクト" in labels
-    assert len(tool_buttons) == 10
+    assert len(tool_buttons) == 11
 
     for btn in tool_buttons:
         assert btn.isVisible()

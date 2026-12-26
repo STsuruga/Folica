@@ -24,6 +24,7 @@ _TOOL_GROUPS: tuple[tuple[str, tuple[tuple[str, str, str, str, str], ...]], ...]
     ("図形", (
         ("rect", "四角", "rect", "R", "引いて描く。Shift で正方形"),
         ("ellipse", "丸", "circle", "O", "引いて描く。Shift で正円"),
+        ("polygon", "多角形", "polygon", "Y", "引いて描く。角の数は右の設定で変える。Shift で正多角形"),
         ("arrow", "矢印", "arrow", "L", "引いて描く。物の上で離すとつながる"),
     )),
     ("描く", (

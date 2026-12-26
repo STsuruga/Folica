@@ -167,7 +167,7 @@ def _heading_for(page: Page | None, items: tuple[Item, ...], kind: SelectionKind
         return "文字" if isinstance(item, Text) else (item.name or "選んだもの")
     if kind == "box":
         kinds = {i.kind for i in items if isinstance(i, Box)}
-        label = "四角" if kinds == {"rect"} else ("丸" if kinds == {"ellipse"} else "図形")
+        label = {"rect": "四角", "ellipse": "丸", "polygon": "多角形"}[kinds.pop()] if len(kinds) == 1 else "図形"
         return f"{label} {len(items)} 個"
     labels = {"graph": "グラフ", "text": "文字", "arrow": "矢印", "curve": "曲線", "picture": "画像"}
     if kind in labels:
