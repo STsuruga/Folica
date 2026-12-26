@@ -62,6 +62,7 @@ src/folica/
     richtext.py        文字の足し引きと書式(T7)
     numbering.py       (a)(b) の番号(T10)
     scale.py           いくつかの要素を、比を保って一緒に大きくする(F)
+    templates.py       ひな形。グラフと画像を決まった並びに置き直す(F)
     part_library.py    部品を作る・置く・ファイルに入れる(F)
     edit.py            足す・動かす・消す・まとめる・重ね順(新しい Document を返す)
     history.py         元に戻す・やり直す
