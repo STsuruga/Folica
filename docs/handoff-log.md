@@ -20,7 +20,7 @@
 ### 公開された Graphica v2.12.0 での確認 — 2026-12-27 — Claude(統括)
 - 公開された zip を落として確かめた(GitHub に載っている値と一致)。サイトの画像9枚は前と同じに描けた。「Folica に送る」を押すと Folica にグラフが置かれ、公開した 0.1.0 と同じ中身の Folica でも受け取って描けた
 - インストーラーで入れた状態: GitHub のまっさらな Windows に、公開された Graphica と Folica を両方入れ、`--add-graph` で渡したグラフが画面に出た(https://github.com/STsuruga/Folica/actions/runs/51968595006)。入れた Graphica からボタンを押すところは、試していない
-- 残り: 起動時の紹介(Graphica 側)
+- 起動時の紹介も出た(STsuruga/Graphica#277、Graphica v2.12.0 以降、2027-02-27 まで)。その日まで、サイトと `images/poster.png` の URL は変えない
 
 ### 0.1.0 を公開 — 2026-12-27 — Claude(統括)
 - リリース: https://github.com/STsuruga/Folica/releases/tag/v0.1.0 。Graphica v2.12.0 以降が要る。サイト・README・Wiki もそう直した
