@@ -24,6 +24,8 @@ from folica.ui.canvas.text_layout import layout_for_item, measure_text_size_mm
 
 ITEM_ID_ROLE = int(Qt.ItemDataRole.UserRole)
 
+DASHES = {"dash": [3.0, 2.0], "dot": [1.0, 1.5]}  # 線の太さの何倍か
+
 
 def _make_stroke_pen(stroke: Stroke | None) -> QPen:
     if stroke is None:
@@ -32,10 +34,8 @@ def _make_stroke_pen(stroke: Stroke | None) -> QPen:
     pen.setWidthF(stroke.width_pt * PT_TO_MM)
     pen.setCapStyle(Qt.PenCapStyle.RoundCap)
     pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-    if stroke.dash == "dash":
-        pen.setDashPattern([3.0, 2.0])
-    elif stroke.dash == "dot":
-        pen.setDashPattern([1.0, 1.5])
+    if stroke.dash in DASHES:
+        pen.setDashPattern(DASHES[stroke.dash])
     return pen
 
 

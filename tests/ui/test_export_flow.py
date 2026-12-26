@@ -19,7 +19,7 @@ from folica.model.edit import add_items, update_item
 from folica.model.renders import KeptRender, render_key
 from folica.model.richtext import plain_text
 from folica.model.storage import save_document
-from folica.render.base import GraphRenderer, RenderRequest, RenderResult
+from folica.render.base import GraphRenderer, RenderRequest, RenderResult, SvgResult
 from folica.render.graphica import GraphicaRenderer
 from folica.render.locate import GraphicaUnavailable
 from folica.ui import export_controller, export_dialog
@@ -27,15 +27,16 @@ from folica.ui.export_controller import (
     EXPORTED_TOAST,
     INVALID_EDIT_TOAST,
     LOCKED_FILE_MESSAGE,
-    default_pdf_name,
-    default_pdf_path,
+    default_export_name,
+    default_export_path,
 )
 from folica.ui.export_dialog import (
     VECTOR_DATA_NOTE,
+    ExportChoice,
     ExportDialog,
     ExportNoticeDialog,
     ExportWaitDialog,
-    choose_pdf_save_path,
+    choose_export_path,
     format_progress_text,
 )
 from folica.ui.main_window import MainWindow
@@ -196,10 +197,10 @@ def harness(qapp, tmp_path: Path):
         results: list[bool] = []
         state = {"format": "pdf", "save_path": tmp_path / "out.pdf", "notice_ok": True}
 
-        def choose_fmt() -> str | None:
-            return state["format"]  # type: ignore[return-value]
+        def choose_fmt() -> ExportChoice | None:
+            return ExportChoice(state["format"], 300) if state["format"] else None
 
-        def choose_path(default_p: Path) -> Path | None:
+        def choose_path(default_p: Path, _format: str) -> Path | None:
             suggested_paths.append(default_p)
             return state["save_path"]  # type: ignore[return-value]
 
@@ -249,7 +250,7 @@ def harness(qapp, tmp_path: Path):
         rend.close()
 
 
-def test_export_dialog_layout_labels_and_unimplemented_options(qapp) -> None:
+def test_export_dialog_offers_every_format(qapp) -> None:
     dlg = ExportDialog()
     assert dlg.windowTitle() == "書き出す"
     assert dlg.pdf_radio.isEnabled() and dlg.pdf_radio.isChecked()
@@ -262,18 +263,23 @@ def test_export_dialog_layout_labels_and_unimplemented_options(qapp) -> None:
         (dlg.pptx_radio, "PowerPoint のファイル"),
     ):
         assert radio.text() == title
-        assert not radio.isEnabled()
-        assert not radio.isChecked()
+        assert radio.isEnabled() and not radio.isChecked()
 
     assert not dlg.dpi_combo.isEnabled()
     assert [dlg.dpi_combo.itemText(i) for i in range(dlg.dpi_combo.count())] == ["300 dpi", "600 dpi", "1200 dpi"]
     assert dlg.dpi_combo.currentText() == "600 dpi"
 
     label_texts = [lbl.text() for lbl in dlg.findChildren(QLabel)]
-    assert sum("まだ作っていません" in text for text in label_texts) == 3
+    assert not any("まだ作っていません" in text for text in label_texts)
     assert VECTOR_DATA_NOTE in label_texts
     assert dlg.cancel_button.text() == "やめる"
     assert dlg.export_button.text() == "書き出す"
+    dlg.raster_radio.click()
+    assert dlg.dpi_combo.isEnabled() and not dlg.pdf_radio.isChecked()
+    dlg.dpi_combo.setCurrentText("1200 dpi")
+    assert dlg.choice() == ExportChoice("raster", 1200)
+    dlg.svg_radio.click()
+    assert not dlg.dpi_combo.isEnabled() and dlg.choice().format == "svg"
     dlg.deleteLater()
 
 
@@ -302,12 +308,12 @@ def test_wait_dialog_and_notice_dialog_widgets(qapp) -> None:
 
 
 def test_default_pdf_name_sanitizes_invalid_chars_and_save_chooser(qapp, tmp_path: Path, monkeypatch) -> None:
-    assert default_pdf_name(tmp_path / "実験A.folica", "論文用") == "実験A_論文用.pdf"
-    assert default_pdf_name(None, "スライド 16:9") == "無題_スライド 16_9.pdf"
-    assert default_pdf_name(tmp_path / "fig.folica", 'a<b>c:d"e/f\\g|h?i*') == "fig_a_b_c_d_e_f_g_h_i_.pdf"
-    assert default_pdf_name(tmp_path / "CON.folica", "") == "_CON.pdf"
-    assert default_pdf_path(tmp_path / "実験A.folica", "論文用") == tmp_path / "実験A_論文用.pdf"
-    assert default_pdf_path(None, "論文用") == Path("無題_論文用.pdf")
+    assert default_export_name(tmp_path / "実験A.folica", "論文用", ".pdf") == "実験A_論文用.pdf"
+    assert default_export_name(None, "スライド 16:9", ".pdf") == "無題_スライド 16_9.pdf"
+    assert default_export_name(tmp_path / "fig.folica", 'a<b>c:d"e/f\\g|h?i*', ".pdf") == "fig_a_b_c_d_e_f_g_h_i_.pdf"
+    assert default_export_name(tmp_path / "CON.folica", "", ".pdf") == "_CON.pdf"
+    assert default_export_path(tmp_path / "実験A.folica", "論文用", ".pdf") == tmp_path / "実験A_論文用.pdf"
+    assert default_export_path(None, "論文用", ".pdf") == Path("無題_論文用.pdf")
 
     # 拡張子 .pdf が無ければ補い、既存ファイルがあれば上書きを確認する
     existing = tmp_path / "already.pdf"
@@ -315,11 +321,11 @@ def test_default_pdf_name_sanitizes_invalid_chars_and_save_chooser(qapp, tmp_pat
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_a: (str(tmp_path / "already"), ""))
     asked: list[Path] = []
     monkeypatch.setattr(export_dialog, "ask_overwrite", lambda _p, path: (asked.append(path), False)[1])
-    assert choose_pdf_save_path(None, tmp_path / "x.pdf") is None
+    assert choose_export_path(None, tmp_path / "x.pdf", "pdf") is None
     assert asked == [existing]
 
     monkeypatch.setattr(export_dialog, "ask_overwrite", lambda _p, path: True)
-    assert choose_pdf_save_path(None, tmp_path / "x.pdf") == existing
+    assert choose_export_path(None, tmp_path / "x.pdf", "pdf") == existing
 
 
 def test_header_button_wiring_and_cancel_dialogs(harness, tmp_path: Path) -> None:
@@ -652,7 +658,7 @@ def test_change_while_choosing_where_to_save_is_exported(harness, tmp_path: Path
     window = h["window"]
     late = Box(id="late", name="後足し", kind="rect", x=20.0, y=2.0, w=10.0, h=10.0)
 
-    def choose(_default: Path) -> Path:
+    def choose(_default: Path, _format: str) -> Path:
         window.apply_document(add_items(window.document, "p1", (late,)))
         return tmp_path / "out.pdf"
 
@@ -705,3 +711,74 @@ def test_real_writer_from_button_to_file_with_japanese_text(harness, tmp_path: P
     assert "試料の測定" in page.extract_text()
     fonts = [f.get_object()["/DescendantFonts"][0].get_object()["/FontDescriptor"] for f in page["/Resources"]["/Font"].values()]
     assert fonts and all("/FontFile2" in f or "/FontFile3" in f for f in fonts)
+
+
+@pytest.mark.parametrize(("typed", "kind", "saved"), [
+    ("a.png", "PNG", "a.png"), ("a.png", "TIFF", "a.tif"),
+    ("a.tiff", "PNG", "a.tiff"), ("a", "TIFF", "a.tif"), ("図 1.5", "PNG", "図 1.5.png"),
+])
+def test_picture_kind_follows_the_choice(qapp, tmp_path: Path, monkeypatch, typed, kind, saved) -> None:
+    monkeypatch.setattr(
+        QFileDialog, "getSaveFileName",
+        lambda _p, _t, _d, kinds: (str(tmp_path / typed), next(k for k in kinds.split(";;") if k.startswith(kind))),
+    )
+    assert choose_export_path(None, tmp_path / "a.png", "raster") == tmp_path / saved
+
+
+def test_picture_is_written_from_the_graph_pdfs(harness, tmp_path: Path) -> None:
+    project = Project("j1", "a.gra", b"data")
+    graph = _graph("g1", "吸光度", "j1")
+    h = harness((graph,), projects={"j1": project}, renders=(_kept_render(graph, project),))
+    h["state"].update(format="raster", save_path=tmp_path / "a.png")
+    sent: list[tuple] = []
+    h["ctrl"].write_file = lambda page, graphs, target, choice: sent.append((graphs, target, choice)) or ()
+    assert h["ctrl"].export_current_page() is True
+    assert sent == [({"g1": b"%PDF-ok"}, tmp_path / "a.png", ExportChoice("raster", 300))]
+    assert h["suggested_paths"][0].suffix == ".png" and not h["written"]
+
+
+def _svg_harness(harness, tmp_path: Path, export_format: str):
+    h = harness((_graph("g1", "吸光度", "j1"),), projects={"j1": Project("j1", "a.gra", b"data")})
+    h["state"].update(format=export_format, save_path=tmp_path / f"a.{export_format}")
+    h["asked"], h["sent"], h["notes"] = [], [], []
+    h["renderer"].request_svg = lambda request, as_shapes: h["asked"].append((request, as_shapes))
+    h["ctrl"].write_file = lambda page, graphs, target, choice: h["sent"].append((graphs, target, choice.format)) or h["lines"]
+    h["ctrl"].show_notes = lambda summary, lines: h["notes"].append(tuple(lines))
+    h["lines"] = ()
+    return h
+
+
+@pytest.mark.parametrize("export_format", ["svg", "pptx"])
+def test_svg_and_powerpoint_file_wait_for_the_graph_svgs(harness, tmp_path: Path, export_format: str) -> None:
+    h = _svg_harness(harness, tmp_path, export_format)
+    h["lines"] = ("書体を替えました。",)
+    assert h["ctrl"].export_current_page() is True and h["ctrl"].is_waiting
+    (request, as_shapes), = h["asked"]
+    assert as_shapes is False
+    h["renderer"].svg_done.emit(SvgResult(request, False, b"<svg/>", "", "□になった文字があります"))
+    assert h["sent"] == [({"g1": b"<svg/>"}, tmp_path / f"a.{export_format}", export_format)]
+    assert h["noticed"] == [(("吸光度", "□になった文字があります"),)] and h["notes"] == [("書体を替えました。",)]
+    assert h["results"] == [True] and h["progresses"][0].finished and not h["ctrl"].is_waiting
+    h["ctrl"].export_current_page()
+    assert len(h["asked"]) == 1 and h["results"] == [True, True], "2回目は、覚えている絵を使う"
+
+
+def test_svg_failure_and_cancel(harness, tmp_path: Path) -> None:
+    h = _svg_harness(harness, tmp_path, "svg")
+    h["ctrl"].export_current_page()
+    h["renderer"].svg_done.emit(SvgResult(h["asked"][0][0], False, b"", "小さすぎます。"))
+    assert "吸光度" in h["errors"][0][1] and "小さすぎます。" in h["errors"][0][1] and h["results"] == [False]
+    h["ctrl"].export_current_page()
+    h["progresses"][-1].cancel()
+    h["renderer"].svg_done.emit(SvgResult(h["asked"][1][0], False, b"<svg/>"))
+    assert h["results"] == [False, False] and not h["sent"]
+
+
+@pytest.mark.parametrize(("export_format", "suffix"), [("raster", ".png"), ("raster", ".tif"), ("svg", ".svg"), ("pptx", ".pptx")])
+def test_real_files_from_the_button(harness, tmp_path: Path, export_format: str, suffix: str) -> None:
+    h = harness((Box(id="x", name="四角", kind="rect", x=5.0, y=5.0, w=20.0, h=10.0, fill="#1A73E8"),))
+    target = tmp_path / f"out{suffix}"
+    h["state"].update(format=export_format, save_path=target)
+    h["ctrl"].show_notes = lambda *said: h["errors"].append(said)
+    assert h["ctrl"].export_current_page() is True and not h["errors"]
+    assert target.stat().st_size > 100 and [p.name for p in tmp_path.iterdir()] == [target.name]

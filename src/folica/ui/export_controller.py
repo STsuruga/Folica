@@ -1,4 +1,7 @@
-"""今のページを PDF に書き出す流れ(集める・待つ・知らせる・書く)を担うコントローラ。"""
+"""今のページをファイルに書き出す流れ(集める・待つ・知らせる・書く)。
+
+PDF と PNG・TIFF はグラフの PDF から、SVG と PowerPoint のファイルはグラフの SVG から作る。
+"""
 
 from __future__ import annotations
 
@@ -8,20 +11,26 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtWidgets import QApplication
 
-from folica.model.document import Document, Graph, Id, Page
+from folica.model.document import Document, Graph, Id, Page, Text
 from folica.model.renders import RenderKey, render_key
 from folica.render.base import RenderRequest
+from folica.ui.canvas.text_layout import measure_text_size_mm
 from folica.ui.graph_cache import make_cache_key
 
 from .export_dialog import (
+    FILE_KINDS,
+    ExportChoice,
     ExportWaitDialog,
     ask_export_notices,
     choose_export_format,
-    choose_pdf_save_path,
+    choose_export_path,
     show_export_error,
 )
+from .graph_svgs import GraphSvgs, SvgKey
+from .powerpoint_dialog import show_report
 
 if TYPE_CHECKING:
     from .main_window import MainWindow
@@ -48,16 +57,17 @@ class ExportProgress(Protocol):
     def finish(self) -> None: ...
 
 
-FormatChooser = Callable[[], str | None]
-SavePathChooser = Callable[[Path], Path | None]
+FormatChooser = Callable[[], ExportChoice | None]
+SavePathChooser = Callable[[Path, str], Path | None]
 ProgressOpener = Callable[[int, int, Callable[[], None]], ExportProgress]
 NoticeAsker = Callable[[Sequence[tuple[str, str]]], bool]
 ErrorShower = Callable[[str, str], None]
 PagePdfWriter = Callable[[Page, Mapping[Id, bytes], Path], None]
+PageWriter = Callable[[Page, Mapping[Id, bytes], Path, ExportChoice], Sequence[str]]  # 返すのは、書いた後に見せる文
 
 
-def default_pdf_name(current_file: Path | None, page_name: str) -> str:
-    """初めのファイル名「<図の名前>_<ページの名前>.pdf」(使えない文字は _)。"""
+def default_export_name(current_file: Path | None, page_name: str, suffix: str) -> str:
+    """初めのファイル名「<図の名前>_<ページの名前>」と拡張子(使えない文字は _)。"""
     doc_name = current_file.stem if current_file is not None and current_file.stem else "無題"
     raw = f"{doc_name}_{page_name}" if page_name else doc_name
     cleaned = _INVALID_FILENAME_CHARS.sub("_", raw).strip().rstrip(".")
@@ -65,12 +75,12 @@ def default_pdf_name(current_file: Path | None, page_name: str) -> str:
         cleaned = "無題"
     if cleaned.split(".", 1)[0].strip().upper() in _WINDOWS_RESERVED:
         cleaned = f"_{cleaned}"
-    return f"{cleaned}.pdf"
+    return f"{cleaned}{suffix}"
 
 
-def default_pdf_path(current_file: Path | None, page_name: str) -> Path:
+def default_export_path(current_file: Path | None, page_name: str, suffix: str) -> Path:
     """保存先を選ぶ画面に最初に出すパスを返す。"""
-    name = default_pdf_name(current_file, page_name)
+    name = default_export_name(current_file, page_name, suffix)
     return current_file.parent / name if current_file is not None else Path(name)
 
 
@@ -79,6 +89,31 @@ def write_page_pdf(page: Page, graph_pdfs: Mapping[Id, bytes], target: Path) -> 
     from folica.export.pdf import write_page_pdf as _write_page_pdf
 
     _write_page_pdf(page, graph_pdfs, target)
+
+
+def write_page_file(page: Page, graphs: Mapping[Id, bytes], target: Path, choice: ExportChoice) -> Sequence[str]:
+    """PDF のほかの形で書く。graphs は、raster なら PDF、ほかは SVG。"""
+    from folica.export.files import ExportError
+
+    if choice.format == "raster":
+        from folica.export.raster import write_page_image
+
+        write_page_image(page, graphs, target, choice.dpi)
+        return ()
+    if choice.format == "svg":
+        from folica.export.svg import write_page_svg
+
+        write_page_svg(page, graphs, target)
+        return ()
+    from folica.powerpoint.output import PowerPointError, save_page
+
+    sizes = {item.id: measure_text_size_mm(item.text) for item in page.items if isinstance(item, Text)}
+    try:
+        outcome = save_page(page, graphs, target, text_sizes=sizes)
+    except PowerPointError as exc:
+        raise ExportError(str(exc)) from exc
+    lines = [f"「{s.name}」は入れられませんでした。{s.reason}" for s in outcome.skipped]
+    return (*lines, *(n.message + (f"({n.count} か所)" if n.count > 1 else "") for n in outcome.notices))
 
 
 def _is_export_error(exc: Exception) -> bool:
@@ -101,15 +136,16 @@ class _ExportSession:
     doc: Document
     page: Page
     target: Path
+    choice: ExportChoice
     visible_graphs: tuple[Graph, ...]
-    graph_pdfs: dict[Id, bytes]
+    graph_pdfs: dict[Id, bytes]  # SVG から作る形のときは、SVG
     waiting_by_key: dict[RenderKey, tuple[RenderRequest, list[Graph]]] = field(default_factory=dict)
     notices: dict[RenderKey, str] = field(default_factory=dict)
     progress: ExportProgress | None = None
 
 
 class ExportController(QObject):
-    """今のページを PDF に書き出す。画面や書き出し関数はテストから差し替えられる。"""
+    """今のページを書き出す。画面や書き出し関数はテストから差し替えられる。"""
 
     finished = Signal(bool)  # 書き出せたら True、やめた・失敗したら False
 
@@ -123,15 +159,28 @@ class ExportController(QObject):
         ask_notices: NoticeAsker | None = None,
         show_error: ErrorShower | None = None,
         write_pdf: PagePdfWriter | None = None,
+        write_file: PageWriter | None = None,
+        show_notes: Callable[[str, Sequence[str]], None] | None = None,
     ) -> None:
         super().__init__(window)
         self._window = window
         self.choose_format: FormatChooser = choose_format or (lambda: choose_export_format(self._window))
-        self.choose_save_path: SavePathChooser = choose_save_path or (lambda p: choose_pdf_save_path(self._window, p))
+        self.choose_save_path: SavePathChooser = choose_save_path or (
+            lambda path, export_format: choose_export_path(self._window, path, export_format)
+        )
         self.open_progress: ProgressOpener = open_progress or self._open_wait_dialog
         self.ask_notices: NoticeAsker = ask_notices or (lambda notices: ask_export_notices(self._window, notices))
         self.show_error: ErrorShower = show_error or (lambda title, msg: show_export_error(self._window, title, msg))
         self.write_pdf: PagePdfWriter | None = write_pdf
+        self.write_file: PageWriter = write_file or write_page_file
+        self.show_notes: Callable[[str, Sequence[str]], None] = show_notes or (
+            lambda summary, lines: show_report(self._window, "書き出す", summary, lines)
+        )
+        self._svgs = GraphSvgs(lambda: window.graph_controller.renderer, self)
+        self._svgs.progress.connect(self._on_svg_progress)
+        self._svgs.finished.connect(self._on_svgs)
+        self._svgs.failed.connect(self._on_svgs_failed)
+        self._svg_notices: tuple[tuple[str, str], ...] = ()
         self._active: _ExportSession | None = None
         self._busy = False
         self._last_ok = False
@@ -170,12 +219,14 @@ class ExportController(QObject):
             current_file = self._window.current_file
 
             chosen = self.choose_format()
-            if self._closed or chosen != "pdf":
+            if self._closed or chosen is None:
                 if not self._closed:
                     self.finished.emit(False)
                 return False
 
-            target = self.choose_save_path(default_pdf_path(current_file, page.name))
+            target = self.choose_save_path(
+                default_export_path(current_file, page.name, FILE_KINDS[chosen.format][0][1][0]), chosen.format
+            )
             if self._closed or target is None:
                 if not self._closed:
                     self.finished.emit(False)
@@ -195,6 +246,9 @@ class ExportController(QObject):
                 return False
 
             visible_graphs = tuple(item for item in page.items if isinstance(item, Graph) and not item.hidden)
+            if chosen.format in ("svg", "pptx"):
+                handoff_to_session = True
+                return self._start_svgs(_ExportSession(doc, page, target, chosen, visible_graphs, {}))
             graph_pdfs: dict[Id, bytes] = {}
             waiting_by_key: dict[RenderKey, tuple[RenderRequest, list[Graph]]] = {}
             for graph in visible_graphs:
@@ -225,6 +279,7 @@ class ExportController(QObject):
                 doc=doc,
                 page=page,
                 target=target,
+                choice=chosen,
                 visible_graphs=visible_graphs,
                 graph_pdfs=graph_pdfs,
                 waiting_by_key=waiting_by_key,
@@ -255,6 +310,34 @@ class ExportController(QObject):
         finally:
             if not handoff_to_session:
                 self._busy = False
+
+    def _start_svgs(self, session: _ExportSession) -> bool:
+        self._active, self._svg_notices = session, ()
+        self._svgs.collect(session.doc, [(graph, False) for graph in session.visible_graphs])
+        return self._active is session or self._last_ok
+
+    def _on_svg_progress(self, done: int, total: int) -> None:
+        session = self._active
+        if session is None:
+            return
+        if session.progress is None:
+            session.progress = self.open_progress(done, total, lambda: self._cancel_session(session))
+        else:
+            session.progress.update_progress(done, total)
+
+    def _on_svgs(self, got: Mapping[SvgKey, bytes], notices: tuple[tuple[str, str], ...]) -> None:
+        if self._active is not None:
+            self._active.graph_pdfs = {item: data for (item, _shapes), data in got.items()}
+            self._svg_notices = notices
+            self._complete_session(self._active)
+
+    def _on_svgs_failed(self, text: str) -> None:
+        session = self._active
+        if session is not None:
+            self._end_waiting(session)
+            self._busy = self._last_ok = False
+            self.show_error("書き出せませんでした", text)
+            self.finished.emit(False)
 
     def _open_wait_dialog(self, done: int, total: int, on_cancel: Callable[[], None]) -> ExportWaitDialog:
         dialog = ExportWaitDialog(done, total, on_cancel, self._window)
@@ -293,6 +376,7 @@ class ExportController(QObject):
     def _cancel_session(self, session: _ExportSession, *, notify: bool = True) -> None:
         if self._active is not session:
             return
+        self._svgs.cancel()
         self._end_waiting(session)
         self._busy = False
         self._last_ok = False
@@ -349,6 +433,8 @@ class ExportController(QObject):
         self._fail_session(session, graphs[0].name, reason)
 
     def _collect_notices(self, session: _ExportSession) -> tuple[tuple[str, str], ...]:
+        if session.choice.format in ("svg", "pptx"):
+            return self._svg_notices
         notices: list[tuple[str, str]] = []
         controller = self._window.graph_controller
         for graph in session.visible_graphs:
@@ -367,9 +453,17 @@ class ExportController(QObject):
                 return False
             if self._closed:
                 return False
-            writer = self.write_pdf if self.write_pdf is not None else write_page_pdf
+            lines: Sequence[str] = ()
             try:
-                writer(session.page, dict(session.graph_pdfs), session.target)
+                QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+                try:
+                    if session.choice.format == "pdf":
+                        writer = self.write_pdf if self.write_pdf is not None else write_page_pdf
+                        writer(session.page, dict(session.graph_pdfs), session.target)
+                    else:
+                        lines = self.write_file(session.page, dict(session.graph_pdfs), session.target, session.choice)
+                finally:
+                    QApplication.restoreOverrideCursor()
             except Exception as exc:
                 if _is_export_error(exc):
                     self.show_error("書き出せませんでした", str(exc))
@@ -384,7 +478,10 @@ class ExportController(QObject):
                     )
                     return False
                 raise
-            self._window.show_toast(EXPORTED_TOAST)
+            if lines:
+                self.show_notes("書き出しました。次のことを確かめてください。", lines)
+            else:
+                self._window.show_toast(EXPORTED_TOAST)
             ok = True
             return True
         finally:
