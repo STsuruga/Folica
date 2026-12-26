@@ -1,0 +1,1 @@
+[公式サイト](https://stsuruga.github.io/Folica/) ・ [ダウンロード](https://github.com/STsuruga/Folica/releases/latest) ・ [不具合報告](https://github.com/STsuruga/Folica/issues) ・ [Graphica](https://stsuruga.github.io/Graphica/)
