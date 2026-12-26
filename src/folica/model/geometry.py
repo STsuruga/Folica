@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 from typing import Literal
 
 from folica.model.document import Arrow, Box, Curve, Graph, Id, Item, Page, Picture, RichText, Text
-from folica.model.outline import polygon_points
+from folica.model.outline import HeadDrawing, head_drawing, polygon_points
 
 PT_TO_MM = 25.4 / 72.0
 MIN_ITEM_SIZE_MM = 4.0
@@ -520,3 +520,13 @@ def curve_nearest_point(
     final_t = (lo + hi) / 2.0
     final_pt = eval_cubic(p1, c1, c2, p2, final_t)
     return (best_seg, final_t, final_pt, math.hypot(final_pt[0] - px, final_pt[1] - py))
+
+
+def heads_for(item: Arrow | Curve, length: float) -> tuple[HeadDrawing | None, HeadDrawing | None]:
+    """始まりと終わりの矢じり。付けない側は None。両方あるときは、短い線でも重ならないように半分ずつ使う。"""
+    if isinstance(item, Curve) and item.closed:
+        return None, None
+    room = length * 0.48 if item.head_start and item.head_end else length
+    wide = item.stroke.width_pt * PT_TO_MM
+    return (head_drawing(item.start_head, wide, room) if item.head_start else None,
+            head_drawing(item.end_head, wide, room) if item.head_end else None)
