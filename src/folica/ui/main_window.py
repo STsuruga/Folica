@@ -45,7 +45,7 @@ from .picture_controller import PictureController
 from .powerpoint_controller import PowerPointController
 from .receive_controller import ReceiveController
 from .rulers import RulerFrame
-from .settings import keep_snap_kinds, snap_kinds
+from .settings import checks_updates, keep_snap_kinds, snap_kinds
 from .share_controller import ShareController
 from .sheet_controller import SheetController
 from .sheet_list import SheetList
@@ -53,6 +53,7 @@ from .shortcuts import handle_key
 from .text_bar_controller import TextBarController
 from .theme import ThemeName, ThemePalette, apply_theme, build_stylesheet, get_palette
 from .tool_rail import ToolRail
+from .update_controller import UpdateController
 from .zoom_bar import ZoomBar
 
 _NO_FRAME = _W.QFrame.Shape.NoFrame
@@ -122,6 +123,7 @@ class MainWindow(_W.QMainWindow):
         self.canvas_view.setFocus()
         self.backup = BackupController(self)
         self.receive = ReceiveController(self)
+        self.updates = UpdateController(self)
 
     @property
     def theme_name(self) -> ThemeName: return self._theme_name
@@ -175,6 +177,12 @@ class MainWindow(_W.QMainWindow):
         self._dark_theme_action.setCheckable(True)
         self._dark_theme_action.triggered.connect(lambda _c=False: self.toggle_theme())
         menu.addSeparator()
+        update_menu = menu.addMenu("更新")
+        update_menu.addAction("新しい版を確かめる...").triggered.connect(lambda _c=False: self.updates.check_now())
+        self.update_check_action = update_menu.addAction("起動したときに確かめる")
+        self.update_check_action.setCheckable(True)
+        self.update_check_action.setChecked(checks_updates())
+        self.update_check_action.triggered.connect(lambda on: self.updates.set_checking(on))
         menu.addAction("閉じる").triggered.connect(self.close)
         return menu
 

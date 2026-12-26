@@ -24,6 +24,14 @@ _MAX_MESSAGE = 100_000
 _FIRST_MM, _STEP_MM, _STEPS = 10.0, 4.0, 12
 
 
+def hands_full() -> bool:
+    """知らせや質問が出ている間と、引いている間。図を変えたり、割り込んだりしない。"""
+    return (
+        QApplication.activeModalWidget() is not None or QApplication.activePopupWidget() is not None
+        or QApplication.mouseButtons() != Qt.MouseButton.NoButton
+    )
+
+
 class ReceiveController(QObject):
     def __init__(self, window: MainWindow) -> None:
         super().__init__(window)
@@ -77,18 +85,11 @@ class ReceiveController(QObject):
         QTimer.singleShot(0, self, self._come_front)
         return True
 
-    def _busy(self) -> bool:
-        """知らせや質問が出ている間と、引いている間は、図を変えない。"""
-        return (
-            QApplication.activeModalWidget() is not None or QApplication.activePopupWidget() is not None
-            or QApplication.mouseButtons() != Qt.MouseButton.NoButton
-        )
-
     def _place(self) -> None:
         if not self._waiting:
             self._timer.stop()
             return
-        if self._busy():
+        if hands_full():
             return
         items, self._waiting = self._waiting, []
         self._timer.stop()

@@ -325,6 +325,7 @@ QListWidget#sheetStyleList::item:selected {{ background-color: {p.soft}; color: 
 QListWidget#sheetStyleList::item:disabled {{ color: {p.muted}; padding: 0px 2px; }}
 
 QDialog {{ background-color: {p.surface}; color: {p.text}; }}
+QTextBrowser {{ background-color: {p.surface}; color: {p.text}; border: 1px solid {p.border}; border-radius: 6px; }}
 QRadioButton {{ background: transparent; color: {p.text}; font-size: 9.5pt; spacing: 6px; }}
 QRadioButton::indicator {{ width: 14px; height: 14px; border: 1px solid {p.strong}; border-radius: 8px; background: {p.surface}; }}
 QRadioButton::indicator:checked {{ width: 6px; height: 6px; border: 5px solid {p.accent}; }}
