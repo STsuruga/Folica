@@ -17,6 +17,18 @@
 
 ## 記録
 
+### C2 仮の絵を本物に替える(その2: 最後の絵の保存) — 2026-12-26 — Claude(統括)
+- 作ったもの: `model/renders.py`、`storage.py` の `load_with_renders`、`tests/model/test_renders.py`、`tests/ui/test_kept_renders.py`
+- `.folica` に、グラフの最後の絵(PNG と PDF)を入れる。形式番号は 2。絵が無ければ 1 で書く。開いただけでは描き直さず、Graphica の無い PC でも見える
+- PDF は、見せる絵が全部できてから、手の空いたときに作る
+- テスト: 分けて 390 + 440 = 830 passed。本物の Graphica で描いて保存し、Graphica 無しで開くところまで確かめた(3つのグラフと PDF で 324 KB)
+- 文書に無く決めたこと:
+  - 壊れた絵は、無いものとして扱う(図は必ず開く)。絵を入れると 2 GB を超えるときは、入る分だけ入れる
+  - 大きさを変えた後、描けないまま保存したら、同じ中身の最後の絵を入れる。中身の違う絵は、絶対に使わない
+  - 今描いた Graphica の版が、ほかのグラフの版と違えば、1回知らせる
+- 手での確認: 日本語入力、`.gra` をエクスプローラーから落とす、重ね順を引く、の3つは、ユーザーが試して問題なし
+- 次: C3([tasks-c3.md](tasks-c3.md))
+
 ### C2 仮の絵を本物に替える(その1) — 2026-12-26 — Claude(統括)
 - **アプリのグラフは、本物の Graphica が描く絵になった。** 仮の絵(`fake.py`)は、テストだけが使う
 - Graphica 側: G1・G2・G3・G6 が Graphica の master に入った(公開はまだ)。約束の正は、Graphica のリポジトリの `docs/render_protocol/README.md`。plan.md 8章の下書きより、こちらが正しい
