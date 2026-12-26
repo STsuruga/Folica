@@ -17,6 +17,12 @@
 
 ## 記録
 
+### D PowerPoint を画面につなぐ — 2026-12-26 — Claude(統括)
+- 「PowerPoint 用にコピー」「コピーのしかたを選ぶ」「スライドのグラフを入れ替える」が動く。決めたことと確かめたことは [log-powerpoint.md](log-powerpoint.md) の終わり
+- 暗い配色で、書き出しの「気をつけること」の文が読めなかったのも直した
+- テスト: 4つに分けて全部通過(996 件)
+- 次: E1(PNG / TIFF / SVG / PowerPoint のファイル)
+
 ### C4 PDF に書き出す — 2026-12-26 — Gemini(実装2班・点検)と Claude(統括)
 - 作ったもの: `export/pdf.py`、`ui/export_controller.py`、`ui/export_dialog.py`、描く役の `pdf_failed` と `pdf_notice`、`tests/export/`、`tests/ui/test_export_flow.py`。指示書は [tasks-c4.md](tasks-c4.md)
 - 今のページを、mm どおりの PDF にする。グラフも図形も、線と文字のまま。重ね順どおり

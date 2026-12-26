@@ -18,7 +18,9 @@ class HeaderBar(QFrame):
     redo_clicked = Signal()
     save_clicked = Signal()
     export_clicked = Signal()
-    feature_clicked = Signal(str)  # まだ作っていない機能の名前
+    swap_clicked = Signal()
+    copy_clicked = Signal()
+    copy_way_clicked = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -60,13 +62,12 @@ class HeaderBar(QFrame):
         divider.setFixedSize(1, 20)
         layout.addWidget(divider)
 
-        layout.addWidget(self._feature_button("スライドのグラフを入れ替える", "swapButton", "refresh"))
+        layout.addWidget(self._feature_button("スライドのグラフを入れ替える", "swapButton", "refresh", on_click=self.swap_clicked.emit))
         copy_pair = QHBoxLayout()
         copy_pair.setSpacing(2)
-        copy_pair.addWidget(self._feature_button("PowerPoint 用にコピー", "copyPptButton", "copy"))
-        copy_label = "コピーのしかたを選ぶ"
+        copy_pair.addWidget(self._feature_button("PowerPoint 用にコピー", "copyPptButton", "copy", on_click=self.copy_clicked.emit))
         copy_menu = self._icon_button(
-            "chevron-down", copy_label, lambda: self.feature_clicked.emit(copy_label), name="copyMenuButton", icon_size=16,
+            "chevron-down", "コピーのしかたを選ぶ", self.copy_way_clicked.emit, name="copyMenuButton", icon_size=16,
         )
         copy_menu.setFixedSize(24, 32)
         copy_pair.addWidget(copy_menu)
@@ -90,12 +91,11 @@ class HeaderBar(QFrame):
         self._register(button, "icon", name, icon, icon_size, on_click, False)
         return button
 
-    def _feature_button(self, text: str, name: str, icon: str, *, primary: bool = False, on_click=None) -> QPushButton:
+    def _feature_button(self, text: str, name: str, icon: str, *, on_click, primary: bool = False) -> QPushButton:
         button = QPushButton(text)
         button.setFixedHeight(32)
         role = "primary" if primary else "action"
-        handler = on_click if on_click is not None else (lambda: self.feature_clicked.emit(text))
-        self._register(button, role, name, icon, 18, handler, primary)
+        self._register(button, role, name, icon, 18, on_click, primary)
         return button
 
     def update_icons(self, palette: ThemePalette) -> None:

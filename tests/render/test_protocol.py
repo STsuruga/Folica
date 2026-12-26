@@ -49,3 +49,11 @@ def test_notices_are_told_once_and_unknown_ones_are_not_hidden() -> None:
     assert notice_for(()) is None
     assert "□" in notice_for(("glyph_missing",))
     assert notice_for(("new", "newer")).count("Graphica から知らせがあります") == 1
+
+
+def test_svg_asks_for_real_text_and_leaves_the_cutting_to_folica() -> None:
+    options = dict(dpi=300, font_pt=None, font=None)
+    line = json.loads(render_line(1, "a.gra", (10.0, 10.0), {"svg": "a.svg"}, **options))
+    assert line["svg_text_as_path"] is False and line["crop_outside_frame"] is False
+    assert json.loads(render_line(1, "a.gra", (10.0, 10.0), {"svg": "a.svg"}, svg_as_shapes=True, **options))["svg_text_as_path"] is True
+    assert "svg_text_as_path" not in json.loads(render_line(1, "a.gra", (10.0, 10.0), {"png": "a.png"}, **options))

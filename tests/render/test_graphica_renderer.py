@@ -12,7 +12,7 @@ from PySide6.QtNetwork import QLocalSocket
 
 from folica.model.document import Project
 from folica.render import graphica, worker_process
-from folica.render.base import RenderRequest
+from folica.render.base import RenderRequest, SvgResult
 from folica.render.graphica import GraphicaRenderer
 from folica.render.locate import GraphicaUnavailable
 
@@ -424,3 +424,44 @@ def test_asking_the_same_picture_again_keeps_the_waiting_pdf(case) -> None:
     c.wait(1)
     c.until(lambda: pdfs)
     assert pdfs == [b"PNG one"] and not lost
+
+
+def _svgs(c: _Case) -> list[SvgResult]:
+    got: list[SvgResult] = []
+    c.renderer.svg_done.connect(got.append)
+    return got
+
+
+def test_svg_is_never_replaced_by_a_newer_picture(case) -> None:
+    c = case()
+    got = _svgs(c)
+    c.renderer.request_svg(_ask("old", "a"), False)
+    c.renderer.request_svg(_ask("old", "a"), True)
+    c.renderer.request(_ask("new", "a"))
+    c.until(lambda: len(got) == 2)
+    assert c.done == [("a", b"PNG new")]
+    assert [(r.data, r.as_shapes, r.reason) for r in got] == [(b"PNG old", False, ""), (b"PNG old", True, "")]
+    assert c.files() == []
+
+
+@pytest.mark.parametrize("order", ["crash", "error:render_failed", "big", "no-image"])
+def test_a_failed_svg_always_answers_once(case, order) -> None:
+    c = case()
+    got = _svgs(c)
+    c.renderer.request_svg(_ask(order, "a"), True)
+    c.renderer.request_svg(_ask("ok", "a"), False)
+    c.until(lambda: len(got) == 2)
+    assert not got[0].data and got[0].reason and got[0].as_shapes and got[1].data == b"PNG ok"
+    assert not c.failed and not c.done
+
+
+def test_cancelled_svgs_do_not_answer(case) -> None:
+    c = case()
+    got = _svgs(c)
+    c.renderer.request_svg(_ask("slow", "a"), False)
+    c.renderer.request_svg(_ask("ok", "b"), False)
+    c.until(lambda: any("slow" in line for line in c.lines()))
+    c.renderer.cancel_svgs()
+    c.renderer.request(_ask("ok", "c"))
+    c.wait(1)
+    assert not got

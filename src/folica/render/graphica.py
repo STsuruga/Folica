@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from PySide6.QtCore import QObject, QTemporaryDir, QTimerEvent, Signal
 
 from folica.model.document import Id
-from folica.render.base import GraphRenderer, RenderRequest, RenderResult
+from folica.render.base import GraphRenderer, RenderRequest, RenderResult, SvgResult
 from folica.render.locate import GraphicaUnavailable
 from folica.render.protocol import (
     FEATURE_FONT,
@@ -33,6 +33,7 @@ NO_WORK_FILE = "グラフを渡すファイルを作れませんでした。デ�
 NO_FONT = "今の Graphica では、文字の大きさと書体を Folica から変えられません。Graphica を新しくしてください。"
 TOO_SMALL = "この大きさには、グラフの文字が入りきりません。もう少し大きくしてください。"
 NO_IMAGE = "Graphica が描いた絵を読めませんでした。"
+NO_SVG = "Graphica が描いた SVG を読めませんでした。"
 NO_PDF = "Graphica が描いた PDF を読めませんでした。"
 TOO_SLOW = "時間がかかりすぎるので、描くのをやめました。"
 PDF_REPLACED = "別の描き直しに切り替わりました。もう一度書き出してください。"
@@ -45,6 +46,7 @@ class _Job:
     project_path: str
     output: str
     output_path: str
+    as_shapes: bool = False  # SVG の文字を輪郭の形にする
     dropped: bool = False  # 新しい頼みが来た。返事は捨てる
 
 
@@ -69,6 +71,7 @@ class GraphicaRenderer(GraphRenderer):
         self._worker: WorkerProcess | None = None
         self._hello: Hello | None = None
         self._waiting: dict[Id, RenderRequest] = {}
+        self._svg_waiting: list[tuple[RenderRequest, bool]] = []  # 使う人が待っている。見せる絵の次に作る
         self._pdf_waiting: dict[Id, RenderRequest] = {}  # 見せる絵が全部できてから作る
         self._tries: dict[Id, int] = {}
         self._job: _Job | None = None
@@ -91,7 +94,9 @@ class GraphicaRenderer(GraphRenderer):
         self._tries.pop(request.item_id, None)
         running_pdf: RenderRequest | None = None
         job = self._job
-        if job is not None and job.request.item_id == request.item_id and not (job.output == "pdf" and job.request == request):
+        if job is not None and job.request.item_id == request.item_id and job.output != "svg" and not (
+            job.output == "pdf" and job.request == request
+        ):
             if self._job.output == "pdf" and not self._job.dropped:
                 running_pdf = self._job.request
             self._job.dropped = True
@@ -131,10 +136,21 @@ class GraphicaRenderer(GraphRenderer):
         if dropped_pdf is not None:
             self.pdf_failed.emit(dropped_pdf, PDF_REPLACED)
 
+    def request_svg(self, request: RenderRequest, as_shapes: bool) -> None:
+        if not self._closed:
+            self._svg_waiting.append((request, as_shapes))
+            self._pump_later()
+
+    def cancel_svgs(self) -> None:
+        self._svg_waiting.clear()
+        if self._job is not None and self._job.output == "svg":
+            self._job.dropped = True
+
     def close(self) -> None:
         self._closed = True
         self._waiting.clear()
         self._pdf_waiting.clear()
+        self._svg_waiting.clear()
         self._pump_timer = self._kill(self._pump_timer)
         self._finish_job()
         self._stop_worker()
@@ -151,10 +167,7 @@ class GraphicaRenderer(GraphRenderer):
             self._stop_worker()
             self._pump_later()
             if job is not None and not job.dropped:
-                if job.output == "png":
-                    self.failed.emit(job.request, TOO_SLOW)
-                else:
-                    self.pdf_failed.emit(job.request, TOO_SLOW)
+                self._tell_failed(job, TOO_SLOW)
 
     def _kill(self, timer_id: int) -> int:
         if timer_id:
@@ -166,7 +179,7 @@ class GraphicaRenderer(GraphRenderer):
             self._pump_timer = self.startTimer(0)
 
     def _pump(self) -> None:
-        if self._closed or self._job is not None or not (self._waiting or self._pdf_waiting):
+        if self._closed or self._job is not None or not (self._waiting or self._svg_waiting or self._pdf_waiting):
             return
         if self._worker is None:
             try:
@@ -182,20 +195,26 @@ class GraphicaRenderer(GraphRenderer):
             return
         if self._hello is None:
             return
-        output, line = ("png", self._waiting) if self._waiting else ("pdf", self._pdf_waiting)
-        request = line.pop(next(iter(line)))
+        as_shapes = False
+        if self._waiting:
+            output, request = "png", self._waiting.pop(next(iter(self._waiting)))
+        elif self._svg_waiting:
+            output, (request, as_shapes) = "svg", self._svg_waiting.pop(0)
+        else:
+            output, request = "pdf", self._pdf_waiting.pop(next(iter(self._pdf_waiting)))
         if (request.font_pt is not None or request.font is not None) and FEATURE_FONT not in self._hello.features:
-            self._fail_output(output, request, NO_FONT)  # 黙って違う大きさの文字で描かない
+            self._fail_output(output, request, NO_FONT, as_shapes)  # 黙って違う大きさの文字で描かない
             return
         job = self._write_job(request, output)
         if job is None:
-            self._fail_output(output, request, NO_WORK_FILE)
+            self._fail_output(output, request, NO_WORK_FILE, as_shapes)
             return
+        job.as_shapes = as_shapes
         self._job = job
         self._job_timer = self.startTimer(self._job_timeout_ms)
         self._worker.send(render_line(
             job.id, job.project_path, (request.width, request.height), {output: job.output_path},
-            dpi=render_dpi(request.width, request.height), font_pt=request.font_pt, font=request.font,
+            dpi=render_dpi(request.width, request.height), font_pt=request.font_pt, font=request.font, svg_as_shapes=as_shapes,
         ))
 
     def _write_job(self, request: RenderRequest, output: str) -> _Job | None:
@@ -219,9 +238,20 @@ class GraphicaRenderer(GraphRenderer):
         self._pump_later()
         self.failed.emit(request, reason)
 
-    def _fail_output(self, output: str, request: RenderRequest, reason: str) -> None:
+    def _tell_failed(self, job: _Job, reason: str) -> None:
+        if job.output == "png":
+            self.failed.emit(job.request, reason)
+        elif job.output == "svg":
+            self.svg_done.emit(SvgResult(job.request, job.as_shapes, b"", reason))
+        else:
+            self.pdf_failed.emit(job.request, reason)
+
+    def _fail_output(self, output: str, request: RenderRequest, reason: str, as_shapes: bool = False) -> None:
         if output == "png":
             self._fail(request, reason)
+        elif output == "svg":
+            self._pump_later()
+            self.svg_done.emit(SvgResult(request, as_shapes, b"", reason))
         else:
             self._pump_later()
             self.pdf_failed.emit(request, reason)
@@ -259,6 +289,16 @@ class GraphicaRenderer(GraphRenderer):
         self._pump_later()
         if job.dropped:
             return
+        if job.output == "svg":
+            if isinstance(message, WorkerError):
+                self._tell_failed(job, reason_for(message.code))
+            elif any(abs(a - b) > SIZE_TOLERANCE_MM for a, b in zip(message.size_mm, (request.width, request.height), strict=True)):
+                self._tell_failed(job, TOO_SMALL)
+            elif not image:
+                self._tell_failed(job, NO_SVG)
+            else:
+                self.svg_done.emit(SvgResult(request, job.as_shapes, image, "", notice_for(message.warnings)))
+            return
         if job.output == "pdf":
             if isinstance(message, WorkerError):
                 self.pdf_failed.emit(request, reason_for(message.code))
@@ -288,7 +328,7 @@ class GraphicaRenderer(GraphRenderer):
         job = self._finish_job()
         self._stop_worker()
         if connected:
-            failed_pdf: RenderRequest | None = None
+            failed_job: _Job | None = None
             if job is not None and not job.dropped:
                 if job.output == "png":
                     request = job.request
@@ -299,10 +339,10 @@ class GraphicaRenderer(GraphRenderer):
                         self._tries[request.item_id] = tries + 1
                         self._waiting = {request.item_id: request, **self._waiting}
                 else:
-                    failed_pdf = job.request
+                    failed_job = job
             self._pump_later()
-            if failed_pdf is not None:
-                self.pdf_failed.emit(failed_pdf, reason)
+            if failed_job is not None:
+                self._tell_failed(failed_job, reason)
             return
         self._give_up(reason)
 
@@ -310,8 +350,11 @@ class GraphicaRenderer(GraphRenderer):
         """つながらない相手を起動し続けない。次に頼まれたら、もう一度試す。"""
         waiting, self._waiting = list(self._waiting.values()), {}
         pdf_waiting, self._pdf_waiting = list(self._pdf_waiting.values()), {}
+        svg_waiting, self._svg_waiting = self._svg_waiting, []
         for request in waiting:
             self._fail(request, reason)
+        for request, as_shapes in svg_waiting:
+            self.svg_done.emit(SvgResult(request, as_shapes, b"", reason))
         for request in pdf_waiting:
             self.pdf_failed.emit(request, reason)
         if waiting and reason != self._told:
