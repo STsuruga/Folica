@@ -128,7 +128,7 @@ class ArrangeController(QObject):
         if made.left_over:
             notes.append(f"場所が足りないので、残りの{made.left_over}個は動かしていません")
         if made.locked:
-            notes.append(f"動かないようにした{made.locked}個は、そのままです")
+            notes.append(f"ロック中の{made.locked}個はそのままです")
         if made.others and changed:
             notes.append("ほかの文字や図形は動かしていません")
         window.show_toast("。".join(notes))

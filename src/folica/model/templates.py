@@ -1,4 +1,4 @@
-"""ひな形: ページのグラフと画像を、決まった並びに置き直す(PySide6 に依存しない)。"""
+"""ひな形: ページのグラフと画像の並べ方(PySide6 に依存しない)。"""
 
 from __future__ import annotations
 
@@ -127,7 +127,7 @@ def apply_template(
         raise TemplateError("グラフか画像を置いてから選んでください。")
     free = [u for u in units if not u.locked]
     if not free:
-        raise TemplateError("グラフも画像も、動かないようにしてあります。鍵を外してから選んでください。")
+        raise TemplateError("グラフも画像も、ロックされています。ロックを解除してから選んでください。")
     made, moved = page, set()
     for unit, cell in zip(free, cell_rects(template, page), strict=False):
         place = _fitted(unit.frame, cell)

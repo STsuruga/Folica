@@ -1,4 +1,4 @@
-"""矢印の両端丸ハンドル(直径 9 px)と接続先の青い枠オーバーレイを管理する。"""
+"""矢印の両端の丸い印と接続先の青い枠オーバーレイを管理する。"""
 
 from __future__ import annotations
 
@@ -7,26 +7,19 @@ from collections.abc import Callable, Mapping
 from typing import Literal
 
 from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QBrush, QColor, QPen
+from PySide6.QtGui import QBrush, QColor
 from PySide6.QtWidgets import QGraphicsEllipseItem, QGraphicsItem, QGraphicsPathItem
 
 from folica.model.document import Arrow, Box, Id, Item
 from folica.model.geometry import arrow_endpoints
 
 from .items import make_box_path
+from .marks import ROUND_PX, mark_pen
 
 ArrowHandleName = Literal["start", "end"]
-ARROW_HANDLE_DIAMETER_PX = 9.0
 ARROW_HANDLE_HIT_RADIUS_PX = 8.0
 ARROW_HANDLE_HIT_RADIUS_MIN_PX = 3.5
-CONNECT_BORDER_WIDTH_PX = 2.2
-
-
-def _cosmetic_pen(color: str, width_px: float) -> QPen:
-    pen = QPen(QColor(color))
-    pen.setWidthF(width_px)
-    pen.setCosmetic(True)
-    return pen
+CONNECT_BORDER_WIDTH_PX = 1.5
 
 
 class ArrowOverlayPart:
@@ -86,9 +79,9 @@ class ArrowOverlayPart:
         self.handle_positions = {"start": p1, "end": p2}
         self.handle_connected = {"start": target.from_id is not None, "end": target.to_id is not None}
 
-        diameter_mm = ARROW_HANDLE_DIAMETER_PX / px_per_mm
+        diameter_mm = ROUND_PX / px_per_mm
         radius_mm = diameter_mm / 2.0
-        pen = _cosmetic_pen(selection_color, 1.5)
+        pen = mark_pen(selection_color)
         filled_brush = QBrush(QColor(selection_color))
         hollow_brush = QBrush(QColor("#FFFFFF"))
 
@@ -109,7 +102,7 @@ class ArrowOverlayPart:
         """矢印の接続先候補(四角・丸)を青い枠で強調表示する。"""
         if not self.connect_targets:
             return
-        pen = _cosmetic_pen(selection_color, CONNECT_BORDER_WIDTH_PX)
+        pen = mark_pen(selection_color, CONNECT_BORDER_WIDTH_PX)
         no_brush = QBrush(Qt.BrushStyle.NoBrush)
         for box in self.connect_targets:
             gfx = QGraphicsPathItem(make_box_path(box))

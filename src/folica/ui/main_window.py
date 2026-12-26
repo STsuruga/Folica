@@ -149,7 +149,7 @@ class MainWindow(_W.QMainWindow):
     def _build_menu(self) -> _W.QMenu:
         menu, acts = _W.QMenu(self), {}
         for label, keys, fn in (
-            ("新しい図(新しい窓)", ["Ctrl+N"], self.open_new_window), ("開く...", ["Ctrl+O"], self.open_file),
+            ("新しいウィンドウ", ["Ctrl+N"], self.open_new_window), ("開く...", ["Ctrl+O"], self.open_file),
             ("保存", ["Ctrl+S"], self.save_file), ("名前を付けて保存...", ["Ctrl+Shift+S"], self.save_file_as),
             ("データを抜いて保存...", [], lambda: self.share.save_copy()),
             ("保存していない図を戻す...", [], lambda: self.backup.offer(tell_if_none=True)),
@@ -392,7 +392,7 @@ class MainWindow(_W.QMainWindow):
         )
         changed = self.apply_document(new_doc, fit=False) if deleted else False
         if skipped_locked:
-            self.show_toast("動かないようにしたものは消していません")
+            self.show_toast("ロック中のものは消していません")
         return changed
 
     def duplicate_selected(self) -> bool:
@@ -461,9 +461,9 @@ class MainWindow(_W.QMainWindow):
         try:
             self.start_window()
         except OSError:
-            self.show_toast("新しい窓を開けませんでした。Folica をもう一度起動してください")
+            self.show_toast("新しいウィンドウを開けませんでした。Folica をもう一度起動してください")
             return
-        self.show_toast("新しい窓を開いています")
+        self.show_toast("新しいウィンドウを開いています")
 
     def new_document(self, *, prompt_if_dirty: bool = True) -> bool:
         if prompt_if_dirty and not self.confirm_discard_or_save():

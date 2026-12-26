@@ -20,14 +20,18 @@ from PySide6.QtWidgets import (
 from folica.model.document import Page
 
 from .icons import load_icon
+from .settings import user_settings
 from .theme import LIGHT_PALETTE, ThemePalette
 
 SHEET_LIST_WIDTH = 136
+FOLDED_WIDTH = 40
 NUMBER_WIDTH = 20
 THUMB_WIDTH = 92
 THUMB_MIN_HEIGHT = 24
 THUMB_MAX_HEIGHT = 160
 _CARD_MIN_HEIGHT = 32
+_FOLDED_CARD_HEIGHT = 28
+_FOLDED_KEY = "window/sheetListFolded"
 _AUTO_SCROLL_MARGIN = 24
 _AUTO_SCROLL_STEP = 12
 _AUTO_SCROLL_INTERVAL_MS = 30
@@ -127,6 +131,17 @@ class SheetCard(QFrame):
 
         self._refresh_pixmap()
 
+    def set_folded(self, folded: bool) -> None:
+        """たたんだ一覧では、番号だけにする。"""
+        self.thumb_label.setVisible(not folded)
+        self.number_label.setFixedWidth(FOLDED_WIDTH - 12 if folded else NUMBER_WIDTH)
+        self.number_label.setMinimumHeight(_FOLDED_CARD_HEIGHT if folded else 0)
+        self.number_label.setAlignment(
+            Qt.AlignmentFlag.AlignCenter if folded else Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
+        self.number_label.setProperty("folded", folded)
+        _repolish(self.number_label)
+        self.setMinimumHeight(_FOLDED_CARD_HEIGHT if folded else max(_CARD_MIN_HEIGHT, self._thumb_height))
+
     @property
     def page_id(self) -> str:
         return self._page_id
@@ -195,6 +210,8 @@ class SheetCard(QFrame):
         # 親の :focus は、中の絵の QSS に効かない
         self.setProperty("focused", on)
         _repolish(self.thumb_label)
+        self.number_label.setProperty("focused", on)
+        _repolish(self.number_label)
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
@@ -264,6 +281,19 @@ class SheetList(QFrame):
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
 
+        self._icon_entries: list[tuple[QToolButton, str]] = []
+        self._folded = user_settings().value(_FOLDED_KEY, False, type=bool)
+        top = QHBoxLayout()
+        top.setContentsMargins(12, 4, 4, 0)
+        self.title_label = QLabel("シート", self)
+        self.title_label.setProperty("role", "fieldLabel")
+        self.fold_button = self._icon_button("sidebar", "", self.toggle_folded, name="foldSheetsButton")
+        top.addWidget(self.title_label)
+        top.addStretch(1)
+        top.addWidget(self.fold_button)
+        self._top_layout = top
+        outer.addLayout(top)
+
         self.scroll_area = QScrollArea(self)
         self.scroll_area.setObjectName("sheetScroll")
         self.scroll_area.setFrameShape(QFrame.Shape.NoFrame)
@@ -273,7 +303,7 @@ class SheetList(QFrame):
         self._list_widget = QWidget(self.scroll_area)
         self._list_widget.setObjectName("sheetListContent")
         self._list_layout = QVBoxLayout(self._list_widget)
-        self._list_layout.setContentsMargins(4, 12, 8, 12)
+        self._list_layout.setContentsMargins(4, 4, 8, 12)
         self._list_layout.setSpacing(12)
         self._list_layout.addStretch(1)
 
@@ -291,10 +321,9 @@ class SheetList(QFrame):
         actions_bar.setObjectName("sheetActions")
         actions_bar.setFrameShape(QFrame.Shape.NoFrame)
         actions_layout = QHBoxLayout(actions_bar)
-        actions_layout.setContentsMargins(12, 8, 12, 8)
+        self._actions_layout = actions_layout
         actions_layout.setSpacing(4)
 
-        self._icon_entries: list[tuple[QToolButton, str]] = []
         self.add_button = self._icon_button("plus", "シートを足す", self.add_requested.emit, name="addSheetButton")
         self.duplicate_button = self._icon_button(
             "copy", "シートを複製", self.duplicate_requested.emit, name="duplicateSheetButton",
@@ -313,6 +342,30 @@ class SheetList(QFrame):
         outer.addWidget(actions_bar)
 
         self.update_icons(self._palette)
+        self._show_folded()
+
+    @property
+    def is_folded(self) -> bool:
+        return self._folded
+
+    def toggle_folded(self) -> None:
+        self._folded = not self._folded
+        user_settings().setValue(_FOLDED_KEY, self._folded)
+        self._show_folded()
+        if self._current_id is not None:
+            self._scroll_to_sheet(self._current_id)
+
+    def _show_folded(self) -> None:
+        folded = self._folded
+        self.setFixedWidth(FOLDED_WIDTH if folded else SHEET_LIST_WIDTH)
+        for widget in (self.title_label, self.duplicate_button, self.delete_button):
+            widget.setVisible(not folded)
+        self._top_layout.setContentsMargins(*((3, 4, 4, 0) if folded else (12, 4, 4, 0)))
+        self._actions_layout.setContentsMargins(*((3, 8, 4, 8) if folded else (12, 8, 12, 8)))
+        self._list_layout.setSpacing(4 if folded else 12)
+        self.fold_button.setToolTip("シートの一覧を開く" if folded else "シートの一覧をたたむ")
+        for card in self._cards.values():
+            card.set_folded(folded)
 
     def _icon_button(self, icon: str, tip: str, on_click, *, name: str) -> QToolButton:
         button = QToolButton(self)
@@ -380,6 +433,7 @@ class SheetList(QFrame):
                 owner=self,
                 parent=self._list_widget,
             )
+            card.set_folded(self._folded)
             cached = self._thumbnails.get(page.id)
             if cached is not None:
                 card.set_thumbnail(cached[1])

@@ -47,7 +47,7 @@ def _unused_item_id(doc: Document) -> Id:
 class CurveTool(CanvasTool):
     """クリックで角の点、押したまま引くと曲がる点を置く。Enter かダブルクリックで終わり、最初の点を押すと閉じる。"""
 
-    status_hint = "クリックで角、押したまま引くと曲がる。Shift で45°ごと。Enter で終わり、最初の点を押すと閉じる"
+    status_hint = "クリックで角 / ドラッグで曲線 / Shift で 45° ごと / Enter で終了"
     cursor = Qt.CursorShape.CrossCursor
 
     def __init__(self, view: PageCanvasView) -> None:

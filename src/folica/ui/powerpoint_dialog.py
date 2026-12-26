@@ -96,10 +96,10 @@ class CopyWayDialog(PlainDialog):
     def __init__(self, what: str, parent: QWidget | None = None) -> None:
         super().__init__(COPY_TITLE, parent)
         self.add_heading(COPY_TITLE)
-        self.body.addWidget(small_label(f"{what}をコピーします。"))
+        self.body.addWidget(small_label(what))
         self._group = QButtonGroup(self)  # カードが別々でも、1つだけ選べるように
-        self.shapes_radio = self._option("直せる図形", "貼った後に、文字や線を PowerPoint で直せます")
-        self.picture_radio = self._option("図", "グラフの見た目は変わりませんが、グラフの中は直せません")
+        self.shapes_radio = self._option("直せる図形", "文字や線を PowerPoint で編集できます")
+        self.picture_radio = self._option("図", "グラフは画像になり、中は編集できません")
         self.shapes_radio.setChecked(True)
         self.add_buttons("コピー")
 
@@ -152,7 +152,7 @@ class TargetsDialog(PlainDialog):
     def __init__(self, rows: Sequence[TargetRow], notices: Sequence[str], parent: QWidget | None = None) -> None:
         super().__init__(SWAP_TITLE, parent, 520)
         self.add_heading(SWAP_TITLE)
-        self.body.addWidget(small_label("位置はそのままで、グラフだけを今の Folica のものにします。"))
+        self.body.addWidget(small_label("位置はそのままで、グラフだけを更新します。"))
         inside = QWidget()
         listing = QVBoxLayout(inside)
         listing.setContentsMargins(0, 0, 0, 0)

@@ -1,4 +1,4 @@
-"""グラフと画像を、決まった並びに置き直す。"""
+"""グラフと画像の並べ方。"""
 
 from __future__ import annotations
 
@@ -85,7 +85,7 @@ def test_a_group_moves_as_one() -> None:
     assert made.placed == 1 and not made.others
     assert (items["m"].x - items["a"].x, items["m"].w) == pytest.approx((10 * factor, 6 * factor))
     locked = _doc(graph, replace(mark, locked=True))
-    with pytest.raises(TemplateError, match="動かないように"):
+    with pytest.raises(TemplateError, match="ロックされています"):
         apply_template(locked, "p", BY_ID["v2"])
 
 

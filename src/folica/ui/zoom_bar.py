@@ -269,7 +269,7 @@ class ZoomBar(QWidget):
         self.percent_button.setFixedSize(52, _CONTROL_HEIGHT)
         self.percent_button.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.percent_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.percent_button.setToolTip("倍率を選ぶ、数で決める")
+        self.percent_button.setToolTip("表示倍率")
         self.percent_button.setStyleSheet("text-align: right;")
         self.percent_button.clicked.connect(lambda _checked=False: self._toggle_popup())
         layout.addWidget(self.percent_button)

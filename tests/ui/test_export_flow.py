@@ -260,7 +260,7 @@ def test_export_dialog_offers_every_format(qapp) -> None:
     for radio, title in (
         (dlg.raster_radio, "TIFF / PNG"),
         (dlg.svg_radio, "SVG"),
-        (dlg.pptx_radio, "PowerPoint のファイル"),
+        (dlg.pptx_radio, "PowerPoint"),
     ):
         assert radio.text() == title
         assert radio.isEnabled() and not radio.isChecked()

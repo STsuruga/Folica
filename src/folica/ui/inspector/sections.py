@@ -201,7 +201,7 @@ class ItemSection(BaseSection):
             for axis, field in (("w", self._w_field), ("h", self._h_field)):
                 field.committed.connect(lambda v, a=axis: self._emit_resize(a, v))
                 field.focus_changed.connect(lambda f, a=axis: self.dimension_focus_changed.emit(a if f else ""))
-        self._locked_note = note_card("動かないようにしたものが入っています")
+        self._locked_note = note_card("ロック中のものを含みます")
         self._layout.addWidget(self._locked_note)
         getattr(self, f"_build_{self._kind}_extra")()
 
@@ -235,7 +235,7 @@ class ItemSection(BaseSection):
         )
         self._connect_choice(self._fill_color.color_committed, lambda v: self._emit_fill_color(v, closed_only=closed_only))
         self._clear_slider = self._slider(card, "透明度", 0, 100, "clearnessSlider", self._clearness_changes)
-        self._clear_slider.setToolTip("塗りだけが薄くなります。線と文字は変わりません")
+        self._clear_slider.setToolTip("塗りの透明度")
 
     def _clearness_changes(self, value: float) -> dict[Id, dict[str, object]]:
         return {i.id: {"opacity": round(1 - value / 100, 2)} for i in self._items

@@ -119,7 +119,7 @@ def test_tool_rail_buttons_are_not_clipped(qapp) -> None:
 
     tool_buttons = [b for b in tool_rail.findChildren(QToolButton) if b.property("role") == "tool"]
     labels = [b.text() for b in tool_buttons]
-    assert "ダイレクト" in labels
+    assert "ダイレクト選択" in labels
     assert len(tool_buttons) == 11
 
     for btn in tool_buttons:
@@ -129,7 +129,7 @@ def test_tool_rail_buttons_are_not_clipped(qapp) -> None:
             f"左道具バーから横にはみ出しています: {btn.text()} ({x1}..{x2}, viewport幅={viewport.width()})"
         )
         assert btn.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly and not btn.icon().isNull()
-        assert btn.toolTip().startswith(btn.text()) and "\n" in btn.toolTip()  # 絵だけなので、名前と使い方は乗せると出る
+        assert btn.toolTip().startswith(btn.text())  # 絵だけなので、名前は乗せると出る
         assert btn.width() == btn.height() == 32
 
 
@@ -191,8 +191,7 @@ def test_inspector_tabs_switch_by_click(qapp) -> None:
     assert not props_tab.isChecked()
     assert window._inspector_stack.currentIndex() == 1
     current_page = window._inspector_stack.currentWidget()
-    heading = current_page.findChild(QLabel, "inspectorHeading")
-    assert heading is not None and heading.text() == "重ね順"
+    assert current_page is window.inspector.layers_panel and current_page.isVisible()
 
     QTest.mouseClick(props_tab, Qt.MouseButton.LeftButton)
     QApplication.processEvents()
@@ -225,7 +224,7 @@ def test_select_tool_is_active_by_default_and_shows_hint_on_click(qapp) -> None:
     assert window.tool_rail.active_tool_id == "select"
     assert not window.toast_label.isVisible()
     assert "まだ作っていません" not in window.status_message_label.text()
-    assert "クリックで選ぶ" in window.status_message_label.text()
+    assert "クリックで選択" in window.status_message_label.text()
 
 
 def test_clicking_buttons_leaves_keys_working_on_the_page(qapp) -> None:

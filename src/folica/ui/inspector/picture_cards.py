@@ -21,9 +21,9 @@ if TYPE_CHECKING:
 
 UNITS = (("nm", "nm"), ("µm", "µm"), ("mm", "mm"))
 BAR_COLORS = (("#FFFFFF", "白"), ("#000000", "黒"))
-NO_BAR = "1画素の長さを入れると、棒が出ます。"
-HAS_BAR = "1画素の長さは、元の画像の値です。画像の大きさを変えても、棒は合ったままです。"
-TOO_LONG = "棒が画像より長くなっています。棒の長さと、1画素の長さを確かめてください。"
+NO_BAR = "1画素の長さを入力すると表示されます"
+HAS_BAR = "1画素の長さは、元の画像での値"
+TOO_LONG = "棒が画像より長くなっています"
 
 
 class _Slider(QSlider):
@@ -53,7 +53,7 @@ class SliderField(QWidget):
         self.number.setProperty("role", "sliderNumber")
         self.number.setFixedWidth(44)
         self.number.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        self.number.setToolTip("押すと、数を打って決められます")
+        self.number.setToolTip("クリックで数値を入力")
         self.number.editingFinished.connect(self.commit)
         self._shown = "0"
         # 下の3つは NumberField と同じ形。保存やシートの切り替えの前に、打ちかけの数もまとめて決まる
@@ -115,7 +115,7 @@ class PictureCards:
         look = section._card("画像")
         self.brightness = self._slider(look, "明るさ", "brightness", -100, 100)
         self.contrast = self._slider(look, "強弱", "contrast", -100, 100)
-        self.contrast.setToolTip("明るい所と暗い所の差(コントラスト)")
+        self.contrast.setToolTip("コントラスト")
         self.plain_btn = action_button("元の明るさに戻す", "pictureResetButton")
         self.crop_btn = action_button("切り抜く", "cropButton")
         self.plain_btn.clicked.connect(lambda _c=False: self._change(brightness=0.0, contrast=0.0))
@@ -132,7 +132,7 @@ class PictureCards:
         self.pick_btn.clicked.connect(lambda _c=False: section.feature_requested.emit("pick_clear"))
         clear.body_layout.addWidget(self.pick_btn)
         self.reach = self._slider(clear, "範囲", "clear_range", 0, 150)
-        self.reach.setToolTip("大きくするほど、少し違う色も消えます")
+        self.reach.setToolTip("近い色をどこまで消すか")
         self.clear_note = self._note(clear, CHANGED_NOTE)
 
         bar, err = section._card("スケールバー"), error_label()

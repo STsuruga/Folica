@@ -42,8 +42,8 @@ FILE_KINDS: dict[str, tuple[tuple[str, tuple[str, ...]], ...]] = {
     "pptx": (("PowerPoint のファイル", (".pptx",)),),
 }
 VECTOR_DATA_NOTE = (
-    "PDF・SVG・PowerPoint のファイルには、線の元になった点の座標が残ります。"
-    "データを渡したくないときは TIFF か PNG を選んでください。"
+    "PDF・SVG・PowerPoint には、元データの座標が残ります。"
+    "渡したくない場合は TIFF か PNG を選んでください。"
 )
 _PICKER_COLUMNS = 3
 _PICKER_MAX_HEIGHT = 220
@@ -240,10 +240,10 @@ class ExportDialog(QDialog):
         self._formats: dict[int, str] = {}
 
         self.pdf_radio = self._add_option(
-            layout, 0, "pdf", "PDF", "論文の投稿に。線と文字はくっきりしたまま", enabled=True, checked=True,
+            layout, 0, "pdf", "PDF", "論文の投稿向け", enabled=True, checked=True,
         )
         self.raster_radio = self._add_option(
-            layout, 1, "raster", "TIFF / PNG", "画素で出します。背景は白になります", enabled=True, checked=False,
+            layout, 1, "raster", "TIFF / PNG", "画像。背景は白", enabled=True, checked=False,
         )
 
         dpi_row = QHBoxLayout()
@@ -264,9 +264,9 @@ class ExportDialog(QDialog):
 
         self.svg_radio = self._add_option(
             layout, 2, "svg", "SVG",
-            "ほかの作図ソフトで続きを描くとき", enabled=True, checked=False,
+            "ほかの作図ソフトで編集する場合", enabled=True, checked=False,
         )
-        self.shapes_check = QCheckBox("文字を形にする(どの PC でも同じに見えます。文字は打ち直せません)")
+        self.shapes_check = QCheckBox("文字をアウトライン化")
         self.shapes_check.setEnabled(False)
         self.svg_radio.toggled.connect(self.shapes_check.setEnabled)
         shapes_row = QHBoxLayout()
@@ -275,7 +275,7 @@ class ExportDialog(QDialog):
         layout.addLayout(shapes_row)
 
         self.pptx_radio = self._add_option(
-            layout, 3, "pptx", "PowerPoint のファイル", "コピーして貼る代わりに", enabled=True, checked=False,
+            layout, 3, "pptx", "PowerPoint", "1シート = 1スライド", enabled=True, checked=False,
         )
 
         note_card = QFrame()

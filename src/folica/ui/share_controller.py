@@ -33,13 +33,13 @@ class ShareDialog(PlainDialog):
         super().__init__(TITLE, parent)
         self.add_heading(TITLE)
         self.body.addWidget(small_label(
-            "グラフの元のデータを入れない写しを、別のファイルに保存します。写しでは、グラフの大きさや文字を変えられません。"
+            "元データを含まない写しを保存します。写しのグラフは編集できません。"
         ))
         self._group = QButtonGroup(self)
-        self.pixels_radio = self._option("グラフの絵だけ残す", "元のデータは残りません。書き出すと、グラフは画素の絵(300 dpi)になります")
-        self.lines_radio = self._option("グラフの線と文字も残す", "PDF にくっきり書き出せます。線の元になった点の座標が残ります")
+        self.pixels_radio = self._option("グラフの絵だけ残す", "元データは残りません。書き出すと 300 dpi の画像になります")
+        self.lines_radio = self._option("グラフの線と文字も残す", "PDF にきれいに書き出せますが、点の座標が残ります")
         self.pixels_radio.setChecked(True)
-        self.body.addWidget(small_label("シートに書いた文字や、自分で付けた名前は、そのまま残ります。"))
+        self.body.addWidget(small_label("シートの文字や、付けた名前は残ります。"))
         self.add_buttons("保存先を選ぶ")
 
     def _option(self, title: str, text: str) -> QRadioButton:

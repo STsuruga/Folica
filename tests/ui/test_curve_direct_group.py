@@ -286,7 +286,7 @@ def test_in_progress_curve_is_preserved_on_save_close_page_and_tool_switch(qapp,
     QTest.keyClick(view, Qt.Key.Key_P)
     _click_mm(window, 110.0, 60.0, modifiers=ALT)
     _click_mm(window, 150.0, 80.0, modifiers=ALT)
-    QTest.mouseClick(_tool_button(window, "ダイレクト"), Qt.MouseButton.LeftButton)
+    QTest.mouseClick(_tool_button(window, "ダイレクト選択"), Qt.MouseButton.LeftButton)
     QApplication.processEvents()
     assert view.active_tool_name == "direct"
     assert len(window.current_page.items) == 4
@@ -586,7 +586,7 @@ def test_group_ungroup_shortcuts_inspector_buttons_z_order_and_duplicate(qapp) -
     assert _by_id(window, "b1").group is None and _by_id(window, "t1").group is None
 
 
-@pytest.mark.parametrize(("tool_label", "tool_id"), [("ダイレクト", "direct"), ("ペン", "curve")])
+@pytest.mark.parametrize(("tool_label", "tool_id"), [("ダイレクト選択", "direct"), ("ペン", "curve")])
 def test_switching_to_direct_or_curve_tool_while_typing_keeps_text(qapp, tool_label: str, tool_id: str) -> None:
     existing = Text(id="t1", name="文字", x=20.0, y=20.0, text=RichText(((Run("old"),),), "Arial", 8.0, "#111111"))
     box = Box(id="b1", name="四角", kind="rect", x=100.0, y=20.0, w=30.0, h=15.0)

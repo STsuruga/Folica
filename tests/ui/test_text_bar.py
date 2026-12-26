@@ -81,7 +81,7 @@ def test_recent_symbols_keep_eight_and_ignore_broken_memory(qapp) -> None:
     for ch in "αβγδεζηθκ":
         symbols.remember_symbol(ch)
     assert symbols.recent_symbols() == "κθηζεδγβ"
-    settings: QSettings = symbols._settings()
+    settings: QSettings = symbols.user_settings()
     settings.setValue(symbols._KEY, "zα<b>")
     assert symbols.recent_symbols() == "α"
 

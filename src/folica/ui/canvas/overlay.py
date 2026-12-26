@@ -10,8 +10,6 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QPainter, QPen
 from PySide6.QtWidgets import (
     QGraphicsItem,
-    QGraphicsLineItem,
-    QGraphicsRectItem,
     QGraphicsScene,
     QStyleOptionGraphicsItem,
     QWidget,
@@ -26,15 +24,22 @@ from folica.model.scale import group_rect, resizable_group
 from folica.ui.canvas.arrow_overlay import ArrowHandleName, ArrowOverlayPart
 from folica.ui.canvas.corner_overlay import CornerOverlayPart
 from folica.ui.canvas.curve_overlay import CurveOverlayPart, HandleKey
+from folica.ui.canvas.marks import (
+    BASIS_BADGE_COLOR,
+    BASIS_COLOR,
+    BASIS_LINE_PX,
+    GUIDE_BADGE_COLOR,
+    GUIDE_COLOR,
+    SELECTION_COLOR,
+    SQUARE_PX,
+    CrispLineItem,
+    CrispRectItem,
+    mark_pen,
+)
 
 DimensionMode = Literal["", "xy", "wh", "x", "y", "w", "h"]
 
-SELECTION_COLOR = "#2563EB"
-ACCENT_GUIDE_COLOR = "#DB2777"
-BASIS_COLOR = "#B45309"
-BASIS_PEN_WIDTH_PX = 2.6
-MARQUEE_FILL_COLOR = QColor(0x25, 0x63, 0xEB, 0x26)
-HANDLE_SIZE_PX = 7.0
+MARQUEE_FILL_COLOR = QColor(0x6C, 0x9B, 0xEA, 0x26)
 HANDLE_HIT_RADIUS_PX = 7.0
 HANDLE_HIT_RADIUS_MIN_PX = 3.0
 OVERLAY_Z_BASE = 1000.0
@@ -51,22 +56,13 @@ _HANDLE_FRACTIONS: tuple[tuple[HandleName, float, float], ...] = (
 )
 
 
-def _cosmetic_pen(color: str, width_px: float, *, dash: bool = False) -> QPen:
-    pen = QPen(QColor(color))
-    pen.setWidthF(width_px)
-    pen.setCosmetic(True)
-    if dash:
-        pen.setStyle(Qt.PenStyle.DashLine)
-    return pen
-
-
 class _DimensionBadgeItem(QGraphicsItem):
     """拡大率にかかわらず画面上で一定の px サイズで描かれる寸法・基準ラベル。"""
 
     def __init__(
         self,
         text: str,
-        bg_color: str = ACCENT_GUIDE_COLOR,
+        bg_color: str = GUIDE_BADGE_COLOR,
         *,
         anchor: Literal["center", "bottom_left"] = "center",
     ) -> None:
@@ -415,13 +411,13 @@ class CanvasOverlay:
         self._gfx_items.append(item)
 
     def _add_rect(self, rect: Rect, pen: QPen, brush: QBrush, z_value: float) -> None:
-        box = QGraphicsRectItem(QRectF(rect.x, rect.y, rect.w, rect.h))
+        box = CrispRectItem(QRectF(rect.x, rect.y, rect.w, rect.h))
         box.setPen(pen)
         box.setBrush(brush)
         self._add(box, z_value)
 
     def _add_line(self, x1: float, y1: float, x2: float, y2: float, pen: QPen, z_value: float) -> None:
-        line = QGraphicsLineItem(x1, y1, x2, y2)
+        line = CrispLineItem(x1, y1, x2, y2)
         line.setPen(pen)
         self._add(line, z_value)
 
@@ -450,8 +446,8 @@ class CanvasOverlay:
         if arrow_locked_group:
             self._arrow_part.handle_positions = {}
             self._arrow_part.handle_connected = {}
-        sel_pen = _cosmetic_pen(SELECTION_COLOR, 1.5)
-        frame_pen = _cosmetic_pen(ACCENT_GUIDE_COLOR, 1.2, dash=True)
+        sel_pen = mark_pen(SELECTION_COLOR)
+        frame_pen = mark_pen(GUIDE_COLOR, dash=True)
         no_brush = QBrush(Qt.BrushStyle.NoBrush)
 
         grouped: dict[Id, list[Item]] = {}
@@ -491,9 +487,9 @@ class CanvasOverlay:
         return tuple(i.id for i in self._selected_items)
 
     def _add_handles(self, rect: Rect) -> None:
-        size_mm = HANDLE_SIZE_PX / self._px_per_mm
+        size_mm = SQUARE_PX / self._px_per_mm
         half = size_mm / 2.0
-        h_pen = _cosmetic_pen(SELECTION_COLOR, 1.2)
+        h_pen = mark_pen(SELECTION_COLOR)
         h_brush = QBrush(QColor("#FFFFFF"))
         for handle, fx, fy in _HANDLE_FRACTIONS:
             hx = rect.x + rect.w * fx
@@ -513,25 +509,25 @@ class CanvasOverlay:
     def _build_basis(self) -> None:
         if self._basis_rect is None:
             return
-        pen = _cosmetic_pen(BASIS_COLOR, BASIS_PEN_WIDTH_PX)
+        pen = mark_pen(BASIS_COLOR, BASIS_LINE_PX)
         self._add_rect(self._basis_rect, pen, QBrush(Qt.BrushStyle.NoBrush), OVERLAY_Z_BASE + 15.0)
-        badge = _DimensionBadgeItem("基準", bg_color=BASIS_COLOR, anchor="bottom_left")
+        badge = _DimensionBadgeItem("基準", bg_color=BASIS_BADGE_COLOR, anchor="bottom_left")
         badge.setPos(self._basis_rect.left, self._basis_rect.top)
         self._add(badge, OVERLAY_Z_BASE + 16.0)
 
     def _build_arrange_preview(self) -> None:
         if self._preview_targets:
-            t_pen = _cosmetic_pen(ACCENT_GUIDE_COLOR, 1.4, dash=True)
+            t_pen = mark_pen(GUIDE_COLOR, dash=True)
             no_brush = QBrush(Qt.BrushStyle.NoBrush)
             for rect in self._preview_targets:
                 self._add_rect(rect, t_pen, no_brush, OVERLAY_Z_BASE + 25.0)
         if self._preview_line is not None and self._page is not None:
-            self._add_guide_line(self._preview_line, _cosmetic_pen(ACCENT_GUIDE_COLOR, 1.2), OVERLAY_Z_BASE + 26.0)
+            self._add_guide_line(self._preview_line, mark_pen(GUIDE_COLOR), OVERLAY_Z_BASE + 26.0)
 
     def _build_guides(self) -> None:
         if not self._guides or self._page is None:
             return
-        pen = _cosmetic_pen(ACCENT_GUIDE_COLOR, 1.2)
+        pen = mark_pen(GUIDE_COLOR)
         for guide in self._guides:
             self._add_guide_line(guide, pen, OVERLAY_Z_BASE + 30.0)
 
@@ -546,7 +542,7 @@ class CanvasOverlay:
     def _build_dimensions(self) -> None:
         if self._dimension_mode and self._dimension_rect is not None:
             rect, mode = self._dimension_rect, self._dimension_mode
-            pen = _cosmetic_pen(ACCENT_GUIDE_COLOR, 1.4)
+            pen = mark_pen(GUIDE_COLOR)
             if "x" in mode:
                 self._add_dim_pair("x", 0.0, rect.cy, rect.left, rect.cy, rect.x, pen)
             if "y" in mode:
@@ -572,7 +568,7 @@ class CanvasOverlay:
         self._build_basis()
         self._arrow_part.build_connect_targets(self._add, SELECTION_COLOR, OVERLAY_Z_BASE + 18.0)
         if self._marquee_rect is not None:
-            self._add_rect(self._marquee_rect, _cosmetic_pen(SELECTION_COLOR, 1.2), QBrush(MARQUEE_FILL_COLOR), OVERLAY_Z_BASE + 20.0)
+            self._add_rect(self._marquee_rect, mark_pen(SELECTION_COLOR), QBrush(MARQUEE_FILL_COLOR), OVERLAY_Z_BASE + 20.0)
         self._build_arrange_preview()
         self._curve_part.build_draft(self._px_per_mm, self._add, SELECTION_COLOR, OVERLAY_Z_BASE + 22.0)
         self._build_guides()

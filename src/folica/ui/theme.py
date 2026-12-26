@@ -134,6 +134,9 @@ QLabel[role="sheetThumb"] {{ background-color: {p.page_bg}; border: 1px solid {p
 QFrame[role="sheetCard"][active="true"] QLabel[role="sheetNumber"] {{ color: {p.accent}; font-weight: 700; }}
 QFrame[role="sheetCard"][active="true"] QLabel[role="sheetThumb"] {{ border: 2px solid {p.accent}; }}
 QFrame[role="sheetCard"][focused="true"] QLabel[role="sheetThumb"] {{ border: 2px solid {p.selection}; }}
+QFrame#sheetList QLabel[role="sheetNumber"][folded="true"] {{ border: 2px solid transparent; border-radius: 6px; }}
+QFrame#sheetList QFrame[active="true"] QLabel[role="sheetNumber"][folded="true"] {{ background-color: {p.soft}; }}
+QFrame#sheetList QLabel[role="sheetNumber"][folded="true"][focused="true"] {{ border-color: {p.selection}; }}
 QFrame#sheetDropLine {{ background-color: {p.selection}; border: none; }}
 QFrame#sheetList QFrame#sheetDropLine {{ background-color: {p.selection}; }}
 

@@ -10,9 +10,9 @@ from folica.model.sync import SyncState
 
 from .fields import SectionCard
 
-ALONE = "このグラフをコピーして、ほかのシートに貼ると使えます。"
-OFF = "Graphica で直しても、このグラフだけが替わります。"
-OTHERS_OFF = "ほかの同じグラフは、同期を切ってあります。今は、このグラフだけが替わります。"
+ALONE = "コピーして貼り付けると使えます"
+OFF = "このグラフだけを更新"
+OTHERS_OFF = "ほかの同じグラフは同期オフ"
 
 
 def places(pages: tuple[Page, ...], here: Id) -> str:
@@ -28,7 +28,7 @@ def note_for(state: SyncState, here: Id) -> str:
         return OFF
     if not state.moving:
         return OTHERS_OFF
-    return f"Graphica で直すと、{places(state.moving, here)}の同じグラフも替わります。大きさと文字は、グラフごとに別です。"
+    return f"{places(state.moving, here)}と同期中"
 
 
 class SyncCard(SectionCard):
@@ -36,7 +36,7 @@ class SyncCard(SectionCard):
 
     def __init__(self) -> None:
         super().__init__("同期")
-        self.check = QCheckBox("ほかの同じグラフも替える", objectName="graphSyncCheck")
+        self.check = QCheckBox("同じグラフをまとめて更新", objectName="graphSyncCheck")
         self.check.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.check.clicked.connect(lambda on: self.toggled.emit(on))
         self.note = QLabel("", objectName="inspectorHint", textFormat=Qt.TextFormat.PlainText)

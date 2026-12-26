@@ -197,7 +197,7 @@ class RectTool(_BoxDrawTool):
     kind: BoxKind = "rect"
     item_name = "四角"
     default_radius = DEFAULT_RECT_RADIUS_MM
-    status_hint = "引いて四角を描く。Shift で正方形、Alt で吸い付きを切る"
+    status_hint = "Shift で正方形 / Alt で吸着オフ"
 
 
 class EllipseTool(_BoxDrawTool):
@@ -206,7 +206,7 @@ class EllipseTool(_BoxDrawTool):
     kind: BoxKind = "ellipse"
     item_name = "丸"
     default_radius = 0.0
-    status_hint = "引いて丸を描く。Shift で正円、Alt で吸い付きを切る"
+    status_hint = "Shift で正円 / Alt で吸着オフ"
 
 
 class PolygonTool(_BoxDrawTool):
@@ -215,7 +215,7 @@ class PolygonTool(_BoxDrawTool):
     kind: BoxKind = "polygon"
     item_name = "多角形"
     shift_is_square = False
-    status_hint = "引いて多角形を描く。角の数は右の設定で変える。Shift で正多角形、Alt で吸い付きを切る"
+    status_hint = "Shift で正多角形 / Alt で吸着オフ"
 
     def _sides(self) -> int:
         return self._view.next_sides
