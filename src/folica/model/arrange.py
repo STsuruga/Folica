@@ -254,12 +254,12 @@ def _plan_edge_align(
     ref: Rect,
     op: AlignOp,
     *,
-    use_page: bool,
+    move_first: bool,
     ungrouped: bool,
 ) -> ArrangePlan:
     moves: dict[Id, tuple[float, float]] = {}
     targets: list[Rect] = []
-    start_idx = 0 if use_page else 1
+    start_idx = 0 if move_first else 1
     line_axis: Literal["x", "y"] = "x" if op in ("l", "c", "r") else "y"
     line_val = {
         "l": ref.left, "c": ref.cx, "r": ref.right,
@@ -374,8 +374,12 @@ def plan_arrange(
     graph_frames: Mapping[Id, tuple[Rect, ...]],
     text_sizes: Mapping[Id, tuple[float, float]] | None = None,
     ungrouped: bool = False,
+    keep_first: bool = True,
 ) -> ArrangePlan | None:
-    """そろえる・間隔・幅/高さ合わせの実行計画を計算する。実行不可なら None。"""
+    """そろえる・間隔・幅/高さ合わせの実行計画を計算する。実行不可なら None。
+
+    keep_first でなければ、端と中心は、選んだもの全体の囲みに合わせ、最初に選んだものも動かす。
+    """
     units = selection_units(page, item_ids, ungrouped=ungrouped)
     if not can_run_arrange(len(units), op):
         return None
@@ -398,7 +402,9 @@ def plan_arrange(
             page, by_id, units, unit_rects, ref,
             match_width=(op == "sw"), use_page=use_page, ungrouped=ungrouped,
         )
-    return _plan_edge_align(page, units, unit_rects, ref, op, use_page=use_page, ungrouped=ungrouped)
+    if not use_page and not keep_first:
+        ref = union_rects(unit_rects)
+    return _plan_edge_align(page, units, unit_rects, ref, op, move_first=use_page or not keep_first, ungrouped=ungrouped)
 
 
 def apply_arrange(doc: Document, page_id: Id, plan: ArrangePlan) -> Document:

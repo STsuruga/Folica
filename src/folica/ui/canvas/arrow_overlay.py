@@ -7,11 +7,13 @@ from collections.abc import Callable, Mapping
 from typing import Literal
 
 from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QBrush, QColor, QPainterPath, QPen
-from PySide6.QtWidgets import QGraphicsEllipseItem, QGraphicsItem, QGraphicsPathItem, QGraphicsRectItem
+from PySide6.QtGui import QBrush, QColor, QPen
+from PySide6.QtWidgets import QGraphicsEllipseItem, QGraphicsItem, QGraphicsPathItem
 
 from folica.model.document import Arrow, Box, Id, Item
 from folica.model.geometry import arrow_endpoints
+
+from .items import make_box_path
 
 ArrowHandleName = Literal["start", "end"]
 ARROW_HANDLE_DIAMETER_PX = 9.0
@@ -110,24 +112,7 @@ class ArrowOverlayPart:
         pen = _cosmetic_pen(selection_color, CONNECT_BORDER_WIDTH_PX)
         no_brush = QBrush(Qt.BrushStyle.NoBrush)
         for box in self.connect_targets:
-            rect = QRectF(box.x, box.y, box.w, box.h)
-            gfx: QGraphicsItem
-            if box.kind == "ellipse":
-                ellipse = QGraphicsEllipseItem(rect)
-                ellipse.setPen(pen)
-                ellipse.setBrush(no_brush)
-                gfx = ellipse
-            elif box.radius > 0.0:
-                radius = min(box.radius, box.w / 2.0, box.h / 2.0)
-                path = QPainterPath()
-                path.addRoundedRect(rect, radius, radius)
-                p_item = QGraphicsPathItem(path)
-                p_item.setPen(pen)
-                p_item.setBrush(no_brush)
-                gfx = p_item
-            else:
-                r_item = QGraphicsRectItem(rect)
-                r_item.setPen(pen)
-                r_item.setBrush(no_brush)
-                gfx = r_item
+            gfx = QGraphicsPathItem(make_box_path(box))
+            gfx.setPen(pen)
+            gfx.setBrush(no_brush)
             add_item(gfx, z_value)

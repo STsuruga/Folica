@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from typing import Literal
 
 from folica.model.document import Arrow, Box, Curve, Graph, Id, Item, Page, Picture, RichText, Text
+from folica.model.outline import polygon_points
 
 PT_TO_MM = 25.4 / 72.0
 MIN_ITEM_SIZE_MM = 4.0
@@ -136,6 +137,8 @@ def _rect_edge_intersection(rect: Rect, target_x: float, target_y: float) -> tup
 def box_edge_intersection(box: Box, target_x: float, target_y: float) -> tuple[float, float]:
     """Box の中心から (target_x, target_y) へ向かう線と外形の交点を返す。"""
     rect = Rect(box.x, box.y, box.w, box.h)
+    if box.kind == "polygon":
+        return _polygon_edge(box, rect.cx, rect.cy, target_x, target_y)
     if box.kind != "ellipse":
         return _rect_edge_intersection(rect, target_x, target_y)
     cx, cy = rect.cx, rect.cy
@@ -150,6 +153,21 @@ def box_edge_intersection(box: Box, target_x: float, target_y: float) -> tuple[f
         return (cx, cy)
     t = 1.0 / denom
     return (cx + t * dx, cy + t * dy)
+
+
+def _polygon_edge(box: Box, cx: float, cy: float, target_x: float, target_y: float) -> tuple[float, float]:
+    dx, dy = target_x - cx, target_y - cy
+    points = polygon_points(box)
+    for (ax, ay), (bx, by) in zip(points, points[1:] + points[:1], strict=True):
+        ex, ey = bx - ax, by - ay
+        cross = dx * ey - dy * ex
+        if abs(cross) < 1e-12:
+            continue
+        along = ((ax - cx) * ey - (ay - cy) * ex) / cross
+        on_edge = ((ax - cx) * dy - (ay - cy) * dx) / cross
+        if along > 0 and -1e-9 <= on_edge <= 1 + 1e-9:
+            return (cx + along * dx, cy + along * dy)
+    return (cx, cy)
 
 
 def _raw_item_rect(item: Item, text_sizes: Mapping[Id, tuple[float, float]] | None = None) -> Rect:
@@ -312,6 +330,10 @@ def box_contains_point(box: Box, px: float, py: float) -> bool:
         if rx <= 1e-9 or ry <= 1e-9:
             return False
         return ((px - (box.x + rx)) / rx) ** 2 + ((py - (box.y + ry)) / ry) ** 2 <= 1.0
+    if box.kind == "polygon":
+        points = polygon_points(box)
+        sides = [(bx - ax) * (py - ay) - (by - ay) * (px - ax) for (ax, ay), (bx, by) in zip(points, points[1:] + points[:1], strict=True)]
+        return min(sides) >= -1e-9  # 時計回りの、へこみの無い形
     return box.x <= px <= box.x + box.w and box.y <= py <= box.y + box.h
 
 

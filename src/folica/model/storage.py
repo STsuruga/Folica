@@ -17,7 +17,7 @@ from folica import __version__
 from folica.model import document as dm
 from folica.model.renders import KeptRender
 
-FORMAT_VERSION = 6  # 2 は、グラフの最後の絵(renders/)が入ったもの。3 は、データを抜いたグラフがあるもの。
+FORMAT_VERSION = 7  # 2 は、グラフの最後の絵(renders/)が入ったもの。3 は、データを抜いたグラフがあるもの。
 # 4 は、同期を切ったグラフがあるもの。5 は、画像があるもの。6 は、シートが2枚以上のタブがあるもの。書くときは、要る番号だけを使う
 MAX_UNCOMPRESSED_BYTES = 2 * 1024 * 1024 * 1024  # 2 GB
 _READ_CHUNK_SIZE = 1024 * 1024
@@ -133,6 +133,26 @@ def _picture_to_dict(item: dm.Picture, images: dict[dm.ImageFile, int]) -> dict[
     }
 
 
+def _looks_to_dict(item: dm.Box | dm.Arrow | dm.Curve) -> dict[str, Any]:
+    """形 7 で増えた見た目。最初の値のものは書かない(書かなければ、前の版でも開ける)。"""
+    plain = dm.Head()
+    found: dict[str, Any] = {}
+    if not isinstance(item, dm.Arrow) and item.opacity != 1.0:
+        found["opacity"] = item.opacity
+    if isinstance(item, dm.Box):
+        if item.corners is not None:
+            found["corners"] = list(item.corners)
+        if item.kind == "polygon" or item.sides != dm.Box.sides:
+            found["sides"] = item.sides
+        return found
+    for key, head in (("start_head", item.start_head), ("end_head", item.end_head)):
+        if head != plain:
+            found[key] = {"shape": head.shape, "size": head.size}
+    if isinstance(item, dm.Curve) and (item.head_start or item.head_end):
+        found.update(head_start=item.head_start, head_end=item.head_end)
+    return found
+
+
 def _item_to_dict(item: dm.Item, images: dict[dm.ImageFile, int]) -> dict[str, Any]:
     base: dict[str, Any] = {"id": item.id, "name": item.name, "group": item.group, "locked": item.locked, "hidden": item.hidden}
     if isinstance(item, dm.Graph):
@@ -148,12 +168,15 @@ def _item_to_dict(item: dm.Item, images: dict[dm.ImageFile, int]) -> dict[str, A
         base.update(type="box", kind=item.kind, x=item.x, y=item.y, w=item.w, h=item.h, radius=item.radius, fill=item.fill,
                     stroke=_stroke_to_dict(item.stroke) if item.stroke is not None else None,
                     text=_text_to_dict(item.text) if item.text is not None else None, keep_ratio=item.keep_ratio)
+        base.update(_looks_to_dict(item))
     elif isinstance(item, dm.Arrow):
         base.update(type="arrow", x1=item.x1, y1=item.y1, x2=item.x2, y2=item.y2, from_id=item.from_id, to_id=item.to_id,
                     stroke=_stroke_to_dict(item.stroke), head_start=item.head_start, head_end=item.head_end)
+        base.update(_looks_to_dict(item))
     elif isinstance(item, dm.Curve):
         base.update(type="curve", points=[[px, py] for px, py in item.points], closed=item.closed,
                     fill=item.fill, stroke=_stroke_to_dict(item.stroke))
+        base.update(_looks_to_dict(item))
     else:
         raise StorageError(f"要素「{item.name}」({item.id})は保存に対応していない種類です。")
     return base
@@ -183,6 +206,8 @@ def _document_to_dict(doc: dm.Document, renders: Sequence[KeptRender], images: d
         root["images"] = [{"file_name": i.file_name, "px_w": i.px_w, "px_h": i.px_h} for i in images]
     if any(p.tab is not None for p in doc.pages):
         root["format"] = 6
+    if any(_looks_to_dict(i) for p in doc.pages for i in p.items if isinstance(i, (dm.Box, dm.Arrow, dm.Curve))):
+        root["format"] = 7
     return root
 
 
@@ -253,6 +278,24 @@ def _parse_picture(obj: dict[str, Any], common: dict[str, Any], label: str, imag
     )
 
 
+def _parse_looks(obj: dict[str, Any], label: str) -> dict[str, Any]:
+    found: dict[str, Any] = {}
+    if "opacity" in obj:
+        found["opacity"] = _req_float(obj, "opacity", label, "塗りの濃さ")
+    if "corners" in obj:
+        found["corners"] = tuple(_as_float(v, f"{label}の角の丸み") for v in _as_list(obj["corners"], f"{label}の角の丸み"))
+    if "sides" in obj:
+        found["sides"] = _as_int(obj["sides"], f"{label}の角の数")
+    for key in ("start_head", "end_head"):
+        if key in obj:
+            raw = _as_dict(obj[key], f"{label}の矢じり")
+            found[key] = dm.Head(_req_str(raw, "shape", label, "矢じりの形"), _req_str(raw, "size", label, "矢じりの大きさ"))  # type: ignore[arg-type]
+    for key in ("head_start", "head_end"):
+        if key in obj:
+            found[key] = _req_bool(obj, key, label, "矢じり")
+    return found
+
+
 def _parse_item(raw: object, page_label: str, idx: int, images: Sequence[dm.ImageFile]) -> dm.Item:
     label = f"{page_label}の要素 {idx + 1}"
     obj = _as_dict(raw, label)
@@ -286,6 +329,7 @@ def _parse_item(raw: object, page_label: str, idx: int, images: Sequence[dm.Imag
             radius=_req_float(obj, "radius", label, "角の丸み"), fill=_req_opt_str(obj, "fill", label, "塗り色"),
             stroke=None if raw_stroke is None else _parse_stroke(raw_stroke, label),
             text=None if raw_text is None else _parse_text(raw_text, label), keep_ratio=_req_bool(obj, "keep_ratio", label, "縦横比"),
+            **_parse_looks(obj, label),
         )
     if item_type == "arrow":
         return dm.Arrow(
@@ -294,6 +338,7 @@ def _parse_item(raw: object, page_label: str, idx: int, images: Sequence[dm.Imag
             from_id=_req_opt_str(obj, "from_id", label, "接続元"), to_id=_req_opt_str(obj, "to_id", label, "接続先"),
             stroke=_parse_stroke(_require_key(obj, "stroke", label), label),
             head_start=_req_bool(obj, "head_start", label, "始点矢じり"), head_end=_req_bool(obj, "head_end", label, "終点矢じり"),
+            **_parse_looks({k: v for k, v in obj.items() if k not in ("head_start", "head_end")}, label),
         )
     if item_type == "curve":
         points: list[tuple[float, float]] = []
@@ -307,6 +352,7 @@ def _parse_item(raw: object, page_label: str, idx: int, images: Sequence[dm.Imag
         return dm.Curve(
             **common, points=tuple(points), closed=_req_bool(obj, "closed", label, "閉じる指定"),
             fill=_req_opt_str(obj, "fill", label, "塗り色"), stroke=_parse_stroke(_require_key(obj, "stroke", label), label),
+            **_parse_looks(obj, label),
         )
     raise StorageError(f"ファイル内の{label}に未知の種類「{item_type}」が含まれています。新しい版の Folica が必要かもしれません。")
 
