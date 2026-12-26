@@ -17,6 +17,11 @@
 
 ## 記録
 
+### 公開された Graphica v2.12.0 での確認 — 2026-12-27 — Claude(統括)
+- 公開された zip を落として確かめた(GitHub に載っている値と一致)。サイトの画像9枚は前と同じに描けた。「Folica に送る」を押すと Folica にグラフが置かれ、公開した 0.1.0 と同じ中身の Folica でも受け取って描けた
+- インストーラーで入れた状態での表示は、まだ確かめていない(この PC に入れる前に、ユーザーに聞く決まり)
+- 残り: 起動時の紹介(Graphica 側)
+
 ### 0.1.0 を公開 — 2026-12-27 — Claude(統括)
 - リリース: https://github.com/STsuruga/Folica/releases/tag/v0.1.0 。Graphica v2.12.0 以降が要る。サイト・README・Wiki もそう直した
 - 確かめたこと: 公開前の Graphica v2.12.0 とつなぎ、サイトの画像9枚が前と同じに描けた。まとめた Graphica の「Folica に送る」を押すと、入れてある Folica にグラフが置かれた。配ったインストーラーは、GitHub のまっさらな Windows で、入れる・点検・起動・消すまで通った(https://github.com/STsuruga/Folica/actions/runs/51964462282)。サイトのボタンの先から落としたものは、作ったものと同じだった
