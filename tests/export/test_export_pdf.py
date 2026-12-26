@@ -506,3 +506,23 @@ def test_japanese_path_and_missing_parent_dir(qapp, tmp_path: Path) -> None:
 
     with pytest.raises(ExportError, match="フォルダが見つかりません"):
         write_page_pdf(page, {}, tmp_path / "missing_dir" / "out.pdf")
+
+
+def test_drawing_outside_the_graph_frame_never_covers_other_items(qapp, tmp_path: Path) -> None:
+    raw = PdfReader(io.BytesIO(_make_graph_pdf(60.0, 40.0, "#1A73E8")))
+    page = raw.pages[0]
+    small = PdfWriter()
+    small.add_page(page)
+    out = small.pages[0]
+    for box in (out.mediabox, out.cropbox):  # 60x40 の塗りのうち、左上の 25.4x25.4 だけがグラフ
+        box.lower_left = (0.0, float(page.mediabox.top) - 72.0)
+        box.upper_right = (72.0, float(page.mediabox.top))
+    stream = io.BytesIO()
+    small.write(stream)
+    graph = Graph(id="g", name="g", x=10.0, y=5.0, w=25.4, h=25.4, project="p")
+    target = tmp_path / "a.pdf"
+    write_page_pdf(Page(id="p", name="1", width=90.0, height=50.0, items=(graph,)), {"g": stream.getvalue()}, target)
+    image = _render_pdf(target, 90.0, 50.0)
+    assert _color_close(_color_at_mm(image, 20.0, 15.0), "#1A73E8")
+    for x, y in ((37.0, 15.0), (20.0, 32.0), (50.0, 40.0)):
+        assert _color_at_mm(image, x, y) == (255, 255, 255)

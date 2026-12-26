@@ -40,6 +40,7 @@ class GraphRenderer(QObject):
     failed = Signal(object, str)  # RenderRequest, 理由
     pdf_ready = Signal(object, bytes)  # RenderRequest, PDF
     pdf_failed = Signal(object, str)  # RenderRequest, 理由
+    pdf_notice = Signal(object, str)  # RenderRequest, 使う人に知らせること。pdf_ready の直前に送る
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -50,6 +51,7 @@ class GraphRenderer(QObject):
 
     def request_pdf(self, request: RenderRequest) -> None:
         """手の空いたときに PDF を作ってもらう。できたら pdf_ready、だめなら pdf_failed。"""
+        self.pdf_failed.emit(request, "グラフの PDF を作れません。")
 
     def close(self) -> None:
         """窓を閉じるときに呼ぶ。裏で動かしているものがあれば止める。"""

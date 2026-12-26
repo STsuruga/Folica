@@ -659,3 +659,49 @@ def test_change_while_choosing_where_to_save_is_exported(harness, tmp_path: Path
     h["ctrl"].choose_save_path = choose
     assert h["ctrl"].export_current_page() is True
     assert [item.id for item in h["written"][0][0].items] == ["b", "late"]
+
+
+def test_warning_found_while_making_the_pdf_is_asked(harness) -> None:
+    """絵を描いたのとは別の PC で PDF だけを作ると、□になる文字が、そこで初めて見つかる。"""
+    h = harness((_graph("g1", "吸光度", "j1"),), projects={"j1": Project("j1", "a.gra", b"data")})
+    h["state"]["notice_ok"] = False
+    h["ctrl"].export_current_page()
+    request = h["renderer"].pdf_requests[-1]
+    h["renderer"].pdf_notice.emit(request, "□になった文字があります")
+    h["renderer"].deliver_pdf(request, b"%PDF-x")
+    assert h["noticed"] == [(("吸光度", "□になった文字があります"),)]
+    assert not h["written"] and h["results"] == [False]
+
+
+def test_opening_another_drawing_stops_the_waiting_export(harness) -> None:
+    h = harness((_graph("g1", "吸光度", "j1"),), projects={"j1": Project("j1", "a.gra", b"data")})
+    h["ctrl"].export_current_page()
+    request = h["renderer"].pdf_requests[-1]
+    h["window"].new_document(prompt_if_dirty=False)
+    assert not h["ctrl"].is_waiting and h["progresses"][-1].finished
+    h["renderer"].deliver_pdf(request, b"%PDF-x")
+    assert not h["written"] and not h["errors"]
+
+
+def test_renderer_without_pdf_never_keeps_the_user_waiting(harness) -> None:
+    from folica.render.fake import FakeRenderer
+
+    h = harness((_graph("g1", "吸光度", "j1"),), projects={"j1": Project("j1", "a.gra", b"data")}, renderer=FakeRenderer())
+    h["ctrl"].export_current_page()
+    assert not h["ctrl"].is_waiting and not h["written"] and "吸光度" in h["errors"][0][1]
+
+
+def test_real_writer_from_button_to_file_with_japanese_text(harness, tmp_path: Path) -> None:
+    from pypdf import PdfReader
+
+    from folica.model.document import RichText, Run, Text
+
+    rich = RichText(paragraphs=((Run("試料の測定"),),), font="Yu Gothic", size_pt=10.0, color="#111111")
+    text = Text(id="t", name="t", x=5.0, y=5.0, text=rich)
+    h = harness((text,))
+    h["ctrl"].write_pdf = None
+    assert h["ctrl"].export_current_page() is True and not h["errors"]
+    page = PdfReader(tmp_path / "out.pdf").pages[0]
+    assert "試料の測定" in page.extract_text()
+    fonts = [f.get_object()["/DescendantFonts"][0].get_object()["/FontDescriptor"] for f in page["/Resources"]["/Font"].values()]
+    assert fonts and all("/FontFile2" in f or "/FontFile3" in f for f in fonts)

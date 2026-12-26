@@ -85,10 +85,13 @@ class GraphicaRenderer(GraphRenderer):
             return
         self._waiting.pop(request.item_id, None)
         self._waiting[request.item_id] = request
-        dropped_pdf = self._pdf_waiting.pop(request.item_id, None)
+        # 同じ絵の頼み直しなら、待っている PDF はそのまま使える
+        same_pdf = self._pdf_waiting.get(request.item_id) == request
+        dropped_pdf = None if same_pdf else self._pdf_waiting.pop(request.item_id, None)
         self._tries.pop(request.item_id, None)
         running_pdf: RenderRequest | None = None
-        if self._job is not None and self._job.request.item_id == request.item_id:
+        job = self._job
+        if job is not None and job.request.item_id == request.item_id and not (job.output == "pdf" and job.request == request):
             if self._job.output == "pdf" and not self._job.dropped:
                 running_pdf = self._job.request
             self._job.dropped = True
@@ -264,6 +267,8 @@ class GraphicaRenderer(GraphRenderer):
             elif not image:
                 self.pdf_failed.emit(request, NO_PDF)
             else:
+                if (notice := notice_for(message.warnings)) is not None:
+                    self.pdf_notice.emit(request, notice)
                 self.pdf_ready.emit(request, image)
             return
         if isinstance(message, WorkerError):

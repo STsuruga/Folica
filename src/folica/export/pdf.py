@@ -50,6 +50,7 @@ def _load_graph_page(item: Graph, graph_pdfs: Mapping[Id, bytes]) -> PageObject:
         if graph_page.rotation % 360 != 0:
             graph_page.transfer_rotation_to_content()
         box = graph_page.mediabox
+        graph_page.cropbox = box  # pypdf は cropbox で切り抜く。大きさを調べる枠とそろえる
         pdf_w_mm = float(box.width) * PT_TO_MM
         pdf_h_mm = float(box.height) * PT_TO_MM
     except ExportError:

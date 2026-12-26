@@ -411,3 +411,16 @@ def test_pdf_requested_while_png_is_waiting_still_completes(case) -> None:
     c.wait(1)
     c.until(lambda: len(pdf_done) == 1)
     assert c.done == [("a", b"PNG ok")] and pdf_done == [("a", b"PNG ok")] and not pdf_failed
+
+
+def test_asking_the_same_picture_again_keeps_the_waiting_pdf(case) -> None:
+    c = case()
+    pdfs: list[bytes] = []
+    lost: list[str] = []
+    c.renderer.pdf_ready.connect(lambda _r, data: pdfs.append(data))
+    c.renderer.pdf_failed.connect(lambda _r, reason: lost.append(reason))
+    c.renderer.request_pdf(_ask("one", "a"))
+    c.renderer.request(_ask("one", "a"))
+    c.wait(1)
+    c.until(lambda: pdfs)
+    assert pdfs == [b"PNG one"] and not lost

@@ -104,6 +104,7 @@ class _ExportSession:
     visible_graphs: tuple[Graph, ...]
     graph_pdfs: dict[Id, bytes]
     waiting_by_key: dict[RenderKey, tuple[RenderRequest, list[Graph]]] = field(default_factory=dict)
+    notices: dict[RenderKey, str] = field(default_factory=dict)
     progress: ExportProgress | None = None
 
 
@@ -141,11 +142,15 @@ class ExportController(QObject):
     def is_waiting(self) -> bool:
         return self._active is not None
 
+    def cancel(self) -> None:
+        """待っている書き出しをやめる。別の図に替えた後に、前の図の書き出しを続けないため。"""
+        if self._active is not None:
+            self._cancel_session(self._active, notify=not self._closed)
+
     def close(self) -> None:
         """窓を閉じるときに待ちを止めて、以後の返事を無視する。"""
         self._closed = True
-        if self._active is not None:
-            self._cancel_session(self._active, notify=False)
+        self.cancel()
         self._disconnect_renderer()
 
     def export_current_page(self) -> bool:
@@ -178,9 +183,16 @@ class ExportController(QObject):
 
             # 選んでいる間に Graphica で保存されたものも入れる。
             # ここから最後まで、この瞬間の Document とページだけを使う。途中で図が変わっても混ぜない
+            if not self._window.finish_editing():
+                self._window.show_toast(INVALID_EDIT_TOAST)
+                self.finished.emit(False)
+                return False
             self._window.graph_edit.flush_pending()
             doc = self._window.document
-            page = self._window.current_page
+            page = next((p for p in doc.pages if p.id == page.id), None)
+            if page is None:
+                self.finished.emit(False)
+                return False
 
             visible_graphs = tuple(item for item in page.items if isinstance(item, Graph) and not item.hidden)
             graph_pdfs: dict[Id, bytes] = {}
@@ -255,13 +267,15 @@ class ExportController(QObject):
         renderer = self._window.graph_controller.renderer
         renderer.pdf_ready.connect(self._on_pdf_ready)
         renderer.pdf_failed.connect(self._on_pdf_failed)
+        renderer.pdf_notice.connect(self._on_pdf_notice)
         self._connected = True
 
     def _disconnect_renderer(self) -> None:
         if not self._connected:
             return
         renderer = self._window.graph_controller.renderer
-        for signal, slot in ((renderer.pdf_ready, self._on_pdf_ready), (renderer.pdf_failed, self._on_pdf_failed)):
+        for signal, slot in ((renderer.pdf_ready, self._on_pdf_ready), (renderer.pdf_failed, self._on_pdf_failed),
+                             (renderer.pdf_notice, self._on_pdf_notice)):
             try:
                 signal.disconnect(slot)
             except (RuntimeError, TypeError):
@@ -316,6 +330,10 @@ class ExportController(QObject):
         if not session.waiting_by_key:
             self._complete_session(session)
 
+    def _on_pdf_notice(self, request: object, notice: str) -> None:
+        if self._active is not None and isinstance(request, RenderRequest):
+            self._active.notices[make_cache_key(request)] = notice
+
     def _on_pdf_failed(self, request: object, reason: str) -> None:
         session = self._active
         if self._closed or session is None or not isinstance(request, RenderRequest):
@@ -335,8 +353,9 @@ class ExportController(QObject):
         controller = self._window.graph_controller
         for graph in session.visible_graphs:
             kept = controller.exact_kept(session.doc, graph)
-            if kept is not None and kept.notice:
-                notices.append((graph.name or "グラフ", kept.notice))
+            key = render_key(session.doc.projects[graph.project], graph.w, graph.h, graph.font_pt, graph.font)
+            if notice := session.notices.get(key) or (kept.notice if kept is not None else None):
+                notices.append((graph.name or "グラフ", notice))
         return tuple(notices)
 
     def _complete_session(self, session: _ExportSession) -> bool:
@@ -345,6 +364,8 @@ class ExportController(QObject):
         try:
             notices = self._collect_notices(session)
             if notices and not self.ask_notices(notices):
+                return False
+            if self._closed:
                 return False
             writer = self.write_pdf if self.write_pdf is not None else write_page_pdf
             try:

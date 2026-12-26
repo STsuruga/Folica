@@ -290,6 +290,7 @@ class MainWindow(_W.QMainWindow):
         *,
         is_new: bool = False,
     ) -> None:
+        self.export_controller.cancel()
         self.canvas_view.clear_selection()
         self.history.reset(doc, mark_saved=True)
         self.current_file, self._current_page_id = path, doc.pages[0].id
