@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QTimerEvent, Signal
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 
+from folica.render.launch import outside
 from folica.render.protocol import PROTOCOL_MAJOR, TOKEN_ENV, WORKER_FLAG, Hello, ProtocolError, parse_line
 
 MAX_LINE_BYTES = 1024 * 1024
@@ -40,7 +41,8 @@ class WorkerProcess(QObject):
         self._server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
         self._server.newConnection.connect(self._on_connection)
         self._process = QProcess(self)
-        env = QProcessEnvironment.systemEnvironment()
+        with outside():
+            env = QProcessEnvironment.systemEnvironment()
         env.insert(TOKEN_ENV, self._token)
         self._process.setProcessEnvironment(env)
         # 読まずにためると、相手が書けなくなって止まる
@@ -53,7 +55,8 @@ class WorkerProcess(QObject):
         if not self._command or not self._server.listen("Folica-" + secrets.token_hex(8)):
             self._end(NOT_STARTED)
             return
-        self._process.start(self._command[0], [*self._command[1:], WORKER_FLAG, self._server.serverName()])
+        with outside():
+            self._process.start(self._command[0], [*self._command[1:], WORKER_FLAG, self._server.serverName()])
 
     def process_id(self) -> int:
         return int(self._process.processId())
