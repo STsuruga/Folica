@@ -23,7 +23,7 @@ def run(app: QApplication, args: list[str]) -> int:
     out.mkdir(parents=True, exist_ok=True)
     checks: list[tuple[str, Callable[[], object]]] = [
         ("画面の部品", _icons), ("保存と読み込み", lambda: _save(out)), ("書き出し", lambda: _export(out)),
-        ("画像", lambda: _pictures(out)), ("Windows の部品", _windows),
+        ("画像", lambda: _pictures(out)), ("部品集", _parts), ("Windows の部品", _windows),
     ]
     if len(args) > 1:
         checks.append(("図を開いて描く", lambda: _draw(app, Path(args[1]), out)))
@@ -86,6 +86,16 @@ def _pictures(out: Path) -> str:
         items.append(Picture(f"i{index}", kind, 25.0 * index, 5.0, 24.0, 16.0, file))
     write_page_pdf(Page("p", "画像", 80.0, 40.0, items=tuple(items)), {}, out / "pictures.pdf")
     return "・".join(FORMATS)
+
+
+def _parts() -> int:
+    from folica.parts import built_in_sets
+    from folica.ui.parts_panel import draw_part
+
+    found = [part for _name, doc in built_in_sets() for part in doc.pages]
+    if any(draw_part(part, 32).isNull() for part in found):
+        raise RuntimeError("部品の見本を描けません")
+    return len(found)
 
 
 def _export(out: Path) -> dict[str, int]:

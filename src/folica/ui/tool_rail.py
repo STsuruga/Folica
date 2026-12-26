@@ -110,6 +110,14 @@ class ToolRail(QFrame):
         if self._last_palette is not None:
             self.update_icons(self._last_palette)
 
+    def set_open(self, tool_id: str, on: bool) -> None:
+        """押すと一覧が開くボタンに、開いている印を付ける。"""
+        for tid, btn, _icon_name in self._icon_buttons:
+            if tid == tool_id:
+                btn.setProperty("open", on)
+                btn.style().unpolish(btn)
+                btn.style().polish(btn)
+
     def update_icons(self, palette: ThemePalette) -> None:
         """現在の配色とアクティブ状態に合わせて道具アイコンを再生成する。"""
         self._last_palette = palette
