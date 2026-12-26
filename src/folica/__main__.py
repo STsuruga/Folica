@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QApplication
 from folica.render.graphica import GraphicaRenderer
 from folica.render.locate import find_graphica
 from folica.ui.backup_controller import default_backup_folder
+from folica.ui.graph_edit_controller import default_editing_folder
 from folica.ui.main_window import MainWindow
 from folica.ui.theme import apply_theme
 
@@ -31,6 +32,7 @@ def main(argv: list[str] | None = None) -> int:
         window.open_file(args[1], prompt_if_dirty=False)
     window.show()
     window.backup.start(default_backup_folder())
+    window.graph_edit.start(default_editing_folder())
     QTimer.singleShot(0, window.backup.offer)
     return app.exec()
 

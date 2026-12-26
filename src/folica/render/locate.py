@@ -52,3 +52,17 @@ def find_graphica(read: ReadValue = _read_registry) -> tuple[str, ...]:
             raise GraphicaUnavailable(REINSTALL)
         return (exe,)
     raise GraphicaUnavailable(NOT_FOUND)
+
+
+def editor_command(path: Path | str, read: ReadValue = _read_registry) -> tuple[str, ...] | None:
+    """Graphica をふつうの窓で開く命令。見つからなければ None(関連付けで開く)。描く役と違い古い版も可。"""
+    target = str(path)
+    if source := os.environ.get(SOURCE_ENV):
+        main = Path(source) / "main.py"
+        if main.is_file():
+            return (sys.executable, str(main), target)
+    for hive in ("HKCU", "HKLM"):
+        exe = read(hive, _INSTALL_KEY, "ExePath")
+        if exe and Path(exe).is_file():
+            return (exe, target)
+    return None

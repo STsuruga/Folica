@@ -31,6 +31,7 @@ from .canvas import PageCanvasView
 from .clipboard_controller import ClipboardController
 from .graph_controller import GraphController
 from .graph_drop import GraphDropHandler
+from .graph_edit_controller import GraphEditController
 from .header import HeaderBar
 from .inspector import InspectorPanel
 from .inspector_controller import InspectorController
@@ -178,11 +179,12 @@ class MainWindow(_W.QMainWindow):
         self.graph_controller = GraphController(self._graph_renderer, self.canvas_view, parent=self)
         self.graph_controller.visuals_updated.connect(self.arrange.refresh_basis)
         self.graph_drop = GraphDropHandler(self)
+        self.graph_edit = GraphEditController(self)
         self.canvas_view.zoom_changed.connect(self._on_zoom_changed)
         self.canvas_view.document_committed.connect(lambda d: self.apply_document(d, fit=False))
         self.canvas_view.selection_changed.connect(self._on_selection_changed)
         self.canvas_view.tool_finished.connect(lambda: self.set_active_tool("select"))
-        self.canvas_view.graph_open_requested.connect(lambda _gid: self.show_toast("Graphica とは、まだつながっていません"))
+        self.canvas_view.graph_open_requested.connect(self.graph_edit.open_graph)
         self.canvas_view.installEventFilter(self)  # 矢印キー等を QGraphicsView より先に捕捉
         _lay(_W.QVBoxLayout, stage).addWidget(self.canvas_view)
         for w, st in ((self.page_tabs, 0), (self.align_bar, 0), (stage, 1)):
@@ -282,6 +284,7 @@ class MainWindow(_W.QMainWindow):
         self.current_file, self._current_page_id = path, doc.pages[0].id
         self.graph_controller.reset(renders)
         self._sync_document_ui(fit=True)
+        self.graph_edit.document_replaced()
         self.backup.file_changed()
         self.document_changed.emit(self.history.current)
 
@@ -374,6 +377,7 @@ class MainWindow(_W.QMainWindow):
 
     def confirm_discard_or_save(self) -> bool:
         self.finish_editing()
+        self.graph_edit.flush_pending()
         return file_ops.confirm_discard_or_save(self.history.is_dirty, self._ask_unsaved_choice, self.save_file)
 
     def new_document(self, *, prompt_if_dirty: bool = True) -> bool:
@@ -432,6 +436,7 @@ class MainWindow(_W.QMainWindow):
         if self.confirm_discard_or_save():
             self.graph_controller.shutdown()
             self._graph_renderer.close()
+            self.graph_edit.close()
             self.backup.close()
             event.accept()
         else:
