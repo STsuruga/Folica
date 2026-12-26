@@ -394,7 +394,7 @@ def layer_icon_name(item: Item) -> str:
     if isinstance(item, Text):
         return "typography"
     if isinstance(item, Box):
-        return "circle" if item.kind == "ellipse" else "rect"
+        return {"ellipse": "circle", "polygon": "polygon"}.get(item.kind, "rect")
     if isinstance(item, Arrow):
         return "arrow"
     if isinstance(item, Curve):

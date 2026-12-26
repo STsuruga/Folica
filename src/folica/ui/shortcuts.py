@@ -21,6 +21,7 @@ TOOL_KEYS = {
     Qt.Key.Key_L: "arrow",
     Qt.Key.Key_R: "rect",
     Qt.Key.Key_O: "ellipse",
+    Qt.Key.Key_Y: "polygon",
     Qt.Key.Key_P: "curve",
     Qt.Key.Key_I: "image",
 }

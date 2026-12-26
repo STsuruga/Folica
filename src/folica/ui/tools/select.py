@@ -26,6 +26,7 @@ from folica.model.geometry import (
 )
 from folica.model.layers import expand_move_ids, is_item_locked_for_edit
 from folica.model.scale import group_rect, resizable_group, resize_group
+from folica.ui.canvas.corner_overlay import apply_corner_drag, corner_toward
 from folica.ui.canvas.items import hit_test_item
 from folica.ui.tools.arrow import ArrowEndpointSession
 from folica.ui.tools.base import CanvasTool
@@ -42,6 +43,8 @@ _Mode = Literal[
     "moving",
     "pending_resize",
     "resizing",
+    "pending_corner",
+    "corner",
     "pending_marquee",
     "marquee",
 ]
@@ -97,16 +100,28 @@ class SelectTool(CanvasTool):
         self._resize_ids: tuple[str, ...] = ()
         self._resize_handle: HandleName | None = None
         self._resize_orig_rect: Rect | None = None
+        self._corner_box: Box | None = None
+        self._corner_index: int | None = None
+        self._corner_before_selected: int | None = None
+        self._corner_single = False  # 選んだ印を引いている。その角だけを変える
         self._marquee_base_ids: tuple[str, ...] = ()
         self._marquee_shift = False
         self._selection_before: tuple[str, ...] = ()
         self._clicked_selected_id: str | None = None
         self._changed = False
         self._arrow_drag = ArrowEndpointSession(view)
+        self._last_tool_name = view.active_tool_name
+        if not self._ungrouped:
+            view.active_tool_changed.connect(self._on_active_tool_changed)
+
+    def _on_active_tool_changed(self, name: str) -> None:
+        if name != self._last_tool_name:
+            self._last_tool_name = name
+            self._view.overlay_layer.set_selected_corner(None)
 
     @property
     def is_dragging(self) -> bool:
-        return self._mode in ("moving", "resizing", "marquee") or self._arrow_drag.is_dragging
+        return self._mode in ("moving", "resizing", "corner", "marquee") or self._arrow_drag.is_dragging
 
     def _reset_state(self) -> None:
         self._mode = "idle"
@@ -118,6 +133,9 @@ class SelectTool(CanvasTool):
         self._resize_ids = ()
         self._resize_handle = None
         self._resize_orig_rect = None
+        self._corner_box = None
+        self._corner_index = None
+        self._corner_before_selected = None
         self._marquee_base_ids = ()
         self._marquee_shift = False
         self._clicked_selected_id = None
@@ -127,6 +145,9 @@ class SelectTool(CanvasTool):
         handle = self._view.overlay_layer.hit_test_handle(pt_mm, px_per_mm)
         if handle is not None:
             self._view.viewport().setCursor(_HANDLE_CURSORS[handle])
+            return
+        if self._view.overlay_layer.hit_test_corner_handle(pt_mm, px_per_mm) is not None:
+            self._view.viewport().setCursor(Qt.CursorShape.PointingHandCursor)
             return
         if self._view.overlay_layer.hit_test_arrow_handle(pt_mm, px_per_mm) is not None:
             self._view.viewport().setCursor(Qt.CursorShape.CrossCursor)
@@ -153,6 +174,10 @@ class SelectTool(CanvasTool):
             ):
                 return item
         return None
+
+    def _single_corner_box(self, page: Page) -> Box | None:
+        item = self._single_resizable_item(page)
+        return item if isinstance(item, Box) and item.kind == "rect" else None
 
     def _whole_group(self, page: Page) -> Box | None:
         """1つのまとまりの全部を選んでいるときの、まとまりの範囲。"""
@@ -211,6 +236,17 @@ class SelectTool(CanvasTool):
             self._view.viewport().setCursor(_HANDLE_CURSORS[handle])
             return True
 
+        corner_idx = self._view.overlay_layer.hit_test_corner_handle(pt_mm, px_per_mm)
+        corner_box = self._single_corner_box(page) if corner_idx is not None else None
+        if corner_idx is not None and corner_box is not None:
+            self._mode = "pending_corner"
+            self._corner_box = corner_box
+            self._corner_index = corner_idx
+            self._corner_before_selected = self._view.overlay_layer.selected_corner
+            self._corner_single = self._corner_before_selected == corner_idx
+            self._view.viewport().setCursor(Qt.CursorShape.PointingHandCursor)
+            return True
+
         arrow_handle = self._view.overlay_layer.hit_test_arrow_handle(pt_mm, px_per_mm)
         editable_arrow = self._single_editable_arrow(page) if arrow_handle is not None else None
         if arrow_handle is not None and editable_arrow is not None:
@@ -258,6 +294,14 @@ class SelectTool(CanvasTool):
     def mouse_double_click(self, event: QMouseEvent) -> bool:
         if event.button() != Qt.MouseButton.LeftButton:
             return False
+        scene_pt = self._view.scene_pos_from_viewport(event.position())
+        pt_mm = (scene_pt.x(), scene_pt.y())
+        px_per_mm = self._view.px_per_mm
+        if (
+            self._view.overlay_layer.hit_test_handle(pt_mm, px_per_mm) is not None
+            or self._view.overlay_layer.hit_test_corner_handle(pt_mm, px_per_mm) is not None
+        ):
+            return False
         return self._view.text_editor.start_at(event.position()) or self._view.try_open_graph_at(event.position())
 
     def mouse_move(self, event: QMouseEvent) -> bool:
@@ -274,7 +318,7 @@ class SelectTool(CanvasTool):
             self._update_hover_cursor(pt_mm, px_per_mm)
             return False
 
-        if self._mode in ("pending_move", "pending_resize", "pending_marquee"):
+        if self._mode in ("pending_move", "pending_resize", "pending_corner", "pending_marquee"):
             if math.hypot(vp_pos.x() - self._start_vp.x(), vp_pos.y() - self._start_vp.y()) < DRAG_THRESHOLD_PX:
                 return True
             if self._mode == "pending_move":
@@ -285,6 +329,13 @@ class SelectTool(CanvasTool):
                 self._view.viewport().setCursor(Qt.CursorShape.SizeAllCursor)
             elif self._mode == "pending_resize":
                 self._mode = "resizing"
+            elif self._mode == "pending_corner":
+                self._mode = "corner"
+                if self._corner_index is not None and not self._corner_single:
+                    self._corner_index = corner_toward(
+                        self._view.overlay_layer.corner_handle_positions, self._corner_index,
+                        pt_mm[0] - self._start_mm[0], pt_mm[1] - self._start_mm[1], 1.0 / px_per_mm)
+                    self._view.overlay_layer.set_selected_corner(None)
             else:
                 self._mode = "marquee"
 
@@ -293,6 +344,9 @@ class SelectTool(CanvasTool):
             return True
         if self._mode == "resizing":
             self._update_resize(pt_mm, px_per_mm, event.modifiers())
+            return True
+        if self._mode == "corner":
+            self._update_corner(pt_mm)
             return True
         if self._mode == "marquee":
             self._update_marquee(pt_mm)
@@ -391,6 +445,31 @@ class SelectTool(CanvasTool):
             marquee_rect=None,
         )
 
+    def _update_corner(self, pt_mm: tuple[float, float]) -> None:
+        if (
+            self._orig_doc is None
+            or self._orig_page is None
+            or self._corner_box is None
+            or self._corner_index is None
+        ):
+            return
+        dx = pt_mm[0] - self._start_mm[0]
+        dy = pt_mm[1] - self._start_mm[1]
+        updated, val = apply_corner_drag(self._corner_box, self._corner_index, self._corner_single, dx, dy)
+        new_doc = replace_item(self._orig_doc, self._orig_page.id, updated)
+        new_page = _find_page(new_doc, self._orig_page.id)
+        if new_page is None:
+            return
+        self._preview_doc = new_doc
+        self._changed = new_doc != self._orig_doc
+        self._view.render_preview_page(new_page)
+        positions = self._view.overlay_layer.corner_handle_positions
+        badge_pos = positions[self._corner_index] if self._corner_index < len(positions) else pt_mm
+        self._view.overlay_layer.set_interaction_feedback(
+            corner_radius=val,
+            corner_badge_pos=badge_pos,
+        )
+
     def _update_marquee(self, pt_mm: tuple[float, float]) -> None:
         if self._orig_page is None:
             return
@@ -430,15 +509,22 @@ class SelectTool(CanvasTool):
         changed = self._changed
         clicked_id = self._clicked_selected_id
         orig_page = self._orig_page
+        corner_idx = self._corner_index
         self._reset_state()
         self._view.overlay_layer.clear_feedback()
 
-        if prev_mode == "pending_move" and clicked_id is not None and orig_page is not None:
+        if prev_mode == "pending_corner" and corner_idx is not None:
+            current_sel = self._view.overlay_layer.selected_corner
+            self._view.overlay_layer.set_selected_corner(None if current_sel == corner_idx else corner_idx)
+        elif prev_mode == "pending_move" and clicked_id is not None and orig_page is not None:
             promoted = promote_unit_to_front(orig_page, self._view.selected_ids, clicked_id, ungrouped=self._ungrouped)
             if promoted != self._view.selected_ids:
                 self._view.set_selected_ids(promoted)
-        elif prev_mode in ("moving", "resizing") and changed and preview_doc is not None:
-            self._view.commit_document(preview_doc)
+        elif prev_mode in ("moving", "resizing", "corner"):
+            if changed and preview_doc is not None:
+                self._view.commit_document(preview_doc)
+            elif preview_doc is not None:
+                self._view.show_document_page()
 
         scene_pt = self._view.scene_pos_from_viewport(event.position())
         self._update_hover_cursor((scene_pt.x(), scene_pt.y()), self._view.px_per_mm)
@@ -448,7 +534,11 @@ class SelectTool(CanvasTool):
         """ドラッグ中ならプレビューを破棄して元に戻す。ドラッグ中でなければ False。"""
         if self._arrow_drag.is_active:
             return self._arrow_drag.cancel()
-        was_dragging, was_marquee, before = self.is_dragging, self._mode == "marquee", self._selection_before
+        was_dragging = self.is_dragging
+        was_marquee = self._mode == "marquee"
+        was_corner = self._mode == "corner"
+        before = self._selection_before
+        corner_before = self._corner_before_selected
         orig_page = self._orig_page
         self._reset_state()
         self._view.overlay_layer.clear_feedback()
@@ -456,6 +546,8 @@ class SelectTool(CanvasTool):
             self._view.render_preview_page(orig_page)
             if was_marquee:
                 self._view.set_selected_ids(before)
+            elif was_corner:
+                self._view.overlay_layer.set_selected_corner(corner_before)
             self._view.viewport().unsetCursor()
             return True
         return False

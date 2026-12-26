@@ -200,7 +200,7 @@ def test_box_arrow_curve_multi_and_locked_sections(qapp, monkeypatch) -> None:
     # 矢印・曲線・混在/まとまり・locked 保護
     window.canvas_view.set_selected_ids(("a1",))
     sec_a = _active_sec(window)
-    QTest.mouseClick(sec_a._head_start, Qt.MouseButton.LeftButton, pos=QPoint(8, 7))
+    sec_a._heads["start"].shape.setCurrentIndex(1)
     assert _by_id(window, "a1").head_start is True
 
     window.canvas_view.set_selected_ids(("c1",))

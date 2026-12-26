@@ -35,6 +35,7 @@ class ArrangeController(QObject):
         self._bar.align_clicked.connect(lambda op, _label: self.run(op))
         self._bar.align_hovered.connect(self.preview)
         self._bar.align_hover_ended.connect(self.clear_preview)
+        self._bar.keep_first_changed.connect(lambda _checked: self.sync())
         self._bar.to_page_changed.connect(lambda _checked: self.sync())
         self._bar.use_frames_changed.connect(lambda _checked: self.sync())
         self._view.page_previewed.connect(self._sync_basis)
@@ -50,7 +51,7 @@ class ArrangeController(QObject):
         return plan_arrange(
             page, self._view.selected_ids, op, to_page=self._bar.to_page, use_frames=self._bar.use_frames,
             graph_frames=self._view.graph_frames(page), text_sizes=self._view.measure_page_text_sizes(page),
-            ungrouped=self._ungrouped,
+            ungrouped=self._ungrouped, keep_first=self._bar.keep_first,
         )
 
     def preview(self, op: AlignOp) -> None:
@@ -88,7 +89,7 @@ class ArrangeController(QObject):
         ungrouped = self._ungrouped
         units = selection_units(page, self._view.selected_ids, ungrouped=ungrouped)
         rect: Rect | None = None
-        if len(units) >= 2 and not self._bar.to_page:
+        if len(units) >= 2 and self._bar.keep_first and not self._bar.to_page:
             rect = unit_bounds(
                 page, units[0], use_frames=self._bar.use_frames,
                 graph_frames=self._view.graph_frames(page), text_sizes=self._view.measure_page_text_sizes(page),

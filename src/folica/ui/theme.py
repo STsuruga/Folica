@@ -296,6 +296,7 @@ QPushButton[role="colorSwatch"]:focus {{ border-color: {p.selection}; }}
 
 QScrollArea#inspectorScroll, QWidget#inspectorScrollContent {{ background: transparent; border: none; }}
 QScrollArea#layersScroll, QWidget#layersListContent {{ background: transparent; border: none; }}
+QScrollArea#exportSheetPicker, QWidget#exportSheetPickerContent {{ background: transparent; border: none; }}
 
 QFrame[role="layerRow"] {{
     background-color: transparent; border: 1px solid transparent; border-radius: 7px;

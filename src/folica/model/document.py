@@ -14,14 +14,19 @@ Id = str
 DashStyle = Literal["solid", "dash", "dot"]
 ScriptStyle = Literal["normal", "super", "sub"]
 TextAlign = Literal["left", "center", "right"]
-BoxKind = Literal["rect", "ellipse"]
+BoxKind = Literal["rect", "ellipse", "polygon"]
+HeadShape = Literal["triangle", "stealth", "arrow", "diamond", "oval"]  # PowerPoint の矢じりの名前
+HeadSize = Literal["s", "m", "l"]
 PageKind = Literal["paper", "slide"]
 LengthUnit = Literal["nm", "µm", "mm"]
 
 DASH_STYLES: tuple[DashStyle, ...] = ("solid", "dash", "dot")
 SCRIPT_STYLES: tuple[ScriptStyle, ...] = ("normal", "super", "sub")
 TEXT_ALIGNS: tuple[TextAlign, ...] = ("left", "center", "right")
-BOX_KINDS: tuple[BoxKind, ...] = ("rect", "ellipse")
+BOX_KINDS: tuple[BoxKind, ...] = ("rect", "ellipse", "polygon")
+HEAD_SHAPES: tuple[HeadShape, ...] = ("triangle", "stealth", "arrow", "diamond", "oval")
+HEAD_SIZES: tuple[HeadSize, ...] = ("s", "m", "l")
+MIN_SIDES, MAX_SIDES = 3, 12
 PAGE_KINDS: tuple[PageKind, ...] = ("paper", "slide")
 LENGTH_UNITS: tuple[LengthUnit, ...] = ("nm", "µm", "mm")
 
@@ -40,6 +45,14 @@ class Stroke:
     color: str
     width_pt: float
     dash: DashStyle = "solid"
+
+
+@dataclass(frozen=True)
+class Head:
+    """矢じり。付けるかどうかは、要素の head_start・head_end。"""
+
+    shape: HeadShape = "triangle"
+    size: HeadSize = "m"
 
 
 @dataclass(frozen=True)
@@ -101,6 +114,9 @@ class Box(Item):
     stroke: Stroke | None = None
     text: RichText | None = None
     keep_ratio: bool = False
+    opacity: float = 1.0  # 塗りの濃さ。線と中の文字には効かない
+    corners: tuple[float, float, float, float] | None = None  # 左上・右上・右下・左下の丸み。違うときだけ
+    sides: int = 6  # 多角形の角の数
 
 
 @dataclass(frozen=True)
@@ -114,6 +130,8 @@ class Arrow(Item):
     stroke: Stroke = Stroke(color="#333333", width_pt=1.2)
     head_start: bool = False
     head_end: bool = True
+    start_head: Head = Head()
+    end_head: Head = Head()
 
 
 @dataclass(frozen=True)
@@ -122,6 +140,11 @@ class Curve(Item):
     closed: bool = False
     fill: str | None = None
     stroke: Stroke = Stroke(color="#1F77B4", width_pt=1.5)
+    opacity: float = 1.0
+    head_start: bool = False  # 閉じた曲線では出さない
+    head_end: bool = False
+    start_head: Head = Head()
+    end_head: Head = Head()
 
 
 @dataclass(frozen=True)
@@ -303,6 +326,20 @@ def _validate_picture(item: Picture, label: str) -> None:
         _require_color(item.bar.color, f"{label}のスケールバーの色")
 
 
+def _validate_opacity(value: float, label: str) -> None:
+    _require_non_negative(value, f"{label}の塗りの濃さ")
+    if value > 1.0:
+        raise ValueError(f"{label}の塗りの濃さは 1 までです。")
+
+
+def _validate_heads(item: Arrow | Curve, label: str) -> None:
+    if not isinstance(item.head_start, bool) or not isinstance(item.head_end, bool):
+        raise ValueError(f"{label}の矢じりの指定が不正です。")
+    for head in (item.start_head, item.end_head):
+        if not isinstance(head, Head) or head.shape not in HEAD_SHAPES or head.size not in HEAD_SIZES:
+            raise ValueError(f"{label}の矢じりの形が不正です。")
+
+
 def _validate_item(
     item: Item,
     label: str,
@@ -355,14 +392,21 @@ def _validate_item(
             _validate_rich_text(item.text, label)
         if not isinstance(item.keep_ratio, bool):
             raise ValueError(f"{label}の縦横比の指定が不正です。")
+        _validate_opacity(item.opacity, label)
+        if item.corners is not None:
+            if not isinstance(item.corners, tuple) or len(item.corners) != 4:
+                raise ValueError(f"{label}の角の丸みは 4 つ必要です。")
+            for corner in item.corners:
+                _require_non_negative(corner, f"{label}の角の丸み")
+        if not isinstance(item.sides, int) or isinstance(item.sides, bool) or not MIN_SIDES <= item.sides <= MAX_SIDES:
+            raise ValueError(f"{label}の角の数は {MIN_SIDES}〜{MAX_SIDES} にしてください。")
     elif isinstance(item, Arrow):
         _require_finite(item.x1, f"{label}の始点の横位置")
         _require_finite(item.y1, f"{label}の始点の縦位置")
         _require_finite(item.x2, f"{label}の終点の横位置")
         _require_finite(item.y2, f"{label}の終点の縦位置")
         _validate_stroke(item.stroke, label)
-        if not isinstance(item.head_start, bool) or not isinstance(item.head_end, bool):
-            raise ValueError(f"{label}の矢じりの指定が不正です。")
+        _validate_heads(item, label)
         for ref_name, ref_id in (("始点", item.from_id), ("終点", item.to_id)):
             if ref_id is not None:
                 if ref_id == item.id:
@@ -382,6 +426,8 @@ def _validate_item(
         if item.fill is not None:
             _require_color(item.fill, f"{label}の塗りの色")
         _validate_stroke(item.stroke, label)
+        _validate_opacity(item.opacity, label)
+        _validate_heads(item, label)
     else:
         raise ValueError(f"{label}は対応していない種類の要素です。")
 

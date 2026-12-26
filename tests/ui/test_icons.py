@@ -1,4 +1,4 @@
-"""icons.py の全 36 種 SVG 読み込み・高 DPI 描画・不正入力防御を検証する。"""
+"""icons.py の全部の SVG 読み込み・高 DPI 描画・不正入力防御を検証する。"""
 
 from __future__ import annotations
 
@@ -32,6 +32,7 @@ CUSTOM_ICONS = (
     "arrow",
     "rect",
     "circle",
+    "polygon",
     "curve",
     "photo",
     "crop",
@@ -83,9 +84,9 @@ def _has_color_tinted_pixels(pixmap, target_hex: str) -> bool:
 
 def test_available_icons_contains_all() -> None:
     assert len(TABLER_ICONS) == 13
-    assert len(CUSTOM_ICONS) == 26
+    assert len(CUSTOM_ICONS) == 27
     actual = available_icons()
-    assert len(actual) == 39
+    assert len(actual) == 40
     assert tuple(actual) == EXPECTED_ICONS
 
 

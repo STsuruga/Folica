@@ -43,7 +43,8 @@ def scaled(
             text = changed.text
             if looks and text is not None:
                 text = replace(text, size_pt=text.size_pt * factor)
-            return replace(changed, radius=changed.radius * factor, stroke=line(changed.stroke), text=text)
+            corners = None if changed.corners is None else tuple(c * factor for c in changed.corners)
+            return replace(changed, radius=changed.radius * factor, corners=corners, stroke=line(changed.stroke), text=text)
         if looks and isinstance(changed, Picture) and isinstance(changed.bar, ScaleBar):
             return replace(changed, bar=replace(changed.bar, font_pt=changed.bar.font_pt * factor))
         return changed

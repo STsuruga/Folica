@@ -12,13 +12,13 @@ from PySide6.QtGui import QPainter, QPainterPath
 from PySide6.QtSvg import QSvgGenerator
 from PySide6.QtWidgets import QStyleOptionGraphicsItem
 
-from folica.model.document import Graph, Id, Item, Page, Text
+from folica.model.document import Document, Graph, Id, Item, Page, Text
 from folica.model.geometry import PT_TO_MM
 from folica.model.image_data import ImageError
 from folica.ui.canvas.items import DASHES, create_item_graphics
 from folica.ui.canvas.text_layout import measure_text_size_mm
 
-from .files import ExportError, check_target, save_checked
+from .files import ExportError, PreparedFile, check_target, label_for_sheet, save_all_checked, with_sheet_label
 
 _SVG, _XLINK = "http://www.w3.org/2000/svg", "http://www.w3.org/1999/xlink"
 _HREFS = ("href", f"{{{_XLINK}}}href")
@@ -39,12 +39,50 @@ class _ShapePainter(QPainter):
         self.fillPath(path, self.pen().color())
 
 
+def prepare_page_svg(
+    page: Page,
+    graph_svgs: Mapping[Id, bytes],
+    target: Path,
+    *,
+    as_shapes: bool = False,
+    sheet: str = "",
+) -> PreparedFile:
+    dest = Path(target)
+    check_target(dest)
+    try:
+        data = build_page_svg(page, graph_svgs, as_shapes=as_shapes)
+    except ExportError as exc:
+        raise with_sheet_label(exc, sheet) from exc
+    return PreparedFile(dest, data, lambda path, p=page: _verify(path, p), "SVG")
+
+
 def write_page_svg(page: Page, graph_svgs: Mapping[Id, bytes], target: Path, *, as_shapes: bool = False) -> None:
     """graph_svgs は、隠していないグラフの item.id ごとの SVG。as_shapes なら文字を形にする(グラフの SVG も形にしたものを渡す)。"""
-    target = Path(target)
-    check_target(target)
-    data = build_page_svg(page, graph_svgs, as_shapes=as_shapes)
-    save_checked(target, data, lambda path: _verify(path, page), "SVG")
+    save_all_checked((prepare_page_svg(page, graph_svgs, target, as_shapes=as_shapes),))
+
+
+def write_pages_svg(
+    pages: Sequence[Page],
+    graph_svgs: Mapping[Id, bytes],
+    targets: Sequence[Path],
+    *,
+    as_shapes: bool = False,
+    doc: Document | None = None,
+) -> None:
+    """全部のシートの SVG を先に作ってから置く。どれか 1 枚でも作れなければ 1 つも書かない。"""
+    if not pages or len(pages) != len(targets):
+        raise ExportError("書き出すシートと保存先の数が合いません。")
+    prepared = [
+        prepare_page_svg(
+            page,
+            graph_svgs,
+            target,
+            as_shapes=as_shapes,
+            sheet=label_for_sheet(doc, page) if doc is not None or len(pages) > 1 else "",
+        )
+        for page, target in zip(pages, targets, strict=True)
+    ]
+    save_all_checked(prepared)
 
 
 def build_page_svg(page: Page, graph_svgs: Mapping[Id, bytes], *, as_shapes: bool = False) -> bytes:
