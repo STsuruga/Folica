@@ -192,6 +192,7 @@ QLabel#pageSizeHint, QLabel#alignHint, QLabel[role="status"] {{
 QLabel#alignBasisLabel {{
     background-color: {p.surface2}; color: {p.text}; border-radius: 7px; padding: 3px 9px; font-size: 8.5pt;
 }}
+QPlainTextEdit {{ background-color: {p.surface2}; color: {p.text}; border: 1px solid {p.border}; border-radius: 6px; }}
 QCheckBox {{ background: transparent; color: {p.sub}; font-size: 8.5pt; spacing: 5px; }}
 QCheckBox::indicator {{ width: 13px; height: 13px; border: 1px solid {p.strong}; border-radius: 4px; background: {p.surface}; }}
 QCheckBox::indicator:checked {{ background: {p.accent}; border-color: {p.accent}; image: url("{check_icon}"); }}

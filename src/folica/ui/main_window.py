@@ -38,6 +38,7 @@ from .inspector import InspectorPanel
 from .inspector_controller import InspectorController
 from .layers_controller import LayersController
 from .page_tabs import AddPageDialog, PageTabBar
+from .powerpoint_controller import PowerPointController
 from .shortcuts import handle_key
 from .text_bar_controller import TextBarController
 from .theme import ThemeName, ThemePalette, apply_theme, build_stylesheet, get_palette
@@ -84,6 +85,7 @@ class MainWindow(_W.QMainWindow):
         for w, st in ((self.tool_rail, 0), (self._build_center_area(), 1), (self.inspector, 0)):
             body_lay.addWidget(w, stretch=st)
         self.export_controller = ExportController(self)
+        self.powerpoint = PowerPointController(self)
         self.header = self._build_header()
         for w, st in ((self.header, 0), (body, 1), (self._build_status_bar(), 0)):
             root_lay.addWidget(w, stretch=st)
@@ -165,7 +167,9 @@ class MainWindow(_W.QMainWindow):
         header.redo_clicked.connect(self.redo)
         header.save_clicked.connect(self.save_file)
         header.export_clicked.connect(self.export_controller.export_current_page)
-        header.feature_clicked.connect(self.show_not_implemented)
+        header.copy_clicked.connect(self.powerpoint.copy)
+        header.copy_way_clicked.connect(self.powerpoint.copy_choosing_way)
+        header.swap_clicked.connect(self.powerpoint.swap)
         return header
 
     def _build_center_area(self) -> _W.QFrame:
@@ -291,6 +295,7 @@ class MainWindow(_W.QMainWindow):
         is_new: bool = False,
     ) -> None:
         self.export_controller.cancel()
+        self.powerpoint.cancel()
         self.canvas_view.clear_selection()
         self.history.reset(doc, mark_saved=True)
         self.current_file, self._current_page_id = path, doc.pages[0].id
@@ -469,6 +474,7 @@ class MainWindow(_W.QMainWindow):
     def closeEvent(self, event: QCloseEvent) -> None:
         if self.confirm_discard_or_save():
             self.export_controller.close()
+            self.powerpoint.close()
             self.graph_controller.shutdown()
             self._graph_renderer.close()
             self.graph_edit.close()
