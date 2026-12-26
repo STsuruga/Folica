@@ -422,7 +422,7 @@ def test_lock_blocks_all_editing_allows_duplicate_unlocked_and_always_unlockable
     window.set_active_tool("select")
     view.set_selected_ids(("tl",))
     QTest.mouseDClick(view.viewport(), Qt.MouseButton.LeftButton, pos=_vp_point(window, 24.0, 78.0))
-    QTest.keyClicks(view, "xyz")
+    QTest.keyClicks(view, "xzq")
     assert not view.is_editing_text
     assert window.document == doc0
 

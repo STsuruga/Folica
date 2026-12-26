@@ -20,13 +20,13 @@ from folica.model.geometry import (
     curve_bounds,
     curve_nearest_point,
     curve_segments,
+    heads_for,
     item_bounds,
 )
 from folica.model.outline import (
     HeadDrawing,
     Point,
     corner_radii,
-    head_drawing,
     path_length,
     point_at,
     polygon_points,
@@ -126,16 +126,6 @@ def _draw_head(painter: QPainter, drawing: HeadDrawing, tip: Point, ux: float, u
         return
     shape = QPolygonF([QPointF(tip[0] + x * ux - y * uy, tip[1] + x * uy + y * ux) for x, y in drawing.points])
     painter.drawPolygon(shape) if drawing.filled else painter.drawPolyline(shape)
-
-
-def heads_for(item: Arrow | Curve, length: float) -> tuple[HeadDrawing | None, HeadDrawing | None]:
-    """始まりと終わりの矢じり。付けない側は None。両方あるときは、短い線でも重ならないように半分ずつ使う。"""
-    if isinstance(item, Curve) and item.closed:
-        return None, None
-    room = length * 0.48 if item.head_start and item.head_end else length
-    wide = item.stroke.width_pt * PT_TO_MM
-    return (head_drawing(item.start_head, wide, room) if item.head_start else None,
-            head_drawing(item.end_head, wide, room) if item.head_end else None)
 
 
 def _draw_arrow(painter: QPainter, item: Arrow, items_by_id: Mapping[Id, Item]) -> None:

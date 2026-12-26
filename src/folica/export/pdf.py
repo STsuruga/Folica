@@ -12,13 +12,13 @@ from PySide6.QtCore import QBuffer, QIODevice, QMarginsF, QRectF, QSizeF
 from PySide6.QtGui import QImage, QPageLayout, QPageSize, QPainter, QPdfWriter
 from PySide6.QtWidgets import QStyleOptionGraphicsItem
 
-from folica.model.document import MAX_PAGE_SIZE_MM, Arrow, Box, Curve, Graph, Id, Item, Page, Picture, Text
+from folica.model.document import MAX_PAGE_SIZE_MM, Arrow, Box, Curve, Document, Graph, Id, Item, Page, Picture, Text
 from folica.model.geometry import PT_TO_MM
 from folica.model.image_data import ImageError
 from folica.ui.canvas.items import create_item_graphics
 from folica.ui.canvas.text_layout import measure_text_size_mm
 
-from .files import ExportError, check_target, save_checked
+from .files import ExportError, check_target, label_for_sheet, save_checked, with_sheet_label
 
 _MM_TO_PT = 72.0 / 25.4
 _QT_PDF_DPI = 1200
@@ -157,34 +157,31 @@ def _merge_graph_page(out_page: PageObject, graph_page: PageObject, item: Graph,
     out_page.merge_transformed_page(graph_page, Transformation().translate(tx, ty))
 
 
-def _verify_written_pdf(path: Path, expected_w_mm: float, expected_h_mm: float) -> None:
+def _verify_written_pages_pdf(path: Path, expected_sizes_mm: Sequence[tuple[float, float]]) -> None:
     try:
         with path.open("rb") as fh:
             reader = PdfReader(fh)
-            if len(reader.pages) != 1:
+            if len(reader.pages) != len(expected_sizes_mm):
                 raise ExportError("書き出した PDF のページ数が合いませんでした。もう一度書き出してください。")
-            box = reader.pages[0].mediabox
-            actual_w_mm = float(box.width) * PT_TO_MM
-            actual_h_mm = float(box.height) * PT_TO_MM
+            actual_sizes = [
+                (float(p.mediabox.width) * PT_TO_MM, float(p.mediabox.height) * PT_TO_MM)
+                for p in reader.pages
+            ]
     except ExportError:
         raise
     except Exception as exc:
         raise ExportError("書き出した PDF を確認できませんでした。もう一度書き出してください。") from exc
 
-    if abs(actual_w_mm - expected_w_mm) > _PAGE_SIZE_TOLERANCE_MM or abs(actual_h_mm - expected_h_mm) > _PAGE_SIZE_TOLERANCE_MM:
-        raise ExportError("書き出した PDF の大きさがシートと合いませんでした。もう一度書き出してください。")
+    for (actual_w, actual_h), (exp_w, exp_h) in zip(actual_sizes, expected_sizes_mm, strict=True):
+        if abs(actual_w - exp_w) > _PAGE_SIZE_TOLERANCE_MM or abs(actual_h - exp_h) > _PAGE_SIZE_TOLERANCE_MM:
+            raise ExportError("書き出した PDF の大きさがシートと合いませんでした。もう一度書き出してください。")
 
 
-def write_page_pdf(page: Page, graph_pdfs: Mapping[Id, bytes], target: Path) -> None:
-    """page を target に書く。graph_pdfs は、隠していないグラフの item.id ごとの PDF。足りない・大きさが違う・書けないなら ExportError。"""
-    dest = Path(target)
-    check_target(dest)
-    data = build_page_pdf(page, graph_pdfs)
-    save_checked(dest, data, lambda path: _verify_written_pdf(path, page.width, page.height), "PDF")
+def _verify_written_pdf(path: Path, expected_w_mm: float, expected_h_mm: float) -> None:
+    _verify_written_pages_pdf(path, ((expected_w_mm, expected_h_mm),))
 
 
-def build_page_pdf(page: Page, graph_pdfs: Mapping[Id, bytes]) -> bytes:
-    """write_page_pdf の中身。画素で書き出すときの元にもなる。"""
+def _append_page_pdf(writer: PdfWriter, page: Page, graph_pdfs: Mapping[Id, bytes]) -> None:
     _validate_page(page)
     visible = [item for item in page.items if not item.hidden]
     loaded_graphs: dict[Id, PageObject] = {}
@@ -196,7 +193,6 @@ def build_page_pdf(page: Page, graph_pdfs: Mapping[Id, bytes]) -> bytes:
 
     page_w_pt = page.width * _MM_TO_PT
     page_h_pt = page.height * _MM_TO_PT
-    writer = PdfWriter()
     out_page = writer.add_blank_page(width=page_w_pt, height=page_h_pt)
 
     batch: list[Item] = []
@@ -211,6 +207,59 @@ def build_page_pdf(page: Page, graph_pdfs: Mapping[Id, bytes]) -> bytes:
     if batch:
         _merge_layer_at_top_left(out_page, _render_items_layer_pdf(page, batch), page_h_pt)
 
+
+def write_page_pdf(page: Page, graph_pdfs: Mapping[Id, bytes], target: Path) -> None:
+    """page を target に書く。graph_pdfs は、隠していないグラフの item.id ごとの PDF。足りない・大きさが違う・書けないなら ExportError。"""
+    dest = Path(target)
+    check_target(dest)
+    data = build_page_pdf(page, graph_pdfs)
+    save_checked(dest, data, lambda path: _verify_written_pdf(path, page.width, page.height), "PDF")
+
+
+def write_pages_pdf(
+    pages: Sequence[Page],
+    graph_pdfs: Mapping[Id, bytes],
+    target: Path,
+    *,
+    doc: Document | None = None,
+) -> None:
+    """複数のシートを、シートの順で 1 つの PDF に書く。どれか 1 枚でも作れなければ書かない。"""
+    if not pages:
+        raise ExportError("書き出すシートがありません。")
+    dest = Path(target)
+    check_target(dest)
+    data = build_pages_pdf(pages, graph_pdfs, doc=doc)
+    expected = tuple((p.width, p.height) for p in pages)
+    save_checked(dest, data, lambda path: _verify_written_pages_pdf(path, expected), "PDF")
+
+
+def build_page_pdf(page: Page, graph_pdfs: Mapping[Id, bytes]) -> bytes:
+    """write_page_pdf の中身。画素で書き出すときの元にもなる。"""
+    writer = PdfWriter()
+    _append_page_pdf(writer, page, graph_pdfs)
+    writer.add_metadata({"/Creator": "Folica", "/Producer": "Folica"})
+    writer.compress_identical_objects()
+
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+def build_pages_pdf(
+    pages: Sequence[Page],
+    graph_pdfs: Mapping[Id, bytes],
+    *,
+    doc: Document | None = None,
+) -> bytes:
+    if not pages:
+        raise ExportError("書き出すシートがありません。")
+    writer = PdfWriter()
+    for page in pages:
+        label = label_for_sheet(doc, page) if doc is not None or len(pages) > 1 else ""
+        try:
+            _append_page_pdf(writer, page, graph_pdfs)
+        except ExportError as exc:
+            raise with_sheet_label(exc, label) from exc
     writer.add_metadata({"/Creator": "Folica", "/Producer": "Folica"})
     writer.compress_identical_objects()
 
