@@ -275,3 +275,152 @@ def test_a_failed_pdf_is_quiet_and_does_not_stop_the_rest(case, order) -> None:
     c.renderer.request(_ask("ok", "good"))
     c.wait(2)
     assert not c.failed and c.done[-1] == ("good", b"PNG ok")
+
+
+@pytest.mark.parametrize(("order", "words"), [
+    ("error:plugin_missing", "プラグイン"),
+    ("error:render_failed", "描けませんでした"),
+    ("big", "もう少し大きく"),
+    ("no-image", "PDF を読めませんでした"),
+])
+def test_pdf_failed_on_worker_error_wrong_size_and_missing_output(case, order, words) -> None:
+    c = case()
+    pdf_done: list[tuple[str, bytes]] = []
+    pdf_failed: list[tuple[str, str]] = []
+    c.renderer.pdf_ready.connect(lambda r, data: pdf_done.append((r.item_id, data)))
+    c.renderer.pdf_failed.connect(lambda r, why: pdf_failed.append((r.item_id, why)))
+
+    c.renderer.request_pdf(_ask(order, "bad"))
+    c.renderer.request_pdf(_ask("ok", "good"))
+    c.until(lambda: len(pdf_failed) >= 1 and len(pdf_done) >= 1)
+    assert [i for i, _ in pdf_failed] == ["bad"] and words in pdf_failed[0][1]
+    assert pdf_done == [("good", b"PNG ok")] and not c.failed and c.files() == []
+
+
+def test_pdf_failed_on_crash_and_next_pdf_succeeds(case) -> None:
+    c = case()
+    pdf_done: list[tuple[str, bytes]] = []
+    pdf_failed: list[tuple[str, str]] = []
+    c.renderer.pdf_ready.connect(lambda r, data: pdf_done.append((r.item_id, data)))
+    c.renderer.pdf_failed.connect(lambda r, why: pdf_failed.append((r.item_id, why)))
+
+    c.renderer.request_pdf(_ask("crash", "bad"))
+    c.renderer.request_pdf(_ask("ok", "good"))
+    c.until(lambda: len(pdf_failed) >= 1 and len(pdf_done) >= 1)
+    assert pdf_failed == [("bad", worker_process.STOPPED)]
+    assert pdf_done == [("good", b"PNG ok")] and not c.failed
+
+
+def test_pdf_failed_on_timeout(case) -> None:
+    c = case(job_timeout_ms=1500)
+    pdf_done: list[tuple[str, bytes]] = []
+    pdf_failed: list[tuple[str, str]] = []
+    c.renderer.pdf_ready.connect(lambda r, data: pdf_done.append((r.item_id, data)))
+    c.renderer.pdf_failed.connect(lambda r, why: pdf_failed.append((r.item_id, why)))
+
+    c.renderer.request_pdf(_ask("hang", "bad"))
+    c.renderer.request_pdf(_ask("ok", "good"))
+    c.until(lambda: len(pdf_failed) >= 1 and len(pdf_done) >= 1)
+    assert pdf_failed == [("bad", graphica.TOO_SLOW)]
+    assert pdf_done == [("good", b"PNG ok")] and not c.failed
+
+
+def test_pdf_failed_when_graphica_unavailable_without_screen_notice(case) -> None:
+    c = case()
+    pdf_done: list[tuple[str, bytes]] = []
+    pdf_failed: list[tuple[str, str]] = []
+    told: list[str] = []
+    c.renderer.pdf_ready.connect(lambda r, data: pdf_done.append((r.item_id, data)))
+    c.renderer.pdf_failed.connect(lambda r, why: pdf_failed.append((r.item_id, why)))
+    c.renderer.unavailable.connect(told.append)
+    good = c.renderer._find
+
+    def missing():
+        raise GraphicaUnavailable("ありません")
+
+    c.renderer._find = missing
+    c.renderer.request_pdf(_ask("ok", "a"))
+    c.renderer.request_pdf(_ask("ok", "b"))
+    c.until(lambda: len(pdf_failed) == 2)
+    assert pdf_failed == [("a", "ありません"), ("b", "ありません")]
+    assert not c.failed and not told
+
+    c.renderer._find = good
+    c.renderer.request_pdf(_ask("ok", "c"))
+    c.until(lambda: len(pdf_done) == 1)
+    assert pdf_done == [("c", b"PNG ok")]
+
+
+def test_pdf_failed_when_worker_incompatible_or_font_unsupported(case) -> None:
+    old_case = case("old", start_timeout_ms=2500)
+    old_failed: list[tuple[str, str]] = []
+    old_case.renderer.pdf_failed.connect(lambda r, why: old_failed.append((r.item_id, why)))
+    old_case.renderer.request_pdf(_ask("ok", "a"))
+    old_case.until(lambda: len(old_failed) == 1)
+    assert old_failed == [("a", worker_process.GRAPHICA_OLD)] and not old_case.failed
+
+    font_case = case("ok")
+    font_failed: list[tuple[str, str]] = []
+    font_case.renderer.pdf_failed.connect(lambda r, why: font_failed.append((r.item_id, why)))
+    font_case.renderer.request_pdf(_ask("ok", "a", font_pt=8.0))
+    font_case.until(lambda: len(font_failed) == 1)
+    assert font_failed == [("a", graphica.NO_FONT)] and not font_case.failed
+
+
+def test_pdf_failed_when_replaced_or_interrupted_by_png(case) -> None:
+    c = case()
+    pdf_done: list[tuple[str, str]] = []
+    pdf_failed: list[tuple[str, str, str]] = []
+    c.renderer.pdf_ready.connect(lambda r, data: pdf_done.append((r.item_id, data.decode())))
+    c.renderer.pdf_failed.connect(lambda r, why: pdf_failed.append((r.item_id, r.project.data.decode(), why)))
+
+    # 待機中の PDF が新しい PDF に替わると、古い方に pdf_failed が送られる
+    c.renderer.request_pdf(_ask("old", "a"))
+    c.renderer.request_pdf(_ask("new", "a"))
+    c.renderer.request_pdf(_ask("new", "a"))  # 同じ頼みの重複は失敗にしない
+    assert pdf_failed == [("a", "old", graphica.PDF_REPLACED)]
+    c.until(lambda: ("a", "PNG new") in pdf_done)
+
+    # 実行中の PDF が新しい PDF に替わると、古い方にすぐ pdf_failed が送られる
+    c.renderer.request_pdf(_ask("slow", "b"))
+    c.until(lambda: any("job slow " in line for line in c.lines()))
+    c.renderer.request_pdf(_ask("after", "b"))
+    assert ("b", "slow", graphica.PDF_REPLACED) in pdf_failed
+    c.until(lambda: ("b", "PNG after") in pdf_done)
+    assert ("b", "PNG slow") not in pdf_done
+
+    # 実行中の PDF に同じ要素の PNG が割り込むと、PDF にすぐ pdf_failed が送られる
+    c.renderer.request_pdf(_ask("slow", "c"))
+    c.until(lambda: sum(1 for line in c.lines() if "job slow " in line) >= 2)
+    c.renderer.request(_ask("png_cut", "c"))
+    assert ("c", "slow", graphica.PDF_REPLACED) in pdf_failed
+    c.wait(1)
+    assert c.done == [("c", b"PNG png_cut")] and ("c", "PNG slow") not in pdf_done
+
+
+def test_pdf_requested_while_png_is_waiting_still_completes(case) -> None:
+    c = case()
+    pdf_done: list[tuple[str, bytes]] = []
+    pdf_failed: list[tuple[str, str]] = []
+    c.renderer.pdf_ready.connect(lambda r, data: pdf_done.append((r.item_id, data)))
+    c.renderer.pdf_failed.connect(lambda r, why: pdf_failed.append((r.item_id, why)))
+
+    req = _ask("ok", "a")
+    c.renderer.request(req)
+    c.renderer.request_pdf(req)
+    c.wait(1)
+    c.until(lambda: len(pdf_done) == 1)
+    assert c.done == [("a", b"PNG ok")] and pdf_done == [("a", b"PNG ok")] and not pdf_failed
+
+
+def test_asking_the_same_picture_again_keeps_the_waiting_pdf(case) -> None:
+    c = case()
+    pdfs: list[bytes] = []
+    lost: list[str] = []
+    c.renderer.pdf_ready.connect(lambda _r, data: pdfs.append(data))
+    c.renderer.pdf_failed.connect(lambda _r, reason: lost.append(reason))
+    c.renderer.request_pdf(_ask("one", "a"))
+    c.renderer.request(_ask("one", "a"))
+    c.wait(1)
+    c.until(lambda: pdfs)
+    assert pdfs == [b"PNG one"] and not lost

@@ -210,7 +210,6 @@ def test_inspector_tabs_switch_by_click(qapp) -> None:
 @pytest.mark.parametrize(
     "selector",
     [
-        ("push", "exportButton"),
         ("push", "copyPptButton"),
         ("push", "swapButton"),
         ("tool_text", "画像"),

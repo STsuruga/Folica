@@ -29,6 +29,7 @@ from .arrange_controller import ArrangeController
 from .backup_controller import BackupController
 from .canvas import PageCanvasView
 from .clipboard_controller import ClipboardController
+from .export_controller import ExportController
 from .graph_controller import GraphController
 from .graph_drop import GraphDropHandler
 from .graph_edit_controller import GraphEditController
@@ -82,6 +83,7 @@ class MainWindow(_W.QMainWindow):
         self._inspector_stack = self.inspector.stack
         for w, st in ((self.tool_rail, 0), (self._build_center_area(), 1), (self.inspector, 0)):
             body_lay.addWidget(w, stretch=st)
+        self.export_controller = ExportController(self)
         self.header = self._build_header()
         for w, st in ((self.header, 0), (body, 1), (self._build_status_bar(), 0)):
             root_lay.addWidget(w, stretch=st)
@@ -162,6 +164,7 @@ class MainWindow(_W.QMainWindow):
         header.undo_clicked.connect(self.undo)
         header.redo_clicked.connect(self.redo)
         header.save_clicked.connect(self.save_file)
+        header.export_clicked.connect(self.export_controller.export_current_page)
         header.feature_clicked.connect(self.show_not_implemented)
         return header
 
@@ -287,6 +290,7 @@ class MainWindow(_W.QMainWindow):
         *,
         is_new: bool = False,
     ) -> None:
+        self.export_controller.cancel()
         self.canvas_view.clear_selection()
         self.history.reset(doc, mark_saved=True)
         self.current_file, self._current_page_id = path, doc.pages[0].id
@@ -464,6 +468,7 @@ class MainWindow(_W.QMainWindow):
 
     def closeEvent(self, event: QCloseEvent) -> None:
         if self.confirm_discard_or_save():
+            self.export_controller.close()
             self.graph_controller.shutdown()
             self._graph_renderer.close()
             self.graph_edit.close()

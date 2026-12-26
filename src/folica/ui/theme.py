@@ -280,6 +280,11 @@ QFrame[role="layerRow"][selected="true"] QToolButton[role="layerIcon"]:hover {{ 
 
 QDialog {{ background-color: {p.surface}; color: {p.text}; }}
 QRadioButton {{ background: transparent; color: {p.text}; font-size: 9.5pt; spacing: 6px; }}
+QRadioButton::indicator {{ width: 14px; height: 14px; border: 1px solid {p.strong}; border-radius: 8px; background: {p.surface}; }}
+QRadioButton::indicator:checked {{ width: 6px; height: 6px; border: 5px solid {p.accent}; }}
+QRadioButton::indicator:focus {{ border-color: {p.accent}; }}
+QRadioButton::indicator:disabled {{ border-color: {p.border}; background: transparent; }}
+QRadioButton:disabled {{ color: {p.muted}; }}
 
 QPushButton#themeToggleButton {{
     background-color: transparent; color: {p.sub};
