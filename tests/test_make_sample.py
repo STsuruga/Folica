@@ -27,6 +27,7 @@ def test_make_sample_document_contents_determinism_and_roundtrip(tmp_path: Path)
     doc2 = mod.build_sample_document()
     assert doc1 == doc2
     validate_document(doc1)
+    graphs = [path.read_bytes() for path in (ROOT / "samples" / "graphs").glob("*.gra")]
 
     # 論文用(180×100 mm)とスライド用の 2 ページ
     assert len(doc1.pages) == 2
@@ -69,7 +70,7 @@ def test_make_sample_document_contents_determinism_and_roundtrip(tmp_path: Path)
     # グラフ中身は作り物の短いバイト列、PC のパスは含まない
     assert doc1.projects
     for proj in doc1.projects.values():
-        assert proj.data.startswith(b"Folica sample")
+        assert proj.data in graphs, "計算で作ったグラフだけを使う"
     script_text = SCRIPT_PATH.read_text(encoding="utf-8")
     assert "C:\\" not in script_text and "D:\\" not in script_text and "Users" not in script_text
 
