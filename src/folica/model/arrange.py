@@ -52,7 +52,7 @@ def _find_page_index(doc: Document, page_id: Id) -> int:
     for idx, page in enumerate(doc.pages):
         if page.id == page_id:
             return idx
-    raise KeyError(f"ページ ID「{page_id}」が見つかりません。")
+    raise KeyError(f"シート ID「{page_id}」が見つかりません。")
 
 
 def _shift_item(item: Item, dx: float, dy: float) -> Item:

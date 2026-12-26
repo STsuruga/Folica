@@ -10,6 +10,7 @@ from uuid import uuid4
 from folica.model.document import Document, Graph, Id, Item, Page, Picture, Project
 from folica.model.image_data import bare_png, make_image_file, shown_image
 from folica.model.renders import KeptRender, render_key
+from folica.model.sheets import sheet_label
 
 
 @dataclass(frozen=True)
@@ -56,7 +57,7 @@ def without_data(
         picture = pictures.get(graph.id)
         if picture is None:
             if not graph.hidden:
-                raise PictureMissing(page.name, graph.name)
+                raise PictureMissing(sheet_label(doc, page), graph.name)
             empty.append(graph.name)
         else:
             if keep_lines and picture.pdf is None:

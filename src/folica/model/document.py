@@ -171,6 +171,7 @@ class Page:
     height: float
     kind: PageKind = "paper"
     items: tuple[Item, ...] = ()
+    tab: Id | None = None  # 同じタブのシートで等しい番号。None は、自分の id がタブの番号
 
 
 @dataclass(frozen=True)
@@ -189,6 +190,11 @@ class Document:
     def __post_init__(self) -> None:
         # 呼び出し元の dict が後で書き換えられても Document が変わらないよう複製して不変化する。
         object.__setattr__(self, "projects", MappingProxyType(dict(self.projects)))
+
+
+def sheet_tab(page: Page) -> Id:
+    """このシートのあるタブの番号。"""
+    return page.tab or page.id
 
 
 def default_document() -> Document:
@@ -362,7 +368,7 @@ def _validate_item(
                 if ref_id == item.id:
                     raise ValueError(f"{label}の{ref_name}が自分自身につながっています。")
                 if ref_id not in page_item_ids:
-                    raise ValueError(f"{label}の{ref_name}がつながる相手が同じページ内に見つかりません。")
+                    raise ValueError(f"{label}の{ref_name}がつながる相手が同じシート内に見つかりません。")
     elif isinstance(item, Curve):
         if not isinstance(item.points, tuple) or len(item.points) < 2:
             raise ValueError(f"{label}は 2 点以上の点が必要です。")
@@ -385,7 +391,7 @@ def validate_document(doc: Document) -> None:
     if not isinstance(doc, Document):
         raise ValueError("文書データが不正です。")
     if not isinstance(doc.pages, tuple) or len(doc.pages) == 0:
-        raise ValueError("ページが 1 枚もありません。ページを 1 枚以上用意してください。")
+        raise ValueError("シートが 1 枚もありません。シートを 1 枚以上用意してください。")
 
     seen_project_ids: set[Id] = set()
     for key, project in doc.projects.items():
@@ -406,19 +412,21 @@ def validate_document(doc: Document) -> None:
         seen_project_ids.add(project.id)
 
     seen_page_ids: set[Id] = set()
+    first_sheets: dict[Id, Page] = {}
+    last_tab: Id | None = None
     seen_item_ids: set[Id] = set()
     for page_idx, page in enumerate(doc.pages):
         if not isinstance(page, Page):
-            raise ValueError(f"{page_idx + 1} 枚目のページデータが不正です。")
+            raise ValueError(f"{page_idx + 1} 枚目のシートデータが不正です。")
         if not isinstance(page.id, str) or not page.id:
-            raise ValueError(f"{page_idx + 1} 枚目のページ ID が空です。")
+            raise ValueError(f"{page_idx + 1} 枚目のシート ID が空です。")
         if page.id in seen_page_ids:
-            raise ValueError(f"ページ ID「{page.id}」が重複しています。")
+            raise ValueError(f"シート ID「{page.id}」が重複しています。")
         seen_page_ids.add(page.id)
 
-        page_label = f"ページ「{page.name}」"
+        page_label = f"シート「{page.name}」"
         if not isinstance(page.name, str):
-            raise ValueError(f"{page_idx + 1} 枚目のページ名は文字列にしてください。")
+            raise ValueError(f"{page_idx + 1} 枚目のシート名は文字列にしてください。")
         _require_positive(page.width, f"{page_label}の幅")
         _require_positive(page.height, f"{page_label}の高さ")
         if max(page.width, page.height) > MAX_PAGE_SIZE_MM:
@@ -427,6 +435,16 @@ def validate_document(doc: Document) -> None:
             raise ValueError(f"{page_label}の種類が不正です。")
         if not isinstance(page.items, tuple):
             raise ValueError(f"{page_label}の要素一覧が不正です。")
+        if page.tab is not None and (not isinstance(page.tab, str) or not page.tab):
+            raise ValueError(f"{page_label}のタブの指定が不正です。")
+        tab = sheet_tab(page)
+        first = first_sheets.setdefault(tab, page)
+        if first is not page:
+            if tab != last_tab:
+                raise ValueError(f"{page_label}と同じタブのシートが、離れて並んでいます。")
+            if (first.name, first.width, first.height, first.kind) != (page.name, page.width, page.height, page.kind):
+                raise ValueError(f"{page_label}と同じタブのシートの、名前か大きさがそろっていません。")
+        last_tab = tab
 
         page_item_ids: set[Id] = set()
         for item in page.items:

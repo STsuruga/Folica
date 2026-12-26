@@ -25,7 +25,7 @@ LINK = Arrow("l", "つなぐ", 0.0, 0.0, 1.0, 1.0, from_id="a", to_id="b")
 
 
 def _doc(*items, kind: str = "paper", **more) -> Document:
-    return Document(pages=(Page("p", "ページ", 180.0, 100.0, kind, items),), **more)
+    return Document(pages=(Page("p", "シート", 180.0, 100.0, kind, items),), **more)
 
 
 def _picture() -> Picture:

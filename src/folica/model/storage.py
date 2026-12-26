@@ -17,8 +17,8 @@ from folica import __version__
 from folica.model import document as dm
 from folica.model.renders import KeptRender
 
-FORMAT_VERSION = 5  # 2 は、グラフの最後の絵(renders/)が入ったもの。3 は、データを抜いたグラフがあるもの。
-# 4 は、同期を切ったグラフがあるもの。5 は、画像があるもの。書くときは、要る番号だけを使う
+FORMAT_VERSION = 6  # 2 は、グラフの最後の絵(renders/)が入ったもの。3 は、データを抜いたグラフがあるもの。
+# 4 は、同期を切ったグラフがあるもの。5 は、画像があるもの。6 は、シートが2枚以上のタブがあるもの。書くときは、要る番号だけを使う
 MAX_UNCOMPRESSED_BYTES = 2 * 1024 * 1024 * 1024  # 2 GB
 _READ_CHUNK_SIZE = 1024 * 1024
 _META_ENTRY, _PROJECTS_PREFIX, _PROJECT_SUFFIX = "folica.json", "projects/", ".gra"
@@ -162,7 +162,7 @@ def _item_to_dict(item: dm.Item, images: dict[dm.ImageFile, int]) -> dict[str, A
 def _document_to_dict(doc: dm.Document, renders: Sequence[KeptRender], images: dict[dm.ImageFile, int]) -> dict[str, Any]:
     pages = [
         {"id": p.id, "name": p.name, "kind": p.kind, "width": p.width, "height": p.height,
-         "items": [_item_to_dict(i, images) for i in p.items]}
+         "items": [_item_to_dict(i, images) for i in p.items]} | ({} if p.tab is None else {"tab": p.tab})
         for p in doc.pages
     ]
     projects = [
@@ -181,6 +181,8 @@ def _document_to_dict(doc: dm.Document, renders: Sequence[KeptRender], images: d
     if images:
         root["format"] = 5
         root["images"] = [{"file_name": i.file_name, "px_w": i.px_w, "px_h": i.px_h} for i in images]
+    if any(p.tab is not None for p in doc.pages):
+        root["format"] = 6
     return root
 
 
@@ -523,8 +525,8 @@ def _load_document(target: Path) -> tuple[dm.Document, tuple[KeptRender, ...]]:
             raise StorageError("ファイル内に一覧にないグラフデータが含まれています。安全のため開けませんでした。")
         images = _read_images(zf, root.get("images", []), infos, consumed)
         pages: list[dm.Page] = []
-        for page_idx, raw_page in enumerate(_as_list(_require_key(root, "pages", "文書データ"), "ページ")):
-            pg_label = f"ページ {page_idx + 1}"
+        for page_idx, raw_page in enumerate(_as_list(_require_key(root, "pages", "文書データ"), "シート")):
+            pg_label = f"シート {page_idx + 1}"
             pg_obj = _as_dict(raw_page, pg_label)
             raw_items = _as_list(_require_key(pg_obj, "items", pg_label), f"{pg_label}の要素")
             items = tuple(_parse_item(raw_item, pg_label, i, images) for i, raw_item in enumerate(raw_items))
@@ -532,6 +534,7 @@ def _load_document(target: Path) -> tuple[dm.Document, tuple[KeptRender, ...]]:
                 id=_req_str(pg_obj, "id", pg_label, "ID"), name=_req_str(pg_obj, "name", pg_label, "名前"),
                 width=_req_float(pg_obj, "width", pg_label, "幅"), height=_req_float(pg_obj, "height", pg_label, "高さ"),
                 kind=_req_str(pg_obj, "kind", pg_label, "種類"), items=items,  # type: ignore[arg-type]
+                tab=_req_opt_str(pg_obj, "tab", pg_label, "タブ") if "tab" in pg_obj else None,
             ))
         renders = _read_renders(zf, root.get("renders"), infos, consumed)
     doc = dm.Document(pages=tuple(pages), projects=projects)

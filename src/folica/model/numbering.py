@@ -93,7 +93,7 @@ def number_page_graphs(doc: Document, page_id: Id) -> Document | None:
     """
     page_idx = next((idx for idx, p in enumerate(doc.pages) if p.id == page_id), None)
     if page_idx is None:
-        raise KeyError(f"ページ ID「{page_id}」が見つかりません。")
+        raise KeyError(f"シート ID「{page_id}」が見つかりません。")
     page = doc.pages[page_idx]
     graphs = order_graphs_for_numbering(page)
     if not graphs:

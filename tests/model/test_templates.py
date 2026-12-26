@@ -20,7 +20,7 @@ def _graph(name: str, x: float, y: float, w: float = 60.0, h: float = 45.0, **mo
 
 
 def _doc(*items, kind: str = "paper", size: tuple[float, float] = (180.0, 100.0)) -> Document:
-    return Document(pages=(Page("p", "ページ", *size, kind, items),), projects={"pr": Project("pr", "x.gra", b"data")})
+    return Document(pages=(Page("p", "シート", *size, kind, items),), projects={"pr": Project("pr", "x.gra", b"data")})
 
 
 def _items(doc: Document) -> dict:
@@ -108,5 +108,5 @@ def test_numbers_follow_their_graph_and_other_text_stays() -> None:
 def test_reasons_when_nothing_can_be_arranged() -> None:
     with pytest.raises(TemplateError, match="グラフか画像を置いて"):
         apply_template(_doc(Text("n", "文字", 5.0, 90.0, RICH)), "p", BY_ID["h2"])
-    with pytest.raises(TemplateError, match="ページが小さくて"):
+    with pytest.raises(TemplateError, match="シートが小さくて"):
         apply_template(_doc(_graph("a", 0, 0), size=(20.0, 12.0)), "p", BY_ID["g32"])
