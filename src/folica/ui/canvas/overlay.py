@@ -548,7 +548,7 @@ class CanvasOverlay:
             return
         pen = mark_pen(GUIDE_COLOR)
         if self._hover_mark is not None:
-            self._add_point_mark(self._hover_mark, pen)
+            self._add_point_mark(self._hover_mark, pen, GUIDE_COLOR)
         for guide in self._guides:
             if isinstance(guide, PointMark):
                 self._add_point_mark(guide, pen)
@@ -557,12 +557,12 @@ class CanvasOverlay:
             else:
                 self._add_guide_line(guide, pen, OVERLAY_Z_BASE + 30.0)
 
-    def _add_point_mark(self, mark: PointMark, pen: QPen) -> None:
-        """吸い付いた点の丸と、呼び名。"""
+    def _add_point_mark(self, mark: PointMark, pen: QPen, fill: QColor = QColor("#FFFFFF")) -> None:  # noqa: B008
+        """吸い付いた点の丸と、呼び名。これからつかむ点は、大きさを変える印と重なっても見えるように、中を塗る。"""
         size = ROUND_PX / self._px_per_mm
         ring = QGraphicsEllipseItem(mark.x - size / 2, mark.y - size / 2, size, size)
         ring.setPen(pen)
-        ring.setBrush(QBrush(QColor("#FFFFFF")))
+        ring.setBrush(QBrush(fill))
         self._add(ring, OVERLAY_Z_BASE + 42.0)
         if not mark.name:
             return
