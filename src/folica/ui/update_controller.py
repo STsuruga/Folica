@@ -46,8 +46,11 @@ def other_windows() -> int:
 
 
 def start_installer(installer: Path, reopen: Path | None) -> None:
-    """インストーラーは、このプロセスが終わるのを待ってから入れ替える(packaging/folica.iss)。"""
-    command = [str(installer), "/SILENT", "/NORESTART", "/UPDATE=1", f"/WAITPID={os.getpid()}",
+    """インストーラーは、このプロセスが終わるのを待ってから入れ替える(packaging/folica.iss)。
+
+    入れ替えの途中でやめると、部品の欠けた Folica が残るので、「キャンセル」は押せないようにする。
+    """
+    command = [str(installer), "/SILENT", "/NOCANCEL", "/NORESTART", "/UPDATE=1", f"/WAITPID={os.getpid()}",
                f"/LOG={installer.with_name('Folica-update.log')}"]
     if reopen is not None:
         command.append(f"/OPEN={reopen}")

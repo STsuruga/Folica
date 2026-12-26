@@ -311,7 +311,7 @@ def test_installer_command(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr(update_controller.subprocess, "Popen", lambda command, **_: ran.append(command))
     update_controller.start_installer(tmp_path / NAME, Path("C:/ある 場所/図.fol"))
     update_controller.start_installer(tmp_path / NAME, None)
-    assert ran[0][:5] == [str(tmp_path / NAME), "/SILENT", "/NORESTART", "/UPDATE=1", f"/WAITPID={os.getpid()}"]
+    assert ran[0][:6] == [str(tmp_path / NAME), "/SILENT", "/NOCANCEL", "/NORESTART", "/UPDATE=1", f"/WAITPID={os.getpid()}"]
     assert ran[0][-1] == f"/OPEN={Path('C:/ある 場所/図.fol')}" and not any(a.startswith("/OPEN") for a in ran[1])
     assert not any("SUPPRESSMSGBOXES" in a for a in ran[0]), "つまずいたときは、黙って壊れたまま終わらず、聞く"
     script = (Path(__file__).parents[2] / "packaging" / "folica.iss").read_text(encoding="utf-8-sig")
