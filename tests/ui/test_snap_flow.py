@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
 from PySide6.QtGui import QMouseEvent
@@ -42,9 +44,9 @@ def _send(window, kind, at, held=Qt.MouseButton.LeftButton, mods=NONE) -> None:
     QApplication.sendEvent(view.viewport(), event)
 
 
-def _drag(window, start, end, mods=NONE):
+def _drag(window, start, end, mods=NONE, press=NONE):
     """引いて、離す前の印を返す。"""
-    _send(window, QEvent.Type.MouseButtonPress, start)
+    _send(window, QEvent.Type.MouseButtonPress, start, mods=press)
     _send(window, QEvent.Type.MouseMove, ((start[0] + end[0]) / 2, (start[1] + end[1]) / 2), mods=mods)
     _send(window, QEvent.Type.MouseMove, end, mods=mods)
     marks = window.canvas_view.overlay_layer.guides
@@ -69,10 +71,9 @@ def test_middles_of_two_lines_meet_and_it_is_one_undo(window) -> None:
     assert window.undo() and _item(window, "m") == MOVING
 
 
-@pytest.mark.parametrize("key", [CTRL, ALT])
-def test_nothing_snaps_while_the_key_is_held(window, key) -> None:
+def test_nothing_snaps_while_alt_is_held(window) -> None:
     _open(window, FIXED, MOVING)
-    assert _drag(window, (115.0, 65.0), (40.7, 30.6), key) == ()
+    assert _drag(window, (115.0, 65.0), (40.7, 30.6), ALT) == ()
     line = _item(window, "m")
     assert (line.x1 + line.x2) / 2 == pytest.approx(40.7, abs=0.2) and (line.x1 + line.x2) / 2 != pytest.approx(40.0, abs=1e-3)
 
@@ -112,3 +113,84 @@ def test_kinds_are_chosen_in_the_menu_and_remembered(window) -> None:
     assert not any(isinstance(m, PointMark) for m in _drag(window, (115.0, 65.0), (40.7, 30.6)))
     other = MainWindow()
     assert other.canvas_view.snap_kinds == snap_kinds() and not other.snap_actions["points"].isChecked()
+
+
+# --- Ctrl を押しながら、選んだものの角を引く ----------------------------------------------------
+
+BOX = Box("b", "四角", kind="rect", x=100.0, y=50.0, w=30.0, h=20.0, fill="#DDDDDD")
+
+
+def test_ctrl_moves_the_selected_box_by_the_corner_it_grabbed(window) -> None:
+    _open(window, FIXED, BOX)
+    window.canvas_view.set_selected_ids(("b",))
+    marks = _drag(window, (100.0, 50.0), (40.7, 30.6), CTRL, CTRL)
+    assert marks == (PointMark(40.0, 30.0, "中点"),)
+    box = _item(window, "b")
+    assert (box.x, box.y, box.w, box.h) == pytest.approx((40.0, 30.0, 30.0, 20.0)), "大きさは変わらない"
+    assert window.canvas_view.selected_ids == ("b",)
+    assert window.undo() and _item(window, "b") == BOX
+
+
+def test_ctrl_may_be_let_go_while_dragging_and_alt_still_frees(window) -> None:
+    _open(window, FIXED, BOX)
+    window.canvas_view.set_selected_ids(("b",))
+    assert _drag(window, (130.0, 60.0), (40.7, 30.6), NONE, CTRL) == (PointMark(40.0, 30.0, "中点"),)
+    box = _item(window, "b")
+    assert (box.x + box.w, box.y + 10.0, box.w) == pytest.approx((40.0, 30.0, 30.0))
+    window.undo()
+    assert _drag(window, (130.0, 60.0), (40.7, 30.6), CTRL | ALT, CTRL) == ()
+    assert _item(window, "b").w == 30.0
+
+
+def test_without_ctrl_the_corner_still_changes_the_size(window) -> None:
+    _open(window, FIXED, BOX)
+    window.canvas_view.set_selected_ids(("b",))
+    _drag(window, (100.0, 50.0), (90.0, 44.0))
+    box = _item(window, "b")
+    assert box.w == pytest.approx(40.0, abs=0.5) and box.x + box.w == pytest.approx(130.0)
+
+
+def test_ctrl_moves_a_whole_line_by_its_end(window) -> None:
+    _open(window, FIXED, MOVING)
+    window.canvas_view.set_selected_ids(("m",))
+    marks = _drag(window, (100.0, 60.0), (40.6, 30.5), CTRL, CTRL)
+    line = _item(window, "m")
+    assert marks[0].name == "中点" and (line.x1, line.y1, line.x2, line.y2) == pytest.approx((40.0, 30.0, 70.0, 40.0))
+
+
+def test_ctrl_grabs_the_frame_corner_of_an_ellipse_and_of_a_group(window) -> None:
+    ellipse = replace(BOX, id="e", kind="ellipse", radius=0.0)
+    _open(window, FIXED, ellipse)
+    window.canvas_view.set_selected_ids(("e",))
+    _drag(window, (100.0, 50.0), (40.7, 30.6), CTRL, CTRL)
+    assert (_item(window, "e").x, _item(window, "e").y, _item(window, "e").w) == pytest.approx((40.0, 30.0, 30.0))
+
+    pair = (replace(ellipse, group="g"), replace(BOX, id="r", x=140.0, y=60.0, group="g"))
+    _open(window, FIXED, *pair)
+    window.canvas_view.set_selected_ids(("e", "r"))
+    _drag(window, (100.0, 50.0), (40.7, 30.6), CTRL, CTRL)
+    moved = [(i.x, i.y, i.w) for i in window.current_page.items[1:]]
+    assert moved == [pytest.approx((40.0, 30.0, 30.0)), pytest.approx((80.0, 40.0, 30.0))]
+
+
+def test_ctrl_does_not_move_locked_things_and_a_click_changes_nothing(window) -> None:
+    _open(window, FIXED, replace(BOX, locked=True))
+    window.canvas_view.set_selected_ids(("b",))
+    before = window.document
+    _drag(window, (100.0, 50.0), (40.7, 30.6), CTRL, CTRL)
+    assert window.document == before
+    _open(window, FIXED, BOX)
+    window.canvas_view.set_selected_ids(("b",))
+    before = window.document
+    _send(window, QEvent.Type.MouseButtonPress, (100.0, 50.0), mods=CTRL)
+    _send(window, QEvent.Type.MouseButtonRelease, (100.0, 50.0), Qt.MouseButton.NoButton, CTRL)
+    assert window.document == before and window.canvas_view.selected_ids == ("b",)
+
+
+def test_the_cursor_tells_move_from_resize(window) -> None:
+    _open(window, BOX)
+    window.canvas_view.set_selected_ids(("b",))
+    _send(window, QEvent.Type.MouseMove, (100.0, 50.0), Qt.MouseButton.NoButton)
+    assert window.canvas_view.viewport().cursor().shape() == Qt.CursorShape.SizeFDiagCursor
+    _send(window, QEvent.Type.MouseMove, (100.0, 50.0), Qt.MouseButton.NoButton, CTRL)
+    assert window.canvas_view.viewport().cursor().shape() == Qt.CursorShape.SizeAllCursor

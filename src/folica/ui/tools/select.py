@@ -76,7 +76,7 @@ def _merge_unique(first: tuple[str, ...], second: tuple[str, ...]) -> tuple[str,
 class SelectTool(CanvasTool):
     """要素の選択・移動・8点ハンドルによる大きさ変更・囲み選択を担当する道具。"""
 
-    status_hint = "クリックで選択 / Shift で追加 / ドラッグで範囲選択"
+    status_hint = "クリックで選択 / Shift で追加 / ドラッグで範囲選択 / Ctrl を押しながら角を引くと移動"
     _ungrouped = False
 
     def activate(self) -> None:
@@ -143,7 +143,29 @@ class SelectTool(CanvasTool):
         self._clicked_selected_id = None
         self._changed = False
 
-    def _update_hover_cursor(self, pt_mm: tuple[float, float], px_per_mm: float) -> None:
+    def _mark_to_grab(self, pt_mm: tuple[float, float], px_per_mm: float) -> PointMark | None:
+        """Ctrl で、大きさや形を変える代わりにつかむ点。選んだものの印の上でなければ None。"""
+        overlay, page = self._view.overlay_layer, self._view.page
+        if page is None:
+            return None
+        handle, end = overlay.hit_test_handle(pt_mm, px_per_mm), overlay.hit_test_arrow_handle(pt_mm, px_per_mm)
+        at = overlay.handle_position(handle) if handle is not None else pt_mm if end is not None else None
+        if at is None:
+            return None
+        found = grab_point(
+            page, self._view.selected_ids, at, snap_threshold_mm(px_per_mm),
+            graph_frames=self._view.graph_frames(page), text_sizes=self._view.measure_page_text_sizes(page))
+        if handle is None or (found is not None and math.dist((found.x, found.y), at) < 0.01):
+            return found
+        # 楕円やまとまりの枠の角には、形の点が無い。引いた印の所を合わせる
+        return PointMark(*at, "角" if len(handle) == 2 else "中点")
+
+    def _update_hover_cursor(
+        self, pt_mm: tuple[float, float], px_per_mm: float, modifiers: Qt.KeyboardModifier = Qt.KeyboardModifier.NoModifier,
+    ) -> None:
+        if modifiers & Qt.KeyboardModifier.ControlModifier and self._mark_to_grab(pt_mm, px_per_mm) is not None:
+            self._view.viewport().setCursor(Qt.CursorShape.SizeAllCursor)
+            return
         handle = self._view.overlay_layer.hit_test_handle(pt_mm, px_per_mm)
         if handle is not None:
             self._view.viewport().setCursor(_HANDLE_CURSORS[handle])
@@ -226,6 +248,15 @@ class SelectTool(CanvasTool):
         self._start_vp = QPointF(vp_pos)
         self._start_mm = pt_mm
         self._changed = False
+
+        ctrl = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
+        grabbed = self._mark_to_grab(pt_mm, px_per_mm) if ctrl else None
+        movable = expand_move_ids(page, self._view.selected_ids, ungrouped=self._ungrouped) if grabbed is not None else ()
+        if movable:
+            self._moving_ids, self._grabbed = movable, grabbed
+            self._mode = "pending_move"
+            self._view.viewport().setCursor(Qt.CursorShape.SizeAllCursor)
+            return True
 
         handle = self._view.overlay_layer.hit_test_handle(pt_mm, px_per_mm)
         resizable = (self._single_resizable_item(page) or self._whole_group(page)) if handle is not None else None
@@ -320,7 +351,7 @@ class SelectTool(CanvasTool):
             return True
 
         if self._mode == "idle":
-            self._update_hover_cursor(pt_mm, px_per_mm)
+            self._update_hover_cursor(pt_mm, px_per_mm, event.modifiers())
             return False
 
         if self._mode in ("pending_move", "pending_resize", "pending_corner", "pending_marquee"):

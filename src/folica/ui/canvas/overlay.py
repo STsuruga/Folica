@@ -385,6 +385,9 @@ class CanvasOverlay:
                 best_handle = handle
         return best_handle
 
+    def handle_position(self, handle: HandleName) -> Point | None:
+        return self._handle_positions.get(handle)
+
     def hit_test_arrow_handle(self, point_mm: tuple[float, float], px_per_mm: float) -> ArrowHandleName | None:
         """矢印端点ハンドルから画面距離内の最寄りハンドル名を返す。"""
         return self._arrow_part.hit_test_handle(point_mm, px_per_mm)
