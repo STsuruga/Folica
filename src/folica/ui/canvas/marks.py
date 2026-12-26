@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QPainter, QPen
-from PySide6.QtWidgets import QGraphicsLineItem, QGraphicsRectItem, QStyleOptionGraphicsItem, QWidget
+from PySide6.QtWidgets import QGraphicsLineItem, QGraphicsPathItem, QGraphicsRectItem, QStyleOptionGraphicsItem, QWidget
 
 SELECTION_COLOR = "#6C9BEA"
 GUIDE_COLOR = "#E58DB4"
@@ -30,6 +30,14 @@ def mark_pen(color: str, width_px: float = LINE_PX, *, dash: bool = False) -> QP
 
 class CrispRectItem(QGraphicsRectItem):
     """縦横の線だけの枠。なめらかに描くと、細い線が2画素にまたがって太く見える。"""
+
+    def paint(self, painter: QPainter, option: QStyleOptionGraphicsItem, widget: QWidget | None = None) -> None:
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+        super().paint(painter, option, widget)
+
+
+class CrispPathItem(QGraphicsPathItem):
+    """小さな四角の集まり。"""
 
     def paint(self, painter: QPainter, option: QStyleOptionGraphicsItem, widget: QWidget | None = None) -> None:
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)

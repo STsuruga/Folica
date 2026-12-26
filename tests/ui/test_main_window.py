@@ -150,7 +150,7 @@ def test_theme_toggle_updates_signal_labels_menu_and_keeps_page_white(qapp) -> N
     window.theme_changed.connect(emitted.append)
 
     assert window.theme_name == "light"
-    assert window.theme_toggle_button.text() == "暗い配色"
+    assert window.theme_toggle_button.text() == "ダークモード"
     assert not window._dark_theme_action.isChecked()
 
     QTest.mouseClick(window.theme_toggle_button, Qt.MouseButton.LeftButton)
@@ -158,7 +158,7 @@ def test_theme_toggle_updates_signal_labels_menu_and_keeps_page_white(qapp) -> N
 
     assert emitted == ["dark"]
     assert window.theme_name == "dark"
-    assert window.theme_toggle_button.text() == "明るい配色"
+    assert window.theme_toggle_button.text() == "ライトモード"
     assert window._dark_theme_action.isChecked()
 
     page = window.current_page
@@ -183,7 +183,7 @@ def test_theme_toggle_updates_signal_labels_menu_and_keeps_page_white(qapp) -> N
 
     assert emitted == ["dark", "light"]
     assert window.theme_name == "light"
-    assert window.theme_toggle_button.text() == "暗い配色"
+    assert window.theme_toggle_button.text() == "ダークモード"
     assert not window._dark_theme_action.isChecked()
 
 
