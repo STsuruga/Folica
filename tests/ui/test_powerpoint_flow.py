@@ -161,7 +161,7 @@ def test_copies_the_whole_page_in_the_background(case) -> None:
     assert svgs == {"a": b"a False 50"} and ids is None and not on_main and page is c.window.current_page
     assert options["as_picture"] is False and options["previews"] is None and options["text_sizes"] == {}
     assert c.results == [True] and not c.ctrl.is_busy and not c.reports
-    assert "ページ全体" in c.window.toast_label.text() and "Ctrl+V" in c.window.toast_label.text()
+    assert "シート全体" in c.window.toast_label.text() and "Ctrl+V" in c.window.toast_label.text()
     assert not c.waits[0].open and c.waits[0].said[-1][1] is False, "渡し始めたら、やめられない"
 
 
@@ -196,7 +196,7 @@ def test_picture_uses_shaped_text_and_the_drawn_image(case) -> None:
     assert [s for _, s in c.renderer.asked] == [True]
     c.renderer.answer()
     c.until(lambda: c.results)
-    assert asked == ["ページ全体"] and c.copied[0][3]["as_picture"] is True and c.copied[0][3]["previews"] == {"a": PNG}
+    assert asked == ["シート全体"] and c.copied[0][3]["as_picture"] is True and c.copied[0][3]["previews"] == {"a": PNG}
 
 
 def test_choosing_no_way_does_nothing(case) -> None:
@@ -346,7 +346,7 @@ def test_closing_waits_until_the_slide_is_finished(case) -> None:
 
 
 def test_dialogs(qapp) -> None:
-    way = CopyWayDialog("ページ全体")
+    way = CopyWayDialog("シート全体")
     assert way.shapes_radio.isChecked()
     way.picture_radio.click()
     assert way.picture_radio.isChecked() and not way.shapes_radio.isChecked()

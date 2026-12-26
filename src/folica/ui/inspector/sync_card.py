@@ -10,15 +10,15 @@ from folica.model.sync import SyncState
 
 from .fields import SectionCard
 
-ALONE = "このグラフをコピーして、ほかのページに貼ると使えます。"
+ALONE = "このグラフをコピーして、ほかのシートに貼ると使えます。"
 OFF = "Graphica で直しても、このグラフだけが替わります。"
 OTHERS_OFF = "ほかの同じグラフは、同期を切ってあります。今は、このグラフだけが替わります。"
 
 
 def places(pages: tuple[Page, ...], here: Id) -> str:
     """「このページと「スライド用」」のような、場所の言い方。"""
-    names = ["このページ" for p in pages if p.id == here] + [f"「{p.name}」" for p in pages if p.id != here]
-    return "と".join(names) if len(names) <= 2 else f"{names[0]}など {len(names)} ページ"
+    names = ["このシート" for p in pages if p.id == here] + [f"「{p.name}」" for p in pages if p.id != here]
+    return "と".join(names) if len(names) <= 2 else f"{names[0]}など {len(names)} 枚のシート"
 
 
 def note_for(state: SyncState, here: Id) -> str:

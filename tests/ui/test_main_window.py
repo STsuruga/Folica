@@ -64,11 +64,11 @@ def test_initial_layout_regions_and_dimensions(qapp) -> None:
     assert status_bar is not None and status_bar.isVisible()
 
     assert header.height() == 48
-    assert tool_rail.width() == 72
+    assert tool_rail.width() == 48
     assert inspector.width() == 300
-    assert status_bar.height() == 26
-    assert center.width() == 1280 - 72 - 300
-    assert center.height() == 720 - 48 - 26
+    assert status_bar.height() == 32
+    assert center.width() == 1280 - 48 - 136 - 300
+    assert center.height() == 720 - 48 - 32
 
 
 def test_header_buttons_are_not_clipped_or_overlapping(qapp) -> None:
@@ -128,10 +128,9 @@ def test_tool_rail_buttons_are_not_clipped(qapp) -> None:
         assert x1 >= 0 and x2 <= viewport.width(), (
             f"左道具バーから横にはみ出しています: {btn.text()} ({x1}..{x2}, viewport幅={viewport.width()})"
         )
-        text_width = btn.fontMetrics().horizontalAdvance(btn.text())
-        assert btn.width() >= text_width + 4, (
-            f"左道具バーの文言が切れる恐れがあります: {btn.text()} (width={btn.width()}, text={text_width})"
-        )
+        assert btn.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly and not btn.icon().isNull()
+        assert btn.toolTip().startswith(btn.text()) and "\n" in btn.toolTip()  # 絵だけなので、名前と使い方は乗せると出る
+        assert btn.width() == btn.height() == 32
 
 
 def test_theme_toggle_updates_signal_labels_menu_and_keeps_page_white(qapp) -> None:
@@ -159,7 +158,7 @@ def test_theme_toggle_updates_signal_labels_menu_and_keeps_page_white(qapp) -> N
     center_px = view.mapFromScene(page.width / 2.0, page.height / 2.0)
     center_color = vp_img.pixelColor(center_px.x(), center_px.y())
     assert (center_color.red(), center_color.green(), center_color.blue()) == (255, 255, 255), (
-        f"暗い配色時のページ背景が白ではありません: {center_color.name()}"
+        f"暗い配色時のシート背景が白ではありません: {center_color.name()}"
     )
 
     edge_color = vp_img.pixelColor(4, 4)
@@ -202,8 +201,8 @@ def test_inspector_tabs_switch_by_click(qapp) -> None:
     assert window._inspector_stack.currentIndex() == 0
     current_page = window._inspector_stack.currentWidget()
     heading = current_page.findChild(QLabel, "inspectorHeading")
-    assert heading is not None and heading.text() == f"{window.current_page.name}のページ"
-    assert heading.text() == "論文用のページ"
+    assert heading is not None and heading.text() == f"{window.current_page.name}のタブ"
+    assert heading.text() == "論文用のタブ"
 
 
 def test_not_implemented_notice_names_the_feature(qapp) -> None:

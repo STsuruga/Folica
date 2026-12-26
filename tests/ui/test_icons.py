@@ -26,6 +26,8 @@ TABLER_ICONS = (
 
 CUSTOM_ICONS = (
     "x",
+    "minus",
+    "trash",
     "pointer2",
     "arrow",
     "rect",
@@ -81,9 +83,9 @@ def _has_color_tinted_pixels(pixmap, target_hex: str) -> bool:
 
 def test_available_icons_contains_all() -> None:
     assert len(TABLER_ICONS) == 13
-    assert len(CUSTOM_ICONS) == 24
+    assert len(CUSTOM_ICONS) == 26
     actual = available_icons()
-    assert len(actual) == 37
+    assert len(actual) == 39
     assert tuple(actual) == EXPECTED_ICONS
 
 

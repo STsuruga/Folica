@@ -29,9 +29,9 @@ _PNG_HEAD = b"\x89PNG\r\n"
 
 def _validate_page(page: Page) -> None:
     if not (math.isfinite(page.width) and math.isfinite(page.height) and page.width > 0.0 and page.height > 0.0):
-        raise ExportError("ページの大きさが正しくありません。幅と高さを見直してから、もう一度書き出してください。")
+        raise ExportError("シートの大きさが正しくありません。幅と高さを見直してから、もう一度書き出してください。")
     if max(page.width, page.height) > MAX_PAGE_SIZE_MM:
-        raise ExportError(f"ページが大きすぎます。{MAX_PAGE_SIZE_MM:g} mm までにしてから、もう一度書き出してください。")
+        raise ExportError(f"シートが大きすぎます。{MAX_PAGE_SIZE_MM:g} mm までにしてから、もう一度書き出してください。")
 
 
 def _picture_page(item: Graph, png: bytes) -> PageObject:
@@ -172,7 +172,7 @@ def _verify_written_pdf(path: Path, expected_w_mm: float, expected_h_mm: float) 
         raise ExportError("書き出した PDF を確認できませんでした。もう一度書き出してください。") from exc
 
     if abs(actual_w_mm - expected_w_mm) > _PAGE_SIZE_TOLERANCE_MM or abs(actual_h_mm - expected_h_mm) > _PAGE_SIZE_TOLERANCE_MM:
-        raise ExportError("書き出した PDF の大きさがページと合いませんでした。もう一度書き出してください。")
+        raise ExportError("書き出した PDF の大きさがシートと合いませんでした。もう一度書き出してください。")
 
 
 def write_page_pdf(page: Page, graph_pdfs: Mapping[Id, bytes], target: Path) -> None:

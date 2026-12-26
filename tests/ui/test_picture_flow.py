@@ -121,6 +121,25 @@ def test_slider_released_where_it_started_leaves_no_trace(placed) -> None:
     assert placed.document is before and placed.canvas_view.page is placed.current_page
 
 
+@pytest.mark.parametrize(("typed", "value"), [("37", 37.0), ("-12", -12.0), ("25", 25.0), ("900", 100.0), ("10%", 10.0)])
+def test_the_number_beside_the_slider_can_be_typed(placed, typed: str, value: float) -> None:
+    before, field = placed.document, _cards(placed).brightness
+    field.number.setText(typed)
+    QTest.keyClick(field.number, Qt.Key.Key_Return)
+    assert _picture(placed).brightness == value == field.slider.value() and field.number.text() == str(round(value))
+    placed.undo()
+    assert placed.document == before and field.number.text() == "0"
+
+
+def test_a_typed_number_is_kept_before_saving_and_words_are_refused(placed) -> None:
+    field = _cards(placed).contrast
+    field.number.setText("44")
+    assert placed.finish_editing() and _picture(placed).contrast == 44.0
+    before = placed.document
+    field.number.setText("明るく")
+    assert placed.finish_editing() and placed.document is before and field.number.text() == "44"
+
+
 def test_brightness_can_be_put_back(placed) -> None:
     cards = _cards(placed)
     assert not cards.plain_btn.isVisible()

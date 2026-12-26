@@ -142,7 +142,8 @@ Box(Item)      kind: "rect" | "ellipse"; x y w h; radius; fill: str | None; stro
 Arrow(Item)    x1 y1 x2 y2; from_id: Id | None; to_id: Id | None; stroke; head_start: bool; head_end: bool
 Curve(Item)    points: tuple[tuple[float, float], ...]; closed: bool; fill: str | None; stroke
 
-Page           id name width height kind: "paper" | "slide"; items: tuple[Item, ...]        # 後ろほど手前
+Page           id name width height kind: "paper" | "slide"; items: tuple[Item, ...]        # 後ろほど手前。画面では「シート」
+               tab: Id | None = None                                  # 同じ値のページは、続けて並び、名前・大きさ・種類が同じ(1つのタブ)
 Project        id file_name data: bytes                                # .gra の中身。書き換えない
 Document       pages; projects: Mapping[Id, Project]
 ```
@@ -169,6 +170,7 @@ zip。A では `folica.json` と `projects/` だけを入れる(`renders/` と `
 
 - 上は一部を省いた例。実際の項目は `model/storage.py` にあり、書くときは全部書く。四角と丸の `type` は `box`、矢印は `arrow`、曲線は `curve`。
 - 決めた形に無いファイルが zip に入っていると、今の版は開かない。**C で `renders/` などを足すときは、`format` を 2 に上げる。**
+- `format` 6 で、ページに `tab` が付いた(同じタブのシート)。シートが1枚ずつのファイルは `tab` を書かず、前の版でも開ける番号のままにする。
 - ページの幅と高さは 5000 mm まで。
 - **データを失わないことが最優先。** 書く順: 同じフォルダに別の名前で書く → 閉じる → 読み直して、元の `Document` と同じか確かめる → `os.replace`。
   どこで失敗しても、前のファイルは残る。
@@ -200,20 +202,23 @@ class GraphRenderer(QObject):
 
 ## 4. 画面
 
-並びは見本のとおり。道具は**左**。絵: [位置と大きさ](mockup/screen-size.jpg)、[文字](mockup/screen-text.jpg)、[そろえる基準](mockup/screen-align.jpg)。
+**2026-12-26 に作り直した。正は [work/gui2.md](work/gui2.md)、動きの手本は [mockup/gui2.html](mockup/gui2.html)。** 下の表は、それに合わせてある。古い見本の並びと違うときは、新しい方に従う。
+
+古い見本: 道具は**左**。絵: [位置と大きさ](mockup/screen-size.jpg)、[文字](mockup/screen-text.jpg)、[そろえる基準](mockup/screen-align.jpg)。
 
 | 場所 | 中身 |
 |---|---|
 | 上(48 px) | メニュー、ファイル名(変更があれば ●)、元に戻す・やり直す・保存、「スライドのグラフを入れ替える」「PowerPoint 用にコピー ▾」「書き出す」 |
-| 左(72 px) | 選択、ダイレクト、グラフ、文字、矢印、四角、丸、曲線、画像、部品集 |
-| 中央 | ページのタブ、そろえる帯、ページ |
+| 左(48 px) | 道具の絵だけ。「選択」「図形」「描く」「入れる」に分け、乗せると名前とキーと使い方が出る |
+| 左から2番目(136 px) | 今のタブのシートの一覧。下に、足す・複製・消す |
+| 中央 | タブ、そろえる帯、mm の目盛り、シート |
 | 右(300 px) | 「設定」と「重ね順」のタブ |
-| 下(26 px) | 使っている道具の説明、選んだ数、拡大率 |
+| 下(32 px) | 使っている道具の説明、選んだ数、配色、全体・−・つまみ・＋・% |
 
 - A でまだ動かないボタン(PowerPoint、書き出し、画像、部品集)は、押すと「まだ作っていません」と出す。動いたふりをしない。
 - 明るい配色と暗い配色。色は [mockup/template.html](mockup/template.html) の先頭の値を使う。**ページは、暗い配色でも白。**
 - 選択の枠と丸は、拡大しても同じ太さと大きさ(px)にする。
-- 窓は 1280×720 でも切れない。表示の倍率 150% と 200% でもぼけない。
+- 窓は 1280×720 でも切れない。いちばん小さくて 1120×640。表示の倍率 150% と 200% でもぼけない。
 
 | キー | 動き |
 |---|---|
@@ -225,7 +230,8 @@ class GraphRenderer(QObject):
 | Ctrl+A / Delete | 全部選ぶ / 消す |
 | 矢印キー / Shift+矢印キー | 0.5 mm / 5 mm 動かす |
 | Ctrl+] / Ctrl+[ | 手前へ / 奥へ |
-| Ctrl+ホイール、Ctrl+0 | 拡大・縮小、ページ全体を表示 |
+| Ctrl+ホイール、Ctrl++、Ctrl+-、Ctrl+0 | 拡大・縮小、シート全体を表示 |
+| Ctrl+N | 新しい図を新しい窓で開く |
 | Space を押しながら引く | 画面を動かす |
 | Esc | 途中の操作をやめる。何も無ければ選択を外す |
 

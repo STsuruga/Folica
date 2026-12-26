@@ -106,15 +106,15 @@ def test_is_valid_color_and_safe_project_id() -> None:
 
 
 def test_validate_rejects_empty_pages() -> None:
-    with pytest.raises(ValueError, match="ページ"):
+    with pytest.raises(ValueError, match="シート"):
         validate_document(Document(pages=()))
 
 
 def test_validate_rejects_duplicate_ids() -> None:
     doc = _valid_document()
     page = doc.pages[0]
-    dup_page = Page(id=page.id, name="重複ページ", width=180.0, height=100.0)
-    with pytest.raises(ValueError, match="ページ ID"):
+    dup_page = Page(id=page.id, name="重複シート", width=180.0, height=100.0)
+    with pytest.raises(ValueError, match="シート ID"):
         validate_document(Document(pages=(page, dup_page), projects=doc.projects))
 
     dup_item = Text(id="t1", name="重複文字", x=0.0, y=0.0, text=_sample_rich_text())

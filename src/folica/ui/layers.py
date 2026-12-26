@@ -14,10 +14,6 @@ from PySide6.QtGui import (
     QDragLeaveEvent,
     QDragMoveEvent,
     QDropEvent,
-    QFocusEvent,
-    QGuiApplication,
-    QInputMethodEvent,
-    QKeyEvent,
     QMouseEvent,
     QPainter,
     QPaintEvent,
@@ -28,7 +24,6 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -43,6 +38,7 @@ from folica.model.layers import layer_display_name, layer_icon_name
 from .icons import load_icon
 from .inspector.fields import repolish
 from .inspector.sections import action_button, note_card
+from .name_edit import NameEdit
 from .theme import LIGHT_PALETTE, ThemePalette
 
 LAYER_MIME_TYPE = "application/x-folica-layer-id"
@@ -60,73 +56,6 @@ class _RowState:
     locked: bool
     hidden: bool
     selected: bool
-
-
-class _RenameLineEdit(QLineEdit):
-    """日本語変換中の Enter/Esc を邪魔しない、重ね順の行内名前入力欄。"""
-
-    committed = Signal(str)
-    cancelled = Signal()
-
-    def __init__(self, initial_text: str, parent: QWidget | None = None) -> None:
-        super().__init__(initial_text, parent)
-        self.setProperty("role", "layerRename")
-        self.setFixedHeight(24)
-        self._composing = False
-        self._preedit = ""
-        self._finished = False
-
-    def inputMethodEvent(self, event: QInputMethodEvent) -> None:
-        self._preedit = event.preeditString()
-        self._composing = bool(self._preedit)
-        super().inputMethodEvent(event)
-
-    def keyPressEvent(self, event: QKeyEvent) -> None:
-        key = event.key()
-        if self._composing and key in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Escape):
-            event.accept()
-            return
-        if not self._composing:
-            if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
-                event.accept()
-                self.finish_commit()
-                return
-            if key == Qt.Key.Key_Escape:
-                event.accept()
-                self.finish_cancel()
-                return
-        super().keyPressEvent(event)
-
-    def focusOutEvent(self, event: QFocusEvent) -> None:
-        super().focusOutEvent(event)
-        if not self._finished:
-            self.finish_commit()
-
-    def finish_commit(self) -> None:
-        if self._finished:
-            return
-        self._finished = True
-        if self._composing and self._preedit:
-            before = self.text()
-            pre = self._preedit
-            method = QGuiApplication.inputMethod()
-            method.commit()
-            method.reset()
-            self._composing = False
-            self._preedit = ""
-            if self.text() == before and pre:
-                self.insert(pre)
-        self.committed.emit(self.text())
-
-    def finish_cancel(self) -> None:
-        if self._finished:
-            return
-        self._finished = True
-        if self._composing:
-            QGuiApplication.inputMethod().reset()
-            self._composing = False
-            self._preedit = ""
-        self.cancelled.emit()
 
 
 class _LayerRow(QFrame):
@@ -155,7 +84,7 @@ class _LayerRow(QFrame):
         self._drag_origin: QPointF | None = None
         self._pressed_handled = False
         self._suppress_release = False
-        self._rename_edit: _RenameLineEdit | None = None
+        self._rename_edit: NameEdit | None = None
 
         self._layout = QHBoxLayout(self)
         self._layout.setContentsMargins(6, 2, 4, 2)
@@ -202,7 +131,7 @@ class _LayerRow(QFrame):
         return self._rename_edit is not None
 
     @property
-    def rename_edit(self) -> _RenameLineEdit | None:
+    def rename_edit(self) -> NameEdit | None:
         return self._rename_edit
 
     @property
@@ -276,7 +205,7 @@ class _LayerRow(QFrame):
         if self._rename_edit is not None:
             self._rename_edit.setFocus()
             return True
-        edit = _RenameLineEdit(self._state.editable_name, self)
+        edit = NameEdit(self._state.editable_name, self)
         edit.committed.connect(self._on_rename_committed)
         edit.cancelled.connect(self._on_rename_cancelled)
         self._rename_edit = edit
@@ -543,7 +472,7 @@ class LayersPanel(QWidget):
         self.hint_label.setProperty("role", "fieldLabel")
         layout.addWidget(self.hint_label)
 
-        self.empty_card = note_card("ページに置いたものがここに並びます", "layersEmptyCard")
+        self.empty_card = note_card("シートに置いたものがここに並びます", "layersEmptyCard")
         layout.addWidget(self.empty_card)
 
         self.scroll_area = QScrollArea(self)

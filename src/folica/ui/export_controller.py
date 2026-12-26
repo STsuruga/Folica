@@ -17,6 +17,7 @@ from PySide6.QtWidgets import QApplication
 from folica.model.document import Document, Graph, Id, Page, Picture, Text
 from folica.model.picture import CHANGED_NOTE
 from folica.model.renders import RenderKey, render_key
+from folica.model.sheets import sheet_label
 from folica.render.base import NO_DATA, RenderRequest
 from folica.ui.canvas.text_layout import measure_text_size_mm
 from folica.ui.graph_cache import make_cache_key
@@ -226,8 +227,9 @@ class ExportController(QObject):
                     self.finished.emit(False)
                 return False
 
+            name = sheet_label(self._window.document, page)
             target = self.choose_save_path(
-                default_export_path(current_file, page.name, FILE_KINDS[chosen.format][0][1][0]), chosen.format
+                default_export_path(current_file, name, FILE_KINDS[chosen.format][0][1][0]), chosen.format
             )
             if self._closed or target is None:
                 if not self._closed:

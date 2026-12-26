@@ -63,7 +63,7 @@ def test_page_operations_and_immutability() -> None:
     doc = _base_doc()
     orig = doc
 
-    with pytest.raises(ValueError, match="最後のページ"):
+    with pytest.raises(ValueError, match="最後のシート"):
         remove_page(doc, "p1")
 
     slide = Page(id="p2", name="スライド用", width=338.7, height=190.5, kind="slide")

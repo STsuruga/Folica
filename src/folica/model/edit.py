@@ -24,6 +24,7 @@ from folica.model.document import (
     Text,
     is_safe_project_id,
     new_id,
+    sheet_tab,
 )
 from folica.model.geometry import arrow_endpoints
 from folica.model.sync import give_own_data
@@ -62,7 +63,7 @@ def _find_page_index(doc: Document, page_id: Id) -> int:
     for idx, page in enumerate(doc.pages):
         if page.id == page_id:
             return idx
-    raise KeyError(f"ページ ID「{page_id}」が見つかりません。")
+    raise KeyError(f"シート ID「{page_id}」が見つかりません。")
 
 
 def _replace_page_at(doc: Document, index: int, page: Page) -> Document:
@@ -91,7 +92,7 @@ def _find_item_index(page: Page, item_id: Id) -> int:
     for item_idx, existing in enumerate(page.items):
         if existing.id == item_id:
             return item_idx
-    raise KeyError(f"要素 ID「{item_id}」がページ内に見つかりません。")
+    raise KeyError(f"要素 ID「{item_id}」がシート内に見つかりません。")
 
 
 def _reorder_to_edge(doc: Document, page_id: Id, item_ids: Iterable[Id], *, to_front: bool) -> Document:
@@ -170,7 +171,7 @@ def replace_page(doc: Document, page: Page) -> Document:
 def add_page(doc: Document, page: Page, *, index: int | None = None) -> Document:
     """ページを追加した新しい Document を返す。"""
     if any(existing.id == page.id for existing in doc.pages):
-        raise ValueError(f"ページ ID「{page.id}」はすでに使われています。")
+        raise ValueError(f"シート ID「{page.id}」はすでに使われています。")
     _check_unique_item_ids(doc, page.items)
     pos = len(doc.pages) if index is None else max(0, min(index, len(doc.pages)))
     return Document(pages=doc.pages[:pos] + (page,) + doc.pages[pos:], projects=doc.projects)
@@ -180,7 +181,7 @@ def remove_page(doc: Document, page_id: Id) -> Document:
     """指定 ID のページを削除した新しい Document を返す。最後の 1 枚は削除しない。"""
     idx = _find_page_index(doc, page_id)
     if len(doc.pages) <= 1:
-        raise ValueError("ページは 1 枚以上必要なため、最後のページは削除できません。")
+        raise ValueError("シートは 1 枚以上必要なため、最後のシートは削除できません。")
     return Document(pages=doc.pages[:idx] + doc.pages[idx + 1 :], projects=doc.projects)
 
 
@@ -188,22 +189,24 @@ def update_page(
     doc: Document, page_id: Id, *, name: str | None = None, width: float | None = None,
     height: float | None = None, kind: PageKind | None = None,
 ) -> Document:
-    """ページの属性を更新した新しい Document を返す。"""
-    idx = _find_page_index(doc, page_id)
+    """ページの属性を更新した新しい Document を返す。同じタブのシートは、いっしょに変える。"""
+    tab = sheet_tab(doc.pages[_find_page_index(doc, page_id)])
     changes: dict[str, object] = {}
     if name is not None:
         if not isinstance(name, str):
-            raise ValueError("ページ名は文字列にしてください。")
+            raise ValueError("シート名は文字列にしてください。")
         changes["name"] = name
     if width is not None:
-        changes["width"] = _require_page_size(width, "ページの幅")
+        changes["width"] = _require_page_size(width, "シートの幅")
     if height is not None:
-        changes["height"] = _require_page_size(height, "ページの高さ")
+        changes["height"] = _require_page_size(height, "シートの高さ")
     if kind is not None:
         if kind not in PAGE_KINDS:
-            raise ValueError(f"ページの種類「{kind}」は指定できません。")
+            raise ValueError(f"シートの種類「{kind}」は指定できません。")
         changes["kind"] = kind
-    return doc if not changes else _replace_page_at(doc, idx, replace(doc.pages[idx], **changes))
+    if not changes:
+        return doc
+    return Document(tuple(replace(p, **changes) if sheet_tab(p) == tab else p for p in doc.pages), doc.projects)
 
 
 def add_project(doc: Document, project: Project) -> Document:
@@ -264,7 +267,7 @@ def update_items(
     by_id = {item.id: item for item in page.items}
     for item_id, changes in changes_by_id.items():
         if item_id not in by_id:
-            raise KeyError(f"要素 ID「{item_id}」がページ内に見つかりません。")
+            raise KeyError(f"要素 ID「{item_id}」がシート内に見つかりません。")
         if "id" in changes and changes["id"] != item_id:
             raise ValueError("要素の ID は変更できません。")
     new_items: list[Item] = []
@@ -394,7 +397,7 @@ def reorder_items(doc: Document, page_id: Id, ordered_ids: Iterable[Id]) -> Docu
     order = tuple(ordered_ids)
     by_id = {item.id: item for item in page.items}
     if len(order) != len(by_id) or len(set(order)) != len(order) or set(order) != set(by_id):
-        raise ValueError("並べ替えの要素一覧が現在のページの要素と一致していません。")
+        raise ValueError("並べ替えの要素一覧が現在のシートの要素と一致していません。")
     return _replace_page_items(doc, idx, page, tuple(by_id[item_id] for item_id in order))
 
 

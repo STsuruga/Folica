@@ -18,7 +18,7 @@ TEXT = Text("t", "文字", 12.0, 24.0, RICH, group="g")
 
 
 def _page(*items) -> Page:
-    return Page("p", "ページ", 200.0, 100.0, items=items)
+    return Page("p", "シート", 200.0, 100.0, items=items)
 
 
 def test_everything_moves_together_and_line_width_and_text_size_stay() -> None:

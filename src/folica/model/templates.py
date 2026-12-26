@@ -63,7 +63,7 @@ def cell_rects(template: Template, page: Page) -> tuple[Rect, ...]:
     wide, high = page.width - side * 2 + gap_x, page.height - top - side + gap_y
     found = tuple(Rect(side + x * wide, top + y * high, w * wide - gap_x, h * high - gap_y) for x, y, w, h in template.cells)
     if any(min(r.w, r.h) < MIN_ITEM_SIZE_MM for r in found):
-        raise TemplateError("ページが小さくて、この並びにできません。ページを大きくするか、ほかの並びを選んでください。")
+        raise TemplateError("シートが小さくて、この並びにできません。シートを大きくするか、ほかの並びを選んでください。")
     return found
 
 

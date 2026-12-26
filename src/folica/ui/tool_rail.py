@@ -5,6 +5,7 @@ from __future__ import annotations
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import (
     QFrame,
+    QLabel,
     QScrollArea,
     QToolButton,
     QVBoxLayout,
@@ -14,29 +15,34 @@ from PySide6.QtWidgets import (
 from .icons import load_icon
 from .theme import ThemePalette
 
-_TOOL_GROUPS = (
-    (
-        ("select", "選択", "pointer", "選択 (V)"),
-        ("direct", "ダイレクト", "pointer2", "ダイレクト (A)"),
-    ),
-    (
-        ("graph", "グラフ", "chart-line", "グラフ (G)"),
-        ("text", "文字", "typography", "文字 (T)"),
-        ("arrow", "矢印", "arrow", "矢印 (L)"),
-        ("rect", "四角", "rect", "四角 (R)"),
-        ("ellipse", "丸", "circle", "丸 (O)"),
-        ("curve", "曲線", "curve", "曲線 (P)"),
-        ("image", "画像", "photo", "画像 (I)"),
-    ),
-    (("parts", "部品集", "puzzle", "部品集"),),
+# 道具の番号、名前、絵、キー、使い方
+_TOOL_GROUPS: tuple[tuple[str, tuple[tuple[str, str, str, str, str], ...]], ...] = (
+    ("選択", (
+        ("select", "選択", "pointer", "V", "動かす、大きさを変える、そろえる"),
+        ("direct", "ダイレクト", "pointer2", "A", "まとまりの中の1つや、線の点を直す"),
+    )),
+    ("図形", (
+        ("rect", "四角", "rect", "R", "引いて描く。Shift で正方形"),
+        ("ellipse", "丸", "circle", "O", "引いて描く。Shift で正円"),
+        ("arrow", "矢印", "arrow", "L", "引いて描く。物の上で離すとつながる"),
+    )),
+    ("描く", (
+        ("curve", "曲線", "curve", "P", "点を順に押す。ダブルクリックか Enter で終わる"),
+        ("text", "文字", "typography", "T", "置く所を押して打つ"),
+    )),
+    ("入れる", (
+        ("graph", "グラフ", "chart-line", "G", "Graphica のファイルを置く"),
+        ("image", "画像", "photo", "I", "PNG・JPEG・TIFF を置く"),
+        ("parts", "部品集", "puzzle", "", "用意した絵や、自分で登録したものを置く"),
+    )),
 )
 
 
-TOOL_LABELS: dict[str, str] = {tool_id: label for group in _TOOL_GROUPS for tool_id, label, _icon, _tip in group}
+TOOL_LABELS: dict[str, str] = {tool_id: label for _title, group in _TOOL_GROUPS for tool_id, label, *_rest in group}
 
 
 class ToolRail(QFrame):
-    """幅 72 px の縦スクロール可能な道具バー。"""
+    """絵だけの道具を縦に並べた帯。名前と使い方は、カーソルを合わせ続けると出る。"""
 
     tool_clicked = Signal(str, str)
 
@@ -44,7 +50,7 @@ class ToolRail(QFrame):
         super().__init__(parent)
         self.setObjectName("toolRail")
         self.setFrameShape(QFrame.Shape.NoFrame)
-        self.setFixedWidth(72)
+        self.setFixedWidth(48)
         self._icon_buttons: list[tuple[str, QToolButton, str]] = []
         self._active_tool_id: str = "select"
         self._last_palette: ThemePalette | None = None
@@ -59,24 +65,20 @@ class ToolRail(QFrame):
 
         content = QWidget()
         content.setObjectName("toolRailContent")
-        # 左右余白 2px・ボタン幅 60px にし、スクロールバー表示時でも「ダイレクト」が切れない余裕を残す
         layout = QVBoxLayout(content)
-        layout.setContentsMargins(2, 4, 2, 4)
-        layout.setSpacing(2)
+        layout.setContentsMargins(0, 8, 0, 8)
+        layout.setSpacing(4)
 
-        for group_idx, group in enumerate(_TOOL_GROUPS):
-            if group_idx > 0:
-                divider = QFrame()
-                divider.setFrameShape(QFrame.Shape.NoFrame)
-                divider.setProperty("orientation", "horizontalDivider")
-                divider.setFixedSize(40, 1)
-                layout.addWidget(divider, alignment=Qt.AlignmentFlag.AlignHCenter)
-            for tool_id, label, icon_name, tooltip in group:
-                btn = QToolButton(text=label, toolButtonStyle=Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+        for at, (title, group) in enumerate(_TOOL_GROUPS):
+            if at > 0:
+                layout.addSpacing(4)
+            layout.addWidget(QLabel(title, objectName="toolGroupTitle", alignment=Qt.AlignmentFlag.AlignCenter))
+            for tool_id, label, icon_name, key, use in group:
+                btn = QToolButton(text=label, toolButtonStyle=Qt.ToolButtonStyle.ToolButtonIconOnly)
                 btn.setProperty("role", "tool")
-                btn.setFixedWidth(60)
-                btn.setMinimumHeight(44)
-                btn.setToolTip(tooltip)
+                btn.setFixedSize(32, 32)
+                btn.setToolTip(f"{label} ({key})\n{use}" if key else f"{label}\n{use}")
+                btn.setAccessibleName(label)
                 btn.setCursor(Qt.CursorShape.PointingHandCursor)
                 btn.clicked.connect(
                     lambda _checked=False, tid=tool_id, name=label: self.tool_clicked.emit(tid, name),

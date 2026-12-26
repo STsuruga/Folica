@@ -80,7 +80,7 @@ class BaseSection(QWidget):
         super().__init__(parent)
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
-        self._layout.setSpacing(10)
+        self._layout.setSpacing(24)
         # 積んだ中でいちばん高い欄に、ほかの欄の高さもそろうので、囲みが伸びないように上へ寄せる
         self._layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         self._cards: list[SectionCard] = []

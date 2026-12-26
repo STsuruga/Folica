@@ -49,7 +49,7 @@ def _draw(pdf: bytes, size: tuple[int, int]) -> Image.Image:
     try:
         document.load(source)
         if document.status() != QPdfDocument.Status.Ready or document.pageCount() != 1:
-            raise ExportError("ページを描けませんでした。もう一度書き出してください。")
+            raise ExportError("シートを描けませんでした。もう一度書き出してください。")
         drawn = document.render(0, QSize(*size))
         page = QImage(*size, QImage.Format.Format_RGB888)
         if drawn.isNull() or page.isNull():
@@ -74,4 +74,4 @@ def _verify(path: Path, kind: str, size: tuple[int, int]) -> None:
     except Exception as exc:
         raise ExportError(f"書き出した {kind} を確認できませんでした。もう一度書き出してください。") from exc
     if not same:
-        raise ExportError(f"書き出した {kind} の大きさがページと合いませんでした。もう一度書き出してください。")
+        raise ExportError(f"書き出した {kind} の大きさがシートと合いませんでした。もう一度書き出してください。")

@@ -35,7 +35,7 @@ if TYPE_CHECKING:
     from .main_window import MainWindow
 
 FIX_VALUE_TOAST = "まだ渡していません。入れた数を直してから、もう一度押してください"
-NOTHING_TO_COPY = "渡すものがありません。ページに何か置くか、隠したものを出してから、やり直してください。"
+NOTHING_TO_COPY = "渡すものがありません。シートに何か置くか、隠したものを出してから、やり直してください。"
 UNEXPECTED = "思わぬ理由で、できませんでした。PowerPoint のスライドを確かめてから、もう一度やり直してください。"
 SENDING = "PowerPoint に渡す形にしています"
 SEARCHING = "PowerPoint の資料を調べています"
@@ -111,7 +111,7 @@ class PowerPointController(QObject):
         count = len(self._window.canvas_view.selected_ids)
         self._busy = True
         try:
-            as_picture = self.choose_way(f"選んだ {count} 個" if count else "ページ全体")
+            as_picture = self.choose_way(f"選んだ {count} 個" if count else "シート全体")
         finally:
             self._busy = False
         if as_picture is not None:
@@ -259,7 +259,7 @@ class PowerPointController(QObject):
             self._fail(NOTHING_TO_COPY)
             return
         sizes = self._window.canvas_view.measure_page_text_sizes(page)
-        what = f"選んだ {len(chosen)} 個" if chosen else "ページ全体"
+        what = f"選んだ {len(chosen)} 個" if chosen else "シート全体"
 
         def send(got: dict[SvgKey, bytes], notices: tuple[tuple[str, str], ...]) -> None:
             svgs = {item: data for (item, _shapes), data in got.items()}
@@ -322,7 +322,7 @@ class PowerPointController(QObject):
         doc = self._window.document
         fresh = next((p for p in doc.pages if p.id == page.id), None)
         if fresh is None:
-            self._fail("ページがなくなったので、入れ替えませんでした。")
+            self._fail("シートがなくなったので、入れ替えませんでした。")
             return
         wanted = {(t.graph_id, t.as_picture) for t in targets}
         graphs = {i.id: i for i in fresh.items if isinstance(i, Graph) and not i.hidden}

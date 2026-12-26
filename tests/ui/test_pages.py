@@ -46,7 +46,7 @@ def test_page_tabs_switch_without_creating_history(qapp) -> None:
     QTest.mouseClick(tab_p1, Qt.MouseButton.LeftButton)
     QApplication.processEvents()
     assert window.current_page_id == p1.id
-    assert window.inspector.props_heading_label.text() == f"{p1.name}のページ"
+    assert window.inspector.props_heading_label.text() == f"{p1.name}のタブ"
     assert window.canvas_view.page_rect_item.rect() == QRectF(0.0, 0.0, p1.width, p1.height)
     assert window.history.can_undo == undo_before
     assert not window.history.is_dirty

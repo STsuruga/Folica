@@ -20,6 +20,7 @@ from folica.model.edit import (
 from folica.model.history import History
 from folica.model.layers import delete_unlocked_visible_items, duplicate_visible_items, expand_move_ids
 from folica.model.renders import KeptRender
+from folica.receive import start_folica
 from folica.render.base import GraphRenderer
 from folica.render.fake import FakeRenderer
 
@@ -43,11 +44,15 @@ from .parts_panel import PartsPanel
 from .picture_controller import PictureController
 from .powerpoint_controller import PowerPointController
 from .receive_controller import ReceiveController
+from .rulers import RulerFrame
 from .share_controller import ShareController
+from .sheet_controller import SheetController
+from .sheet_list import SheetList
 from .shortcuts import handle_key
 from .text_bar_controller import TextBarController
 from .theme import ThemeName, ThemePalette, apply_theme, build_stylesheet, get_palette
 from .tool_rail import ToolRail
+from .zoom_bar import ZoomBar
 
 _NO_FRAME = _W.QFrame.Shape.NoFrame
 
@@ -79,7 +84,7 @@ class MainWindow(_W.QMainWindow):
         self.history, self.current_file = History(default_document()), None
         self._current_page_id: str = self.history.current.pages[0].id
         self.resize(1280, 720)
-        self.setMinimumSize(1024, 600)
+        self.setMinimumSize(1120, 640)
 
         root, body = _W.QWidget(), _W.QWidget()
         root_lay, body_lay = _lay(_W.QVBoxLayout, root), _lay(_W.QHBoxLayout, body)
@@ -87,8 +92,10 @@ class MainWindow(_W.QMainWindow):
         self.tool_rail, self.inspector = ToolRail(), InspectorPanel()
         self.tool_rail.tool_clicked.connect(self._on_tool_clicked)
         self._inspector_stack = self.inspector.stack
-        self.parts_panel = PartsPanel()
-        for w, st in ((self.tool_rail, 0), (self.parts_panel, 0), (self._build_center_area(), 1), (self.inspector, 0)):
+        self.parts_panel, self.sheet_list = PartsPanel(), SheetList()
+        self.start_window: Callable[[], None] = start_folica
+        center = self._build_center_area()
+        for w, st in ((self.tool_rail, 0), (self.parts_panel, 0), (self.sheet_list, 0), (center, 1), (self.inspector, 0)):
             body_lay.addWidget(w, stretch=st)
         self.parts = PartsController(self, self.parts_panel)
         self.export_controller = ExportController(self)
@@ -142,13 +149,13 @@ class MainWindow(_W.QMainWindow):
     def _build_menu(self) -> _W.QMenu:
         menu, acts = _W.QMenu(self), {}
         for label, keys, fn in (
-            ("新しい図", ["Ctrl+N"], self.new_document), ("開く...", ["Ctrl+O"], self.open_file),
+            ("新しい図(新しい窓)", ["Ctrl+N"], self.open_new_window), ("開く...", ["Ctrl+O"], self.open_file),
             ("保存", ["Ctrl+S"], self.save_file), ("名前を付けて保存...", ["Ctrl+Shift+S"], self.save_file_as),
             ("データを抜いて保存...", [], lambda: self.share.save_copy()),
             ("保存していない図を戻す...", [], lambda: self.backup.offer(tell_if_none=True)),
             ("Graphica で直したグラフを取り戻す...", [], lambda: self.graph_edit.offer_restore_dialog()),
             ("", [], None), ("元に戻す", ["Ctrl+Z"], self.undo), ("やり直す", ["Ctrl+Y", "Ctrl+Shift+Z"], self.redo),
-            ("", [], None), ("ページ全体を表示", ["Ctrl+0"], self.fit_page),
+            ("", [], None), ("全体を表示", ["Ctrl+0"], self.fit_page),
         ):
             if fn is None:
                 menu.addSeparator()
@@ -172,7 +179,6 @@ class MainWindow(_W.QMainWindow):
         header = HeaderBar()
         self.undo_button, self.redo_button, self.file_tab_label = header.undo_button, header.redo_button, header.file_tab_label
         header.menu_clicked.connect(self._open_menu)
-        header.new_clicked.connect(self.new_document)
         header.undo_clicked.connect(self.undo)
         header.redo_clicked.connect(self.redo)
         header.save_clicked.connect(self.save_file)
@@ -186,7 +192,7 @@ class MainWindow(_W.QMainWindow):
         center, card = _W.QFrame(objectName="centerArea", frameShape=_NO_FRAME), _W.QFrame(objectName="canvasCard", frameShape=_NO_FRAME)
         card_lay, stage = _lay(_W.QVBoxLayout, card), _W.QFrame(objectName="stageArea", frameShape=_NO_FRAME)
         self.page_tabs, self.align_bar, self.canvas_view = PageTabBar(), AlignBar(), PageCanvasView()
-        self.page_tabs.page_selected.connect(lambda pid: self.select_page(pid, fit=True))
+        self.sheets = SheetController(self)
         self.page_tabs.add_page_requested.connect(self.open_add_page_dialog)
         self.arrange = ArrangeController(self)
         self.inspector_link = InspectorController(self)
@@ -197,6 +203,7 @@ class MainWindow(_W.QMainWindow):
         self.text_bar_link = TextBarController(self.canvas_view)
         self.graph_controller = GraphController(self._graph_renderer, self.canvas_view, parent=self)
         self.graph_controller.visuals_updated.connect(self.arrange.refresh_basis)
+        self.graph_controller.visuals_updated.connect(self.sheets.refresh_soon)
         self.graph_drop = GraphDropHandler(self)
         self.pictures = PictureController(self)
         self.graph_edit = GraphEditController(self)
@@ -206,31 +213,34 @@ class MainWindow(_W.QMainWindow):
         self.canvas_view.tool_finished.connect(lambda: self.set_active_tool("select"))
         self.canvas_view.graph_open_requested.connect(self.graph_edit.open_graph)
         self.canvas_view.installEventFilter(self)  # 矢印キー等を QGraphicsView より先に捕捉
-        _lay(_W.QVBoxLayout, stage).addWidget(self.canvas_view)
+        self.rulers = RulerFrame(self.canvas_view)
+        _lay(_W.QVBoxLayout, stage).addWidget(self.rulers)
         for w, st in ((self.page_tabs, 0), (self.align_bar, 0), (stage, 1)):
             card_lay.addWidget(w, stretch=st)
-        _lay(_W.QVBoxLayout, center, (10, 10, 10, 10)).addWidget(card)
+        _lay(_W.QVBoxLayout, center).addWidget(card)
         return center
 
     def _build_status_bar(self) -> _W.QFrame:
-        bar = _W.QFrame(objectName="statusBarRow", frameShape=_NO_FRAME, minimumHeight=26, maximumHeight=26)
+        bar = _W.QFrame(objectName="statusBarRow", frameShape=_NO_FRAME, minimumHeight=32, maximumHeight=32)
         lay = _lay(_W.QHBoxLayout, bar, (12, 0, 12, 0), 16)
-        self.status_message_label, self.selection_count_label, self.zoom_label = (
-            _lbl("準備完了", role="status"), _lbl("0 個を選択", role="status"), _lbl("100%", role="status"),
-        )
+        self.status_message_label, self.selection_count_label = _lbl("準備完了", role="status"), _lbl("0 個を選択", role="status")
+        self.zoom_bar = ZoomBar()
+        self.zoom_label = self.zoom_bar.percent_button
+        self.zoom_bar.zoom_requested.connect(self.canvas_view.set_zoom)
+        self.zoom_bar.fit_requested.connect(self.fit_page)
         self.canvas_view.status_hint_changed.connect(self.status_message_label.setText)
-        self.theme_toggle_button = _W.QPushButton("暗い配色", minimumHeight=20, maximumHeight=20)
+        self.theme_toggle_button = _W.QPushButton("暗い配色", minimumHeight=24, maximumHeight=24)
         self.theme_toggle_button.setProperty("role", "themeToggle")
         self.theme_toggle_button.setObjectName("themeToggleButton")
         self.theme_toggle_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.theme_toggle_button.clicked.connect(lambda _c=False: self.toggle_theme())
-        for w, st in ((self.status_message_label, 1), (self.selection_count_label, 0), (self.zoom_label, 0), (self.theme_toggle_button, 0)):
+        for w, st in ((self.status_message_label, 1), (self.selection_count_label, 0), (self.theme_toggle_button, 0), (self.zoom_bar, 0)):
             lay.addWidget(w, stretch=st)
         return bar
 
     def _open_menu(self) -> None: self._menu.exec(self.header.menu_button.mapToGlobal(QPoint(0, self.header.menu_button.height() + 2)))
 
-    def _on_zoom_changed(self, z: float) -> None: self.zoom_label.setText(f"{round(z * 100)}%")
+    def _on_zoom_changed(self, z: float) -> None: self.zoom_bar.set_zoom(z, self.canvas_view.is_fitted)
 
     def _ask_unsaved_choice(self) -> file_ops.UnsavedChoice: return file_ops.ask_unsaved_choice(self)
 
@@ -285,7 +295,9 @@ class MainWindow(_W.QMainWindow):
 
     def _sync_document_ui(self, *, fit: bool = False) -> None:
         if all(p.id != self._current_page_id for p in self.document.pages):
-            self._current_page_id, fit = self.document.pages[0].id, True
+            before = self._size_shown
+            self._current_page_id = self.sheets.fallback(self.document)
+            fit = fit or (self.current_page.width, self.current_page.height) != before
         base = self.current_file.name if self.current_file is not None else "無題"
         display = f"{base} ●" if self.history.is_dirty else base
         self.file_tab_label.setText(display)
@@ -295,7 +307,8 @@ class MainWindow(_W.QMainWindow):
                       (self.redo_button, self.history.can_redo), (self._redo_action, self.history.can_redo)):
             w.setEnabled(ok)
         page = self.current_page
-        self.page_tabs.set_pages(self.document.pages, page.id)
+        self._size_shown = page.width, page.height
+        self.sheets.sync()
         self.graph_controller.sync_page(self.document, page.id)
         self.canvas_view.set_document_page(self.document, page.id, fit=fit)
         self._on_zoom_changed(self.canvas_view.zoom_factor)
@@ -315,6 +328,7 @@ class MainWindow(_W.QMainWindow):
         self.history.reset(doc, mark_saved=True)
         self.current_file, self._current_page_id = path, doc.pages[0].id
         self.graph_controller.reset(renders)
+        self.sheets.forget()
         self._sync_document_ui(fit=True)
         self.graph_edit.document_replaced(is_new=is_new)
         self.backup.file_changed()
@@ -330,7 +344,8 @@ class MainWindow(_W.QMainWindow):
     def select_page(self, page_id: str, *, fit: bool = True) -> bool:
         if all(p.id != page_id for p in self.document.pages):
             return False
-        self.finish_editing()
+        if not self.ready_to_leave():
+            return False
         self.canvas_view.setFocus()
         if page_id != self._current_page_id:
             self.canvas_view.clear_selection()
@@ -342,14 +357,26 @@ class MainWindow(_W.QMainWindow):
 
     def add_page_from_preset(self, name: str, width: float, height: float, kind: PageKind) -> Page:
         page = Page(id=new_id(), name=name, width=width, height=height, kind=kind)
-        new_doc = add_page(self.document, page)
-        self.canvas_view.clear_selection()
-        self._current_page_id = page.id
-        self.apply_document(new_doc, fit=True)
+        self.show_after(add_page(self.document, page), page.id, fit=True)
         return page
 
+    def show_after(self, doc: Document, page_id: str, *, fit: bool) -> bool:
+        """中身を変え、変えた後のシートを見せる。"""
+        if page_id != self._current_page_id:
+            self.canvas_view.clear_selection()
+            self._current_page_id = page_id
+        return self.apply_document(doc, fit=fit)
+
+    def ready_to_leave(self) -> bool:
+        """別のシートに移ってよいか。使えない値が打ってあれば、1度とどまって知らせる(欄は元の数に戻り、理由が出ている)。"""
+        if self.finish_editing():
+            return True
+        self.show_toast("入れた数は使えないので、元の数に戻しました")
+        return False
+
     def open_add_page_dialog(self) -> Page | None:
-        self.finish_editing()
+        if not self.ready_to_leave():
+            return None
         dlg = AddPageDialog(self)
         return None if dlg.exec() != _W.QDialog.DialogCode.Accepted else self.add_page_from_preset(*dlg.selected_preset())
 
@@ -427,6 +454,15 @@ class MainWindow(_W.QMainWindow):
             return True
         return True
 
+    def open_new_window(self) -> None:
+        self.finish_editing()
+        try:
+            self.start_window()
+        except OSError:
+            self.show_toast("新しい窓を開けませんでした。Folica をもう一度起動してください")
+            return
+        self.show_toast("新しい窓を開いています")
+
     def new_document(self, *, prompt_if_dirty: bool = True) -> bool:
         if prompt_if_dirty and not self.confirm_discard_or_save():
             return False
@@ -468,6 +504,7 @@ class MainWindow(_W.QMainWindow):
     def finish_editing(self) -> bool:
         """打ちかけのものを確定する。中身を変える・保存する・閉じる前に必ず呼ぶ。使えない値なら False。"""
         numbers_ok = self.inspector.commit_pending()
+        self.page_tabs.finish_editing()
         self.inspector.layers_panel.finish_editing()
         self.canvas_view.text_editor.finish()
         self.canvas_view.finish_active_tool()
@@ -503,7 +540,8 @@ class MainWindow(_W.QMainWindow):
         self._theme_name, self._palette = name, palette
         app = _W.QApplication.instance()
         apply_theme(app, name) if isinstance(app, _W.QApplication) else self.setStyleSheet(build_stylesheet(palette))
-        for w in (self.header, self.tool_rail, self.parts_panel, self.align_bar, self.page_tabs, self.inspector):
+        for w in (self.header, self.tool_rail, self.parts_panel, self.align_bar, self.page_tabs, self.inspector,
+                  self.sheet_list, self.rulers, self.zoom_bar):
             w.update_icons(palette)
         self.canvas_view.apply_palette(palette)
         self._dark_theme_action.setChecked(name == "dark")

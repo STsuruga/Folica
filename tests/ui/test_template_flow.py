@@ -21,7 +21,7 @@ def window(qapp):
 
 
 def _load(window, *items) -> None:
-    page = Page("p", "ページ", 180.0, 100.0, items=items)
+    page = Page("p", "シート", 180.0, 100.0, items=items)
     window._replace_document(Document(pages=(page,), projects={"pr": Project("pr", "x.gra", b"data")}), None)
 
 

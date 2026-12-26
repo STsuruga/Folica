@@ -27,6 +27,7 @@ from folica.model.graph_edit import (
     read_stable_gra,
     write_edit_info,
 )
+from folica.model.sheets import sheet_label
 from folica.model.sync import pages_using, project_to_update, sync_key
 from folica.render.base import NO_DATA
 from folica.render.launch import outside
@@ -180,6 +181,7 @@ class GraphEditController(QObject):
         self._poll_timer.timeout.connect(self._on_poll_timeout)
         self._debounce_timer = QTimer(self, singleShot=True, interval=DEBOUNCE_MS)
         self._debounce_timer.timeout.connect(self._on_debounce_timeout)
+        window.document_changed.connect(self._on_document_changed)
 
     @property
     def folder(self) -> Path | None:
@@ -474,6 +476,17 @@ class GraphEditController(QObject):
                 session.project_id = target
                 self._update_info(session)
 
+    def _on_document_changed(self, _doc: object) -> None:
+        # 同期を切った直後にグラフが消えても、付いていく先を取り違えないように、変わるたびに決め直す
+        self._retarget()
+        doc = self._window.document
+        for session in self._sessions:
+            if session.doc_generation != self._doc_generation or not session.warned_missing_proj:
+                continue
+            if _doc_uses_project(doc, session.project_id):
+                # 消えていた間に Graphica で保存した分を、元に戻したグラフに入れる
+                session.warned_missing_proj, session.pending_retry = False, True
+
     def _find_reusable_session(self, project_id: Id, data: bytes) -> _EditSession | None:
         for session in reversed(self._sessions):
             if session.doc_generation == self._doc_generation and session.project_id == project_id:
@@ -644,7 +657,7 @@ class GraphEditController(QObject):
             self._update_info(session)
         if applied:
             others = [p for p in pages_using(new_doc, session.project_id) if p.id != self._window.current_page_id]
-            where = f"「{others[0].name}」" if len(others) == 1 else f"ほかの {len(others)} ページ"
+            where = f"「{sheet_label(new_doc, others[0])}」" if len(others) == 1 else f"ほかの {len(others)} 枚のシート"
             self._window.show_toast(f"{REPLACED_TOAST}。{where}の同じグラフも替わりました" if others else REPLACED_TOAST)
         return False
 

@@ -122,11 +122,37 @@ QLabel#logoBadge {{
     border-radius: 6px; font-size: 10pt; font-weight: 700;
 }}
 QLabel#appTitle {{ background: transparent; color: {p.text}; font-size: 10pt; font-weight: 700; }}
-QFrame#fileTab {{
-    background-color: {p.surface}; border: none;
-    border-top-left-radius: 8px; border-top-right-radius: 8px;
+QLabel#fileNameLabel {{ background: transparent; color: {p.sub}; font-size: 9.5pt; }}
+QLabel#toolGroupTitle {{ background: transparent; color: {p.muted}; font-size: 8pt; }}
+
+QFrame#sheetList {{ background-color: {p.surface2}; border: none; border-right: 1px solid {p.border}; }}
+QFrame#sheetList QWidget {{ background: transparent; }}
+QScrollArea#tabScroll, QWidget#tabScrollContent {{ background: transparent; border: none; }}
+QFrame#sheetActions {{ border: none; border-top: 1px solid {p.border}; }}
+QLabel[role="sheetNumber"] {{ color: {p.muted}; font-size: 9pt; }}
+QLabel[role="sheetThumb"] {{ background-color: {p.page_bg}; border: 1px solid {p.strong}; border-radius: 2px; }}
+QFrame[role="sheetCard"][active="true"] QLabel[role="sheetNumber"] {{ color: {p.accent}; font-weight: 700; }}
+QFrame[role="sheetCard"][active="true"] QLabel[role="sheetThumb"] {{ border: 2px solid {p.accent}; }}
+QFrame[role="sheetCard"][focused="true"] QLabel[role="sheetThumb"] {{ border: 2px solid {p.selection}; }}
+QFrame#sheetDropLine {{ background-color: {p.selection}; border: none; }}
+QFrame#sheetList QFrame#sheetDropLine {{ background-color: {p.selection}; }}
+
+QWidget#zoomBar {{ background: transparent; }}
+QWidget#zoomBar QToolButton, QWidget#zoomBar QPushButton {{
+    background-color: transparent; color: {p.sub}; border: none; border-radius: 6px; padding: 0px 4px; font-size: 9pt;
 }}
-QLabel#fileTabLabel {{ background: transparent; color: {p.text}; font-size: 9.5pt; font-weight: 600; }}
+QWidget#zoomBar QToolButton:hover, QWidget#zoomBar QPushButton:hover {{ background-color: {p.soft}; color: {p.text}; }}
+QSlider {{ background: transparent; }}
+QSlider::groove:horizontal {{ height: 4px; border-radius: 2px; background-color: {p.strong}; }}
+QSlider::handle:horizontal {{ width: 12px; height: 12px; margin: -4px 0; border-radius: 6px; background-color: {p.accent}; }}
+QSlider::handle:horizontal:focus {{ background-color: {p.selection}; }}
+QSlider::handle:horizontal:disabled {{ background-color: {p.strong}; }}
+QFrame#zoomPopup {{ background-color: {p.surface}; border: 1px solid {p.strong}; border-radius: 8px; }}
+QPushButton[role="zoomChoice"] {{
+    background-color: transparent; color: {p.text}; border: none; border-radius: 6px; padding: 0px 8px; text-align: left; font-size: 9pt;
+}}
+QPushButton[role="zoomChoice"]:hover {{ background-color: {p.surface2}; }}
+QPushButton[role="zoomChoice"][active="true"] {{ background-color: {p.soft}; font-weight: 600; }}
 
 QToolButton[role="icon"], QToolButton#menuButton, QToolButton#copyMenuButton {{
     background-color: transparent; color: {p.sub}; border: none; border-radius: 8px; padding: 0px;
@@ -160,7 +186,7 @@ QFrame[orientation="verticalDivider"], QFrame[orientation="horizontalDivider"] {
 
 QToolButton[role="tool"] {{
     background-color: transparent; color: {p.sub}; border: none;
-    border-radius: 8px; padding: 4px 1px 2px 1px; font-size: 8pt;
+    border-radius: 8px; padding: 0px;
 }}
 QToolButton[role="tool"][open="true"] {{ background-color: {p.soft}; color: {p.text}; }}
 QToolButton[role="tool"]:hover {{ background-color: {p.soft}; color: {p.text}; }}
@@ -179,11 +205,10 @@ QFrame#textBar QToolButton:hover {{ background-color: {p.soft}; }}
 QFrame#textBar QToolButton:checked {{ background-color: {p.accent}; color: {p.on_accent}; }}
 
 QFrame#canvasCard {{
-    background-color: {p.surface}; border: 1px solid {p.border}; border-radius: 12px;
+    background-color: {p.surface}; border: none;
 }}
 QFrame#pageTabRow {{
     background-color: {p.surface}; border: none; border-bottom: 1px solid {p.border};
-    border-top-left-radius: 11px; border-top-right-radius: 11px;
 }}
 QFrame#pageTabBadge {{ background-color: {p.soft}; border: none; border-radius: 8px; }}
 QLabel#pageTabTitle {{ background: transparent; color: {p.text}; font-size: 9pt; font-weight: 600; }}
@@ -201,7 +226,6 @@ QCheckBox::indicator:focus {{ border-color: {p.accent}; }}
 QFrame#alignBarRow {{ background-color: {p.surface}; border: none; border-bottom: 1px solid {p.border}; }}
 QFrame#stageArea {{
     background-color: {p.surface2}; border: none;
-    border-bottom-left-radius: 11px; border-bottom-right-radius: 11px;
 }}
 QFrame#pagePlaceholder {{
     background-color: {p.page_bg}; border: 1px solid {p.page_border}; border-radius: 0px;
@@ -227,7 +251,7 @@ QPushButton[role="inspectorTab"]:checked {{
     color: {p.text}; font-weight: 600; border-bottom: 2px solid {p.accent};
 }}
 QLabel#inspectorHeading {{ background: transparent; color: {p.text}; font-size: 10pt; font-weight: 600; }}
-QFrame#inspectorGroupCard {{ background: transparent; border: 1px solid {p.border}; border-radius: 10px; }}
+QFrame#inspectorGroupCard {{ background: transparent; border: none; }}
 QLabel#inspectorGroupTitle {{ background: transparent; color: {p.text}; font-size: 9.5pt; font-weight: 600; }}
 QFrame#inspectorNoteCard, QFrame#presetOptionCard {{ background-color: {p.surface2}; border: none; border-radius: 8px; }}
 QLabel#inspectorHint {{ background: transparent; color: {p.sub}; font-size: 9pt; }}
@@ -248,6 +272,10 @@ QLineEdit {{
 }}
 QLineEdit:focus {{ border: 1px solid {p.selection}; }}
 QLineEdit[error="true"] {{ border: 1.5px solid {p.danger}; }}
+
+QLineEdit[role="sliderNumber"] {{ background: transparent; border-color: transparent; padding: 0px 4px; }}
+QLineEdit[role="sliderNumber"]:hover {{ border-color: {p.strong}; }}
+QLineEdit[role="sliderNumber"]:focus {{ background-color: {p.surface}; border-color: {p.selection}; }}
 
 QComboBox {{
     background-color: {p.surface}; color: {p.text};

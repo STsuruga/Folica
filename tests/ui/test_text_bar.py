@@ -110,7 +110,7 @@ def test_place_near_the_text(target: QRectF, expected: tuple[int, int]) -> None:
 @pytest.mark.parametrize("zoom", [None, 4.0])
 def test_bar_stays_in_the_window_and_off_the_text(qapp, point, zoom) -> None:
     window = open_window()
-    window.resize(1024, 600)
+    window.resize(window.minimumSize())
     qapp.processEvents()
     view = window.canvas_view
     if zoom:

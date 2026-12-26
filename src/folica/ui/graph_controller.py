@@ -7,7 +7,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtGui import QImage
 
 from folica.model.document import Document, Graph, Id, Page
@@ -24,6 +24,8 @@ from folica.ui.graph_cache import (
 
 if TYPE_CHECKING:
     from folica.ui.canvas.view import PageCanvasView
+
+_STILL_PX = 400
 
 
 def adjust_frames_for_size(
@@ -113,6 +115,7 @@ class GraphController(QObject):
         self._item_states: dict[Id, _ItemRenderState] = {}
         self._kept: dict[RenderKey, KeptRender] = {}  # ファイルに入れる絵。画面用のキャッシュと違い、使っている間は捨てない
         self._last: dict[Id, RenderKey] = {}  # 要素ごとの、最後に描けた絵
+        self._still: dict[RenderKey, GraphVisual] = {}  # 一覧用の小さな絵
         self._told_version = ""
 
         self._renderer.rendered.connect(self._on_rendered)
@@ -137,6 +140,23 @@ class GraphController(QObject):
         state = self._item_states.get(item_id)
         return state.visual if state is not None else None
 
+    def still_visual(self, doc: Document, graph: Graph) -> GraphVisual | None:
+        """一覧の小さな絵に使う、もうある絵。見えていないシートのグラフでも、新しく描くことは頼まない。"""
+        page = self._current_page()
+        if page is not None and any(i.id == graph.id for i in page.items):
+            return self.visual_for(graph.id)
+        if (render := self._kept_of(doc, graph)) is None:
+            return None
+        if (visual := self._still.get(render.key)) is None:
+            image = QImage()
+            if not image.loadFromData(render.image, "PNG") or image.isNull():
+                return None
+            token, self._next_token = self._next_token, self._next_token + 1
+            small = image.scaledToWidth(min(image.width(), _STILL_PX), Qt.TransformationMode.SmoothTransformation)
+            visual = self._still[render.key] = GraphVisual(image=small, token=token)
+            self._still = {key: v for key, v in self._still.items() if key in self._kept}
+        return visual
+
     def error_for(self, item_id: Id) -> str | None:
         """要素 ID の直近エラー理由を返す。正常時は None。"""
         state = self._item_states.get(item_id)
@@ -159,7 +179,7 @@ class GraphController(QObject):
     def reset(self, kept: Iterable[KeptRender] = ()) -> None:
         """別の図を開いた・新規作成したときに進行中の頼みと表示状態をリセットする。kept は、ファイルに入っていた絵。"""
         self._generation += 1
-        self._kept, self._last, self._told_version = {}, {}, ""
+        self._kept, self._last, self._still, self._told_version = {}, {}, {}, ""
         for render in kept:
             self._kept[render.key] = render
             self._last[render.item] = render.key

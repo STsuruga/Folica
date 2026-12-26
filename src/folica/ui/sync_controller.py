@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject
 from PySide6.QtWidgets import QButtonGroup, QDialog, QRadioButton, QWidget
 
 from folica.model.document import Id, Page
+from folica.model.sheets import sheet_label
 from folica.model.sync import Keep, SyncState, differs_from_others, find_graph, pages_using, rejoin, set_apart, sync_state
 
 from .inspector.sync_card import places
@@ -64,7 +66,13 @@ class SyncController(QObject):
         """1つだけ選んだグラフの同期。出せないときは None。"""
         doc, ids = self._window.document, self._window.selected_ids
         graph = find_graph(doc, ids[0]) if len(ids) == 1 else None
-        return None if graph is None or doc.projects[graph.project].removed else sync_state(doc, graph.id)
+        if graph is None or doc.projects[graph.project].removed:
+            return None
+        state = sync_state(doc, graph.id)
+        return replace(state, moving=self._named(state.moving), apart=self._named(state.apart))
+
+    def _named(self, pages: tuple[Page, ...]) -> tuple[Page, ...]:
+        return tuple(replace(p, name=sheet_label(self._window.document, p)) for p in pages)
 
     def switch(self, on: bool) -> bool:
         """変えたら True。やめたときは、呼んだ側が印を元に戻す。"""
@@ -93,4 +101,4 @@ class SyncController(QObject):
 
     def _on_pages(self, graph_id: Id) -> tuple[Page, ...]:
         doc = self._window.document
-        return pages_using(doc, find_graph(doc, graph_id).apart_from or "")
+        return self._named(pages_using(doc, find_graph(doc, graph_id).apart_from or ""))

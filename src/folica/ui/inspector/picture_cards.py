@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import unicodedata
 from collections.abc import Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QSignalBlocker, Qt, Signal
-from PySide6.QtGui import QWheelEvent
-from PySide6.QtWidgets import QLabel, QSlider, QWidget
+from PySide6.QtCore import QSignalBlocker, Qt, QTimer, Signal
+from PySide6.QtGui import QFocusEvent, QWheelEvent
+from PySide6.QtWidgets import QLabel, QLineEdit, QSlider, QWidget
 
 from folica.model.document import Id, Item, Page, Picture, ScaleBar
 from folica.model.picture import CHANGED_NOTE, bar_fits, crop_of
@@ -30,6 +31,14 @@ class _Slider(QSlider):
         event.ignore()  # 欄を下へ送るつもりで、値を変えてしまわないように
 
 
+class _SliderNumber(QLineEdit):
+    """見た目は字だけ。押すと、打てる欄になる。"""
+
+    def focusInEvent(self, event: QFocusEvent) -> None:
+        super().focusInEvent(event)
+        QTimer.singleShot(0, self, self.selectAll)
+
+
 class SliderField(QWidget):
     previewed = Signal(float)  # 動かしている間
     value_committed = Signal(float)  # 離したとき、キーで動かしたとき
@@ -40,16 +49,53 @@ class SliderField(QWidget):
         self.slider = _Slider(Qt.Orientation.Horizontal, objectName=object_name)
         self.slider.setRange(low, high)
         self.slider.setPageStep(10)
-        self.number = QLabel("0")
-        self.number.setFixedWidth(30)
+        self.number = _SliderNumber("0", objectName=object_name.replace("Slider", "Input"))
+        self.number.setProperty("role", "sliderNumber")
+        self.number.setFixedWidth(44)
         self.number.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.number.setToolTip("押すと、数を打って決められます")
+        self.number.editingFinished.connect(self.commit)
+        self._shown = "0"
+        # 下の3つは NumberField と同じ形。保存やシートの切り替えの前に、打ちかけの数もまとめて決まる
+        self.line_edit, self._error_label = self.number, None
+        self.before_commit: Callable[[], None] = lambda: None
         layout.addWidget(self.slider, stretch=1)
         layout.addWidget(self.number)
         self.slider.valueChanged.connect(self._changed)
         self.slider.sliderReleased.connect(lambda: self.value_committed.emit(float(self.slider.value())))
 
+    def has_pending(self) -> bool:
+        return self.number.text() != self._shown
+
+    def restore_pending(self, raw: str) -> None:
+        self.number.setText(raw)
+
+    def set_error(self, _has_error: bool, _message: str = "") -> None:
+        """数でないものは元に戻すので、間違いの印は要らない。"""
+
+    def commit(self) -> bool:
+        """打った数を決める。範囲を外れたら近い方に、数でなければ元に戻す。"""
+        if not self.has_pending():
+            return True
+        try:
+            typed = float(unicodedata.normalize("NFKC", self.number.text()).strip().rstrip("%"))
+            value = round(max(self.slider.minimum(), min(self.slider.maximum(), typed)))
+        except (ValueError, OverflowError):
+            self._show(self._shown)
+            return True
+        self._show(str(value))
+        with QSignalBlocker(self.slider):
+            self.slider.setValue(value)
+        self.before_commit()
+        self.value_committed.emit(float(value))
+        return True
+
+    def _show(self, text: str) -> None:
+        self._shown = text
+        self.number.setText(text)
+
     def _changed(self, value: int) -> None:
-        self.number.setText(str(value))
+        self._show(str(value))
         (self.previewed if self.slider.isSliderDown() else self.value_committed).emit(float(value))
 
     def set_value(self, value: float | None) -> None:
@@ -58,7 +104,7 @@ class SliderField(QWidget):
             return
         with QSignalBlocker(self.slider):
             self.slider.setValue(round(value or 0))
-        self.number.setText("—" if value is None else str(round(value)))
+        self._show("—" if value is None else str(round(value)))
 
 
 class PictureCards:
@@ -116,6 +162,8 @@ class PictureCards:
 
     def _slider(self, card, label: str, key: str, low: int, high: int) -> SliderField:
         field = SliderField(label, low, high, f"{key}Slider")
+        field.before_commit = lambda: self._section.before_change()
+        self._section._number_fields.append(field)
         card.body_layout.addWidget(field)
         field.previewed.connect(lambda v: self._section.items_preview_requested.emit({i.id: {key: v} for i in self._pictures()}))
         self._section._connect_choice(field.value_committed, lambda v: self._change(**{key: v}))
