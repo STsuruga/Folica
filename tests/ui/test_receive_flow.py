@@ -87,6 +87,16 @@ def test_the_graph_is_placed_and_one_undo_removes_it(window, prefix, graph) -> N
     assert window.document == before
 
 
+def test_a_graph_sent_back_from_a_work_file_keeps_its_own_name(window, prefix, graph) -> None:
+    """Folica から開いたグラフを、Graphica で「Folica に送る」。"""
+    window.receive.start(prefix)
+    assert _send(graph.rename(graph.with_name("[Folica] 吸光度 A.gra")), prefix) == receive.RECEIVED
+    _until(lambda: window.current_page.items)
+    (item,) = window.current_page.items
+    assert (item.name, window.document.projects[item.project].file_name) == ("吸光度 A", "吸光度 A.gra")
+    assert "[Folica]" not in window.toast_label.text()
+
+
 def test_graphs_sent_one_after_another_do_not_hide_each_other(window, prefix, graph) -> None:
     window.receive.start(prefix)
     for count in (1, 2, 3):

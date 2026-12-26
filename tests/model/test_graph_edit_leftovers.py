@@ -22,6 +22,12 @@ from folica.model.graph_edit import (
 BASE_TIME = 1_700_000_000.0
 
 
+@pytest.fixture(autouse=True)
+def _written_by_first_version(monkeypatch) -> None:
+    """0.1.0 が書いた、印の無い作業用ファイル。新しい版でも、同じに拾い、片付ける。"""
+    monkeypatch.setattr(graph_edit, "edit_gra_filename", graph_edit.safe_gra_filename)
+
+
 def _fid(ch: str) -> str:
     return ch * 32
 

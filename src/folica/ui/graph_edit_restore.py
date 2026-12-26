@@ -107,7 +107,7 @@ class GraphEditRestore:
         self.choose_save_path: ChooseSavePathFn = (
             choose_save_path
             if choose_save_path is not None
-            else (lambda leftover: choose_gra_save_path(self._window, leftover.file_name))
+            else (lambda leftover: choose_gra_save_path(self._window, leftover.shown_name))
         )
         self._scheduled_generation: int | None = None
         self._offer_retry_ms = OFFER_RETRY_MS
@@ -168,7 +168,7 @@ class GraphEditRestore:
                 if data_sha256(project.data) != candidate.taken_sha256:
                     continue
 
-                display_name = project.file_name or candidate.file_name
+                display_name = project.file_name or candidate.shown_name
                 self._controller.pause()
                 try:
                     accepted = bool(ask(candidate, display_name))
@@ -357,7 +357,7 @@ class GraphEditRestore:
             return False
         page = self._window.current_page
         placed_ids = self._window.graph_drop.place_gra_data(
-            [(target.file_name, result.data)],
+            [(target.shown_name, result.data)],
             center_mm=(page.width / 2.0, page.height / 2.0),
         )
         if not placed_ids:
