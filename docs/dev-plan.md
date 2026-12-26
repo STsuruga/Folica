@@ -41,6 +41,7 @@ A に入れないものは、試しで難しさが分かっている所(別の�
 | 点検 | ruff(1行 140 字まで) |
 | A で足してよい部品 | 上の3つだけ。ほかが要るときは、入れる前にユーザーに聞く |
 | D で使う部品 | python-pptx、lxml、Pillow、pywin32(Windows だけ)。`powerpoint/` の中だけで使う |
+| C4 で使う部品 | pypdf(BSD-3)。`export/` の中だけで使う(2026-12-26 にユーザーが了承) |
 
 matplotlib と Graphica の部品は読み込まない。AGPL のコードは写さない(Tavotto を含む)。
 
@@ -68,12 +69,14 @@ src/folica/
     fake.py            仮の絵を描く人
     protocol.py  worker_process.py  graphica.py    Graphica の描く役とのやりとり(C1)
     locate.py          描く役のある Graphica を探す(C2)
+  export/pdf.py        1ページの PDF を作る(C4)
   powerpoint/          グラフと図を PowerPoint に渡す(D。Claude が作る。画面の作業では変えない)
   ui/
     main_window.py  header.py  tool_rail.py  align_bar.py  arrange_controller.py  page_tabs.py  shortcuts.py  file_ops.py  theme.py  icons.py
     inspector/(panel.py  fields.py  sections.py)  inspector_controller.py  layers.py(T10)
     backup_controller.py  backup_dialog.py            自動保存と復旧(E2)
     graph_edit_controller.py  graph_edit_restore.py  graph_edit_dialog.py  Graphica で直す・取り戻す(C3)
+    export_controller.py  export_dialog.py            書き出し(C4)
     canvas/  view.py  items.py  overlay.py  text_layout.py  text_edit.py  text_buffer.py  text_input.py  text_marks.py  text_breaks.py
     text_bar.py  text_bar_controller.py  symbols.py      文字を打つときの小さな帯と、特殊文字
     tools/   base.py(道具の共通の形)  select.py  shape.py  arrow.py  curve.py  text.py  direct.py  graph.py

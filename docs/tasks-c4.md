@@ -53,3 +53,22 @@
 - 上の決まりを1つずつ。特に: 重ね順(グラフの上と下の図形) / 隠したもの / ページの大きさ / 文字が取り出せる / 合わない PDF を使わない / 1つ失敗したら何も書かない / やめた後の返事 / 途中で図が変わる / 前からあるファイルが残る / PDF の情報。
 - グラフの PDF は、テストの中で `QPdfWriter` で作る。本物の Graphica を起動しない。
 - 位置は、`QPdfDocument` で絵にして、決まった所の色で確かめる(0.2 mm 以内)。
+
+## 班どうしのつなぎ目(司令塔が決めた。変えない)
+
+`src/folica/export/pdf.py`:
+
+```python
+class ExportError(Exception):
+    """str(exc) は、そのまま画面に出せる日本語。"""
+
+def write_page_pdf(page: Page, graph_pdfs: Mapping[Id, bytes], target: Path) -> None:
+    """page を target に書く。graph_pdfs は、隠していないグラフの item.id ごとの PDF。足りない・大きさが違う・書けないなら ExportError。"""
+```
+
+| 班 | ファイル |
+|---|---|
+| A | `src/folica/export/__init__.py`、`src/folica/export/pdf.py`、`tests/export/__init__.py`(ほかのテストのフォルダにあるときだけ)、`tests/export/test_export_pdf.py` |
+| B | `src/folica/ui/export_dialog.py`、`export_controller.py`、`main_window.py` と `header.py` と `graph_controller.py` のつなぎ、`src/folica/render/base.py` と `graphica.py`(`pdf_failed`)、`tests/ui/test_export_flow.py`、`tests/render/test_graphica_renderer.py` |
+
+B は、A ができる前に作るので、テストでは `write_page_pdf` を置き換える。
