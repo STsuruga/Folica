@@ -914,12 +914,17 @@ def test_scheduled_offer_waits_for_modal_and_pause_and_stops_on_change_or_close(
             assert folder == tmp_path / "parts"
             events.append("parts")
 
+    class _FakeReceive:
+        def start(self) -> None:
+            assert events[-1] == "show"  # 窓が出てから受け取る
+
     class _FakeWindow:
         def __init__(self, renderer=None) -> None:
             self.backup = _FakeBackup()
             self.graph_edit = _FakeGraphEdit()
             self.graph_controller = _FakeGraphController()
             self.parts = _FakeParts()
+            self.receive = _FakeReceive()
 
         def show_toast(self, _msg: str) -> None:
             pass
