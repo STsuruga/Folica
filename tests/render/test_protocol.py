@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from folica.render.protocol import Hello, ProtocolError, Rendered, WorkerError, parse_line, reason_for, render_line
+from folica.render.protocol import Hello, ProtocolError, Rendered, WorkerError, notice_for, parse_line, reason_for, render_line
 
 
 def test_render_line_is_one_line_and_leaves_out_unset_fonts() -> None:
@@ -20,6 +20,8 @@ def test_parse_known_messages_and_ignore_unknown() -> None:
     assert parse_line(hello) == Hello(1, "t", frozenset({"a"}))
     assert parse_line(b'{"type": "rendered", "id": 2, "output": "png", "size_mm": [8, 6], "frames_mm": [[1, 2, 3, 4]]}') == Rendered(
         2, "png", (8.0, 6.0), ((1.0, 2.0, 3.0, 4.0),))
+    warned = b'{"type": "rendered", "id": 2, "output": "png", "size_mm": [8, 6], "frames_mm": [], "warnings": [{"code": "x"}, 3, {}]}'
+    assert parse_line(warned).warnings == ("x",)
     assert parse_line(b'{"type": "error", "id": 2, "code": "x"}') == WorkerError(2, "x")
     assert parse_line(b'{"type": "tomorrow"}') is None
 
@@ -41,3 +43,9 @@ def test_broken_messages_are_refused(line: bytes) -> None:
 def test_unknown_error_code_still_has_a_reason() -> None:
     assert "プラグイン" in reason_for("plugin_missing")
     assert "描けませんでした" in reason_for("something_new")
+
+
+def test_notices_are_told_once_and_unknown_ones_are_not_hidden() -> None:
+    assert notice_for(()) is None
+    assert "□" in notice_for(("glyph_missing",))
+    assert notice_for(("new", "newer")).count("Graphica から知らせがあります") == 1

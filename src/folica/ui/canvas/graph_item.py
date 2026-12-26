@@ -13,6 +13,7 @@ _PLACEHOLDER_BG = "#FFFFFF"
 _PLACEHOLDER_BORDER = "#CBD0D5"
 _PLACEHOLDER_TEXT = "#737C84"
 _ERROR_COLOR = "#B93A30"
+_NOTICE_COLOR = "#B45309"
 _FONT_BASE_PX = 100
 
 
@@ -24,12 +25,13 @@ class GraphVisual:
     token: int = 0
     pending: bool = False
     error: str | None = None
+    notice: str | None = None  # 絵は出ているが、知らせること
 
     def same_appearance(self, other: GraphVisual | None) -> bool:
         """描画結果が同じ見た目になるか O(1) で判定する(items.py の shows() 用)。"""
         if other is None:
-            return self.token == 0 and not self.pending and self.error is None
-        return self.token == other.token and self.pending == other.pending and self.error == other.error
+            return self.token == 0 and not self.pending and self.error is None and self.notice is None
+        return (self.token, self.pending, self.error, self.notice) == (other.token, other.pending, other.error, other.notice)
 
 
 def _cosmetic_pen(color: str, width_px: float = 1.0, *, dash: bool = False) -> QPen:
@@ -62,7 +64,7 @@ def _draw_centered_label(painter: QPainter, rect: QRectF, text: str, color: str,
     painter.restore()
 
 
-def _draw_error_badge(painter: QPainter, outer: QRectF) -> None:
+def _draw_badge(painter: QPainter, outer: QRectF, color: str) -> None:
     short_side = min(outer.width(), outer.height())
     if short_side <= 0.5:
         return
@@ -74,7 +76,7 @@ def _draw_error_badge(painter: QPainter, outer: QRectF) -> None:
 
     painter.save()
     painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QBrush(QColor(_ERROR_COLOR)))
+    painter.setBrush(QBrush(QColor(color)))
     painter.drawEllipse(badge_rect)
     _draw_centered_label(painter, badge_rect, "!", "#FFFFFF", bold=True)
     painter.restore()
@@ -100,4 +102,6 @@ def draw_graph(painter: QPainter, item: Graph, visual: GraphVisual | None) -> No
             _draw_centered_label(painter, outer, "描いています", _PLACEHOLDER_TEXT)
 
     if has_error:
-        _draw_error_badge(painter, outer)
+        _draw_badge(painter, outer, _ERROR_COLOR)
+    elif visual is not None and visual.notice:
+        _draw_badge(painter, outer, _NOTICE_COLOR)

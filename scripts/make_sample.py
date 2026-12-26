@@ -26,6 +26,7 @@ from folica.model.storage import save_document
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_OUTPUT = ROOT / "samples" / "first.folica"
+GRAPHS = ROOT / "samples" / "graphs"  # 計算で作った、作り物のグラフ(Graphica の見本と同じもの)
 
 _BOX_FILL = "#E6EEF0"
 _BOX_STROKE = Stroke(color="#0F4C5C", width_pt=1.0, dash="solid")
@@ -78,8 +79,8 @@ def _sub_label(item_id: str, x: float, y: float, base: str, sub: str, size_pt: f
 def build_sample_document() -> Document:
     """何度呼び出しても完全に同じ内容・同じ ID の見本 Document を返す。"""
     projects = {
-        "proj_a": Project(id="proj_a", file_name="吸光度.gra", data=b"Folica sample graph A\n"),
-        "proj_b": Project(id="proj_b", file_name="電流電圧.gra", data=b"Folica sample graph B\n"),
+        "proj_a": Project(id="proj_a", file_name="吸光度.gra", data=(GRAPHS / "japanese_math.gra").read_bytes()),
+        "proj_b": Project(id="proj_b", file_name="電流電圧.gra", data=(GRAPHS / "line.gra").read_bytes()),
     }
 
     paper_items = (

@@ -33,7 +33,7 @@ def send(raw: bytes) -> None:
     socket.waitForBytesWritten(5000)
 
 
-token = "ちがう合言葉" if mode == "stranger" else os.environ["FOLICA_TOKEN"]
+token = "ちがう合言葉" if mode == "stranger" else os.environ["GRAPHICA_RENDER_TOKEN"]
 features = ["render.png", "frames"] + (["render.font"] if mode == "font" else [])
 major = {"old": 0, "new": 2}.get(mode, 1)
 send(json.dumps({"type": "hello", "protocol": [major, 7], "token": token, "features": features, "extra": 1}).encode())
@@ -67,5 +67,7 @@ while socket.state() == QLocalSocket.LocalSocketState.ConnectedState:
         send(b'{"type": "news", "from": "newer version"}')
         size = [job["size_mm"][0] + (5 if order == "big" else 0), job["size_mm"][1]]
         answer = {"type": "rendered", "id": job["id"], "output": "png", "size_mm": size, "frames_mm": [[1, 2, 30, 20.5]]}
+        if order == "warn":
+            answer["warnings"] = [{"code": "glyph_missing", "message": "x"}]
         send(json.dumps(answer).encode())
 log("end")

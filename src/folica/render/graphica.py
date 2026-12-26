@@ -3,17 +3,28 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
-from PySide6.QtCore import QObject, QTemporaryDir, QTimerEvent
+from PySide6.QtCore import QObject, QTemporaryDir, QTimerEvent, Signal
 
 from folica.model.document import Id
 from folica.render.base import GraphRenderer, RenderRequest, RenderResult
-from folica.render.protocol import FEATURE_FONT, SIZE_TOLERANCE_MM, Hello, Rendered, WorkerError, reason_for, render_line
+from folica.render.locate import GraphicaUnavailable
+from folica.render.protocol import (
+    FEATURE_FONT,
+    SIZE_TOLERANCE_MM,
+    Hello,
+    Rendered,
+    WorkerError,
+    notice_for,
+    reason_for,
+    render_line,
+)
 from folica.render.worker_process import WorkerProcess
 
 RENDER_DPI = 300
+MAX_SIDE_PX = 8000  # Qt が読める絵は 256 MB まで。長い辺が 677 mm を超えるグラフだけ、粗くする
 START_TIMEOUT_MS = 180_000  # ふだんは数秒。PC を起動した直後は、試しで 37 秒かかった
 JOB_TIMEOUT_MS = 120_000  # 20万点の図でも数秒。これを過ぎたら止まっているとみなす
 MAX_TRIES = 2
@@ -34,13 +45,22 @@ class _Job:
     dropped: bool = False  # 新しい頼みが来た。返事は捨てる
 
 
+def render_dpi(width_mm: float, height_mm: float) -> int:
+    return max(1, min(RENDER_DPI, int(MAX_SIDE_PX * 25.4 / max(width_mm, height_mm))))
+
+
 class GraphicaRenderer(GraphRenderer):
+    """find は、起動するたびに呼ぶ。Folica を開いたまま Graphica を入れても、次から描ける。"""
+
+    unavailable = Signal(str)  # Graphica とつながらない理由。同じ理由は、つながるまで1回だけ
+
     def __init__(
-        self, command: Sequence[str], *, start_timeout_ms: int = START_TIMEOUT_MS, job_timeout_ms: int = JOB_TIMEOUT_MS,
+        self, find: Callable[[], Sequence[str]], *, start_timeout_ms: int = START_TIMEOUT_MS, job_timeout_ms: int = JOB_TIMEOUT_MS,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
-        self._command = tuple(command)
+        self._find = find
+        self._told = ""
         self._start_timeout_ms, self._job_timeout_ms = start_timeout_ms, job_timeout_ms
         self._folder: QTemporaryDir | None = None
         self._worker: WorkerProcess | None = None
@@ -100,7 +120,12 @@ class GraphicaRenderer(GraphRenderer):
         if self._closed or self._job is not None or not self._waiting:
             return
         if self._worker is None:
-            self._worker = WorkerProcess(self._command, start_timeout_ms=self._start_timeout_ms, parent=self)
+            try:
+                command = self._find()
+            except GraphicaUnavailable as exc:
+                self._give_up(str(exc))
+                return
+            self._worker = WorkerProcess(command, start_timeout_ms=self._start_timeout_ms, parent=self)
             self._worker.ready.connect(self._on_ready)
             self._worker.message.connect(self._on_message)
             self._worker.gone.connect(self._on_gone)
@@ -121,7 +146,7 @@ class GraphicaRenderer(GraphRenderer):
         self._job_timer = self.startTimer(self._job_timeout_ms)
         self._worker.send(render_line(
             job.id, job.project_path, (request.width, request.height), {"png": job.png_path},
-            dpi=RENDER_DPI, font_pt=request.font_pt, font=request.font,
+            dpi=render_dpi(request.width, request.height), font_pt=request.font_pt, font=request.font,
         ))
 
     def _write_job(self, request: RenderRequest) -> _Job | None:
@@ -160,7 +185,7 @@ class GraphicaRenderer(GraphRenderer):
             worker.deleteLater()
 
     def _on_ready(self, hello: Hello) -> None:
-        self._hello = hello
+        self._hello, self._told = hello, ""
         self._pump_later()
 
     def _on_message(self, message: Rendered | WorkerError) -> None:
@@ -186,7 +211,8 @@ class GraphicaRenderer(GraphRenderer):
             self._fail(request, NO_IMAGE)
         else:
             self._tries.pop(request.item_id, None)
-            self.rendered.emit(RenderResult(request=request, image=image, pdf=None, frames=message.frames_mm))
+            notice = notice_for(message.warnings)
+            self.rendered.emit(RenderResult(request=request, image=image, pdf=None, frames=message.frames_mm, notice=notice))
 
     def _on_gone(self, reason: str) -> None:
         connected = self._hello is not None
@@ -203,10 +229,16 @@ class GraphicaRenderer(GraphRenderer):
                     self._waiting = {request.item_id: request, **self._waiting}
             self._pump_later()
             return
-        # つながらない相手を起動し続けない。次に頼まれたら、もう一度試す
+        self._give_up(reason)
+
+    def _give_up(self, reason: str) -> None:
+        """つながらない相手を起動し続けない。次に頼まれたら、もう一度試す。"""
         waiting, self._waiting = list(self._waiting.values()), {}
         for request in waiting:
             self._fail(request, reason)
+        if reason != self._told:
+            self._told = reason
+            self.unavailable.emit(reason)
 
 
 def _remove(path: str) -> None:

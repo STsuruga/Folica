@@ -29,6 +29,7 @@ class RenderResult:
     image: bytes
     pdf: bytes | None
     frames: tuple[tuple[float, float, float, float], ...]
+    notice: str | None = None  # 絵は出たが、使う人に知らせること
 
 
 class GraphRenderer(QObject):

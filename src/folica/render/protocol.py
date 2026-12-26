@@ -10,8 +10,8 @@ from typing import Any
 
 PROTOCOL_MAJOR = 1
 WORKER_FLAG = "--render-worker"
-TOKEN_ENV = "FOLICA_TOKEN"
-FEATURE_FONT = "render.font"  # 文字の大きさと書体を指定して描ける(Graphica の G6)
+TOKEN_ENV = "GRAPHICA_RENDER_TOKEN"
+FEATURE_FONT = "render.font"  # 文字の大きさと書体を指定して描ける
 SIZE_TOLERANCE_MM = 0.1
 
 Frame = tuple[float, float, float, float]
@@ -34,6 +34,7 @@ class Rendered:
     output: str
     size_mm: tuple[float, float]
     frames_mm: tuple[Frame, ...]
+    warnings: tuple[str, ...] = ()  # code だけ
 
 
 @dataclass(frozen=True)
@@ -51,7 +52,7 @@ def render_line(
 ) -> bytes:
     job: dict[str, Any] = {
         "type": "render", "id": job_id, "project": project, "size_mm": list(size_mm), "dpi": dpi,
-        "outputs": dict(outputs), "transparent": False,
+        "outputs": dict(outputs), "transparent": True,
     }
     if font_pt is not None:
         job["font_pt"] = font_pt
@@ -103,7 +104,12 @@ def parse_line(line: bytes) -> Message | None:
             raise ProtocolError("frames_mm がありません")
         width, height = _numbers(raw.get("size_mm"), 2, "size_mm")
         parsed = tuple(_numbers(f, 4, "frames_mm") for f in frames)
-        return Rendered(_whole(raw.get("id"), "id"), _text(raw.get("output"), "output"), (width, height), parsed)  # type: ignore[arg-type]
+        warnings = raw.get("warnings", [])
+        if not isinstance(warnings, list):
+            raise ProtocolError("warnings の形が違います")
+        codes = tuple(w["code"] for w in warnings if isinstance(w, dict) and isinstance(w.get("code"), str))
+        job_id, output = _whole(raw.get("id"), "id"), _text(raw.get("output"), "output")
+        return Rendered(job_id, output, (width, height), parsed, codes)  # type: ignore[arg-type]
     if kind == "error":
         return WorkerError(_whole(raw.get("id"), "id"), _text(raw.get("code"), "code"))
     return None
@@ -113,8 +119,24 @@ _REASONS = {
     "project_too_new": "このグラフは、今の Graphica より新しい版で作られています。Graphica を新しくしてください。",
     "project_broken": "グラフのファイルを読めませんでした。Graphica で開けるか確かめてください。",
     "plugin_missing": "このグラフに要るプラグインが、Graphica に入っていません。Graphica にプラグインを入れてください。",
+    "font_missing": "選んだ書体が、この PC にありません。別の書体を選んでください。",
+}
+
+_NOTICES = {
+    "layout_not_fitted": "グラフが小さいので、文字が重なったり切れたりしているかもしれません。",
+    "glyph_missing": "書体に無い文字があり、□ で出ています。",
+    "annotation_not_drawn": "描けなかった注釈があります。Graphica で確かめてください。",
+    "map_without_data": "2D マップにするデータがありません。Graphica で確かめてください。",
+    "single_color": "値で色分けできず、1色で描いています。Graphica で確かめてください。",
+    "not_smoothed": "なめらかな線にできず、点を直線で結んでいます。Graphica で確かめてください。",
 }
 
 
 def reason_for(code: str) -> str:
     return _REASONS.get(code, "Graphica がグラフを描けませんでした。Graphica で開けるか確かめてください。")
+
+
+def notice_for(codes: tuple[str, ...]) -> str | None:
+    """絵は出たが、知らせること。知らない種類も、黙って捨てない。"""
+    unknown = "Graphica から知らせがあります。Graphica で開いて確かめてください。"
+    return "\n".join(dict.fromkeys(_NOTICES.get(code, unknown) for code in codes)) or None

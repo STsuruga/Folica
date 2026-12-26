@@ -218,7 +218,7 @@ class GraphController(QObject):
             if cached is not None:
                 self._pending.pop(graph.id, None)
                 self._item_states[graph.id] = _ItemRenderState(
-                    visual=GraphVisual(image=cached.image, token=cached.token, pending=False, error=None),
+                    visual=GraphVisual(image=cached.image, token=cached.token, notice=cached.result.notice),
                     source_size=(req.width, req.height),
                     frames=cached.frames,
                     last_request=req,
@@ -303,7 +303,7 @@ class GraphController(QObject):
         key = make_cache_key(req)
         entry = CachedGraphRender(result=result, image=image, token=token, frames=frames, size_bytes=size_bytes)
         self._item_states[req.item_id] = _ItemRenderState(
-            visual=GraphVisual(image=image, token=token, pending=False, error=None),
+            visual=GraphVisual(image=image, token=token, notice=result.notice),
             source_size=(req.width, req.height),
             frames=frames,
             last_request=req,
