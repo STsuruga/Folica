@@ -12,6 +12,7 @@ from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication
 
 from folica.model.document import Graph
+from folica.model.graph_edit import without_edit_mark
 from folica.receive import NAME
 
 from .graph_drop import initial_graph_layout, read_gra_file
@@ -71,7 +72,7 @@ class ReceiveController(QObject):
         data, _ = read_gra_file(path)
         if data is None:
             return False
-        self._waiting.append((path.name, data))
+        self._waiting.append((without_edit_mark(path.name), data))
         self._timer.start()
         QTimer.singleShot(0, self, self._come_front)
         return True

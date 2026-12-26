@@ -8,18 +8,21 @@ import os
 import re
 import stat
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 
-from folica.model.document import Id
+from folica.model.document import Document, Id
+from folica.model.graph_names import numbered, own_names, split_ordinal
 
 MAX_FILENAME_LEN = 80
 INFO_FILE_NAME = "info.json"
 CLEANUP_AGE_SECONDS = 7 * 24 * 60 * 60
 _GRA_SUFFIX = ".gra"
+# Graphica のタブで、元のファイルや、ほかのグラフと見分ける印。タブは長い名前の後ろを省くので、前に付ける
+_EDIT_MARK_RE = re.compile(r"\[Folica(?: (\d{1,6}))?\] ")
 _MAX_STEM_LEN = MAX_FILENAME_LEN - len(_GRA_SUFFIX)
 _INVALID_CHARS_RE = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f]')
 _SESSION_DIR_RE = re.compile(r"^[0-9a-f]{32}$")
@@ -84,16 +87,65 @@ class LeftoverEdit:
     current_sha256: str
     saved_at: float
 
+    @property
+    def shown_name(self) -> str:
+        """画面と図で使う名前。作業用の印は外す。"""
+        return without_edit_mark(self.file_name)
 
-def safe_gra_filename(file_name: str) -> str:
-    """作業用 .gra の安全なファイル名を返す(拡張子は .gra、80 字まで、Windows 予約名回避)。"""
+
+def without_edit_mark(file_name: str) -> str:
+    """作業用の印を、図の中の名前の形に戻す。Graphica で別名保存したり、送り返したりしたものにも付いている。"""
+    number = 1
+    while (found := _EDIT_MARK_RE.match(file_name)) and file_name[found.end():].lower() not in ("", _GRA_SUFFIX):
+        file_name, number = file_name[found.end():], int(found[1] or 1)
+    if number < 2:
+        return file_name
+    stem, suffix = _split_gra(file_name)
+    return numbered(stem, number) + suffix
+
+
+def edit_gra_filename(file_name: str) -> str:
+    """作業用 .gra の名前。「名前 (2つ目)」は「[Folica 2] 名前.gra」になる。長い名前は後ろを縮める。"""
+    stem, number = split_ordinal(_split_gra(without_edit_mark(file_name))[0])
+    mark = "[Folica] " if number < 2 else f"[Folica {number}] "
+    return mark + safe_gra_filename(stem, _MAX_STEM_LEN - len(mark))
+
+
+def edit_file_names(doc: Document, opened: Mapping[Id, str] | None = None) -> dict[Id, str]:
+    """中身ごとの作業用ファイルの名前。どれも重ならず、同じ図ならいつも同じ。
+
+    opened は、もう開いている名前。Graphica のタブに残っているので、ほかの中身には使わない。
+    """
+    opened = opened or {}
+    names = {project_id: edit_gra_filename(f"{name}{_GRA_SUFFIX}") for project_id, name in own_names(doc).items()}
+    reserved, used = {n.casefold() for n in names.values()}, {n.casefold() for n in opened.values()}
+    for project_id, name in names.items():
+        if project_id in opened:
+            names[project_id] = opened[project_id]
+            continue
+        if name.casefold() in used:
+            base, number = split_ordinal(_split_gra(without_edit_mark(name))[0])[0], 2
+            while (name := edit_gra_filename(numbered(base, number) + _GRA_SUFFIX)).casefold() in reserved | used:
+                number += 1
+            names[project_id] = name
+        used.add(name.casefold())
+    return names
+
+
+def _split_gra(file_name: str) -> tuple[str, str]:
+    at = -len(_GRA_SUFFIX)
+    return (file_name[:at], file_name[at:]) if file_name.lower().endswith(_GRA_SUFFIX) else (file_name, "")
+
+
+def safe_gra_filename(file_name: str, max_stem: int = _MAX_STEM_LEN) -> str:
+    """安全な .gra のファイル名を返す(拡張子は .gra、80 字まで、Windows 予約名回避)。"""
     cleaned = _INVALID_CHARS_RE.sub("_", file_name).strip().rstrip(".")
     stem = cleaned[: -len(_GRA_SUFFIX)] if cleaned.lower().endswith(_GRA_SUFFIX) else cleaned
     stem = stem.strip().rstrip(".")
-    if len(stem) > _MAX_STEM_LEN:
-        stem = stem[:_MAX_STEM_LEN].strip().rstrip(".")
+    if len(stem) > max_stem:
+        stem = stem[:max_stem].strip().rstrip(".")
     if stem and stem.split(".", 1)[0].strip().upper() in _WINDOWS_RESERVED:
-        stem = f"_{stem}"[:_MAX_STEM_LEN].strip().rstrip(".")
+        stem = f"_{stem}"[:max_stem].strip().rstrip(".")
     if not stem:
         stem = "graph"
     return f"{stem}{_GRA_SUFFIX}"
@@ -192,11 +244,11 @@ def create_edit_file(
     *,
     folder_id: str | None = None,
 ) -> EditFile:
-    """editing/<uuid4().hex>/<安全な名前> に .gra と info.json を書く。"""
+    """editing/<uuid4().hex>/<印を付けた安全な名前> に .gra と info.json を書く。"""
     fid = folder_id if folder_id is not None and _SESSION_DIR_RE.fullmatch(folder_id) else uuid4().hex
     folder = base_folder / fid
     folder.mkdir(parents=True, exist_ok=True)
-    safe_name = safe_gra_filename(file_name)
+    safe_name = edit_gra_filename(file_name)
     path = folder / safe_name
     digest = data_sha256(data)
     _atomic_write_bytes(path, data)

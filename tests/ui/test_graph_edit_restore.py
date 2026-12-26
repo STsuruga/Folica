@@ -483,6 +483,8 @@ def test_dialog_place_adds_centered_graph_with_undo_and_updates_taken_sha(make_w
     assert (placed.w, placed.h, placed.font_pt) == pytest.approx((exp_w, exp_h, exp_pt))
     assert (placed.x + placed.w / 2.0, placed.y + placed.h / 2.0) == pytest.approx((90.0, 50.0))
     assert window.document.projects[placed.project].data == v2
+    # 作業用ファイルの印は、図の中の名前に移らない
+    assert (placed.name, window.document.projects[placed.project].file_name) == ("置いたグラフ", "置いたグラフ.gra")
 
     # Ctrl+Z で Document 全体が完全に元に戻る
     assert window.undo() is True
@@ -624,6 +626,7 @@ def test_restore_dialog_widget_confirm_delete_ask_replace_and_save_path(
     leftovers = list_leftover_edits(base)
 
     dialog = GraphEditRestoreDialog(leftovers)
+    assert all("[Folica]" not in dialog.list.item(row).text() for row in range(2))  # 作業用の印は見せない
     assert "新しい.gra" in dialog.list.item(0).text()
     assert "古い.gra" in dialog.list.item(1).text()
     assert dialog.selected_id == _fid("2")
@@ -711,7 +714,7 @@ def test_dialog_delete_keeps_newly_saved_file_toasts_and_reloads_list(make_windo
             _atomic_save(items[0].path, v3)
             return ("delete", items[0].folder_id)
         assert window.toast_label.text() == CHANGED_NOT_DELETED_TOAST
-        assert folder.exists() and (folder / "編集中.gra").read_bytes() == v3
+        assert folder.exists() and (folder / "[Folica] 編集中.gra").read_bytes() == v3
         return ("delete", items[0].folder_id)
 
     assert window.graph_edit.offer_restore_dialog(choose_action=_choose) is True

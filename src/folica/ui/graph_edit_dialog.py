@@ -43,7 +43,7 @@ class GraphEditRestoreDialog(QDialog):
         self.list = QListWidget()
         for leftover in leftovers:
             when = QDateTime.fromSecsSinceEpoch(int(leftover.saved_at)).toString("yyyy/MM/dd HH:mm")
-            item = QListWidgetItem(f"{leftover.file_name}    {when}")
+            item = QListWidgetItem(f"{leftover.shown_name}    {when}")
             item.setData(Qt.ItemDataRole.UserRole, leftover.folder_id)
             item.setToolTip(str(leftover.path))
             self.list.addItem(item)

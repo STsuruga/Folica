@@ -29,6 +29,7 @@ from folica.model.document import (
     sheet_tab,
 )
 from folica.model.geometry import arrow_endpoints
+from folica.model.graph_names import name_copies
 from folica.model.sync import give_own_data
 
 
@@ -465,4 +466,5 @@ def duplicate_items(
             copies.append(replace(shifted, id=id_map[item.id], group=new_group))
     new_ids = tuple(id_map[item_id] for item_id in requested_order)
     projects, given = give_own_data(doc.projects, copies, {i.project for p in doc.pages for i in p.items if isinstance(i, Graph)})
-    return replace(_replace_page_at(doc, idx, replace(page, items=page.items + given)), projects=projects), new_ids
+    new_page = replace(page, items=page.items + name_copies(page.items, given))
+    return replace(_replace_page_at(doc, idx, new_page), projects=projects), new_ids

@@ -15,6 +15,7 @@ from folica.model.graph_edit import (
     MAX_FILENAME_LEN,
     create_edit_file,
     data_sha256,
+    edit_gra_filename,
     file_matches_bytes,
     file_stamp,
     is_owned_edit_folder,
@@ -23,6 +24,7 @@ from folica.model.graph_edit import (
     read_stable_gra,
     remove_edit_folder_if_clean,
     safe_gra_filename,
+    without_edit_mark,
     write_edit_info,
     write_gra_atomic,
 )
@@ -90,6 +92,34 @@ def test_safe_gra_filename_truncates_long_names_cleanly() -> None:
     assert res_dot == "a" * 75 + ".gra"
 
 
+def test_edit_name_is_marked_once_and_keeps_the_mark_when_shortened() -> None:
+    """Graphica のタブで、元のファイルと見分けられる。開き直しても印は増えない。"""
+    marked = edit_gra_filename("吸光度.gra")
+    assert marked == "[Folica] 吸光度.gra"
+    assert edit_gra_filename(marked) == marked
+    assert edit_gra_filename(f"[Folica] {marked}") == marked
+    assert edit_gra_filename("") == "[Folica] graph.gra"
+
+    long = edit_gra_filename("吸光度測定結果" * 30 + ".gra")
+    assert len(long) == MAX_FILENAME_LEN and long.startswith("[Folica] 吸光度") and long.endswith(".gra")
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("[Folica] 吸光度.gra", "吸光度.gra"),
+        ("[Folica] [Folica] a.gra", "a.gra"),
+        ("吸光度.gra", "吸光度.gra"),
+        ("結果 [Folica] a.gra", "結果 [Folica] a.gra"),
+        ("[Folica] .gra", "[Folica] .gra"),
+        ("[Folica] ", "[Folica] "),
+        ("", ""),
+    ],
+)
+def test_without_edit_mark(raw: str, expected: str) -> None:
+    assert without_edit_mark(raw) == expected
+
+
 def test_create_edit_file_writes_gra_and_info_json(tmp_path: Path) -> None:
     base = tmp_path / "editing"
     data = json.dumps({"title": "test", "x": [1, 2]}).encode("utf-8")
@@ -97,8 +127,8 @@ def test_create_edit_file_writes_gra_and_info_json(tmp_path: Path) -> None:
 
     assert created.folder.parent == base
     assert len(created.folder.name) == 32
-    assert created.file_name == "a_b_吸光度.gra"
-    assert created.path == created.folder / "a_b_吸光度.gra"
+    assert created.file_name == "[Folica] a_b_吸光度.gra"
+    assert created.path == created.folder / "[Folica] a_b_吸光度.gra"
     assert created.path.read_bytes() == data
     assert created.taken_sha256 == data_sha256(data)
     assert file_matches_bytes(created.path, data)
@@ -106,9 +136,9 @@ def test_create_edit_file_writes_gra_and_info_json(tmp_path: Path) -> None:
 
     info = read_edit_info(created.folder)
     assert info is not None
-    assert (info.project_id, info.file_name, info.taken_sha256) == ("p1", "a_b_吸光度.gra", data_sha256(data))
+    assert (info.project_id, info.file_name, info.taken_sha256) == ("p1", "[Folica] a_b_吸光度.gra", data_sha256(data))
     # 一時ファイルが残っていないこと
-    assert {p.name for p in created.folder.iterdir()} == {"a_b_吸光度.gra", INFO_FILE_NAME}
+    assert {p.name for p in created.folder.iterdir()} == {"[Folica] a_b_吸光度.gra", INFO_FILE_NAME}
 
 
 def test_write_and_read_edit_info_handles_corrupt_or_missing(tmp_path: Path) -> None:
@@ -263,7 +293,7 @@ def test_remove_edit_folder_if_clean_requires_info_deletes_gra_first_and_checks_
 
     monkeypatch.setattr(Path, "unlink", _fail_on_gra)
     assert not remove_edit_folder_if_clean(base, fail_gra.folder, fail_gra.file_name, fail_gra.taken_sha256)
-    assert unlinked == ["fail.gra"]
+    assert unlinked == ["[Folica] fail.gra"]
     assert fail_gra.path.is_file() and (fail_gra.folder / INFO_FILE_NAME).is_file()
 
     # 正常時の削除順も .gra → info.json
@@ -276,7 +306,7 @@ def test_remove_edit_folder_if_clean_requires_info_deletes_gra_first_and_checks_
 
     monkeypatch.setattr(Path, "unlink", _record_unlink)
     assert remove_edit_folder_if_clean(base, order_check.folder, order_check.file_name, order_check.taken_sha256)
-    assert unlinked == ["order.gra", INFO_FILE_NAME]
+    assert unlinked == ["[Folica] order.gra", INFO_FILE_NAME]
     assert not order_check.folder.exists()
 
 

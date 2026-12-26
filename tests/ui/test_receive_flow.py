@@ -87,12 +87,26 @@ def test_the_graph_is_placed_and_one_undo_removes_it(window, prefix, graph) -> N
     assert window.document == before
 
 
+def test_a_graph_sent_back_from_a_work_file_keeps_its_own_name(window, prefix, graph) -> None:
+    """Folica から開いたグラフを、Graphica で「Folica に送る」。"""
+    window.receive.start(prefix)
+    assert _send(graph.rename(graph.with_name("[Folica] 吸光度 A.gra")), prefix) == receive.RECEIVED
+    _until(lambda: window.current_page.items)
+    (item,) = window.current_page.items
+    assert (item.name, window.document.projects[item.project].file_name) == ("吸光度 A", "吸光度 A.gra")
+    assert "[Folica]" not in window.toast_label.text()
+
+
 def test_graphs_sent_one_after_another_do_not_hide_each_other(window, prefix, graph) -> None:
     window.receive.start(prefix)
     for count in (1, 2, 3):
         assert _send(graph, prefix) == receive.RECEIVED
         _until(lambda n=count: len(window.current_page.items) == n)
-    assert len({(i.x, i.y) for i in window.current_page.items}) == 3
+    items = window.current_page.items
+    assert len({(i.x, i.y) for i in items}) == 3
+    # 同じファイルから送っても、中身は1つずつ別。片方を直しても、ほかは替わらない
+    assert [i.name for i in items] == ["吸光度 A", "吸光度 A (2つ目)", "吸光度 A (3つ目)"]
+    assert len({i.project for i in items}) == 3 and all(i.apart_from is None for i in items)
 
 
 def test_it_waits_while_a_question_is_open(window, prefix, graph) -> None:
