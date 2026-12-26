@@ -937,6 +937,9 @@ def test_scheduled_offer_waits_for_modal_and_pause_and_stops_on_change_or_close(
         def __init__(self, _args) -> None:
             pass
 
+        def setWindowIcon(self, _icon) -> None:
+            pass
+
         def setApplicationName(self, _name: str) -> None:
             pass
 
