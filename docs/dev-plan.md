@@ -42,6 +42,7 @@ A に入れないものは、試しで難しさが分かっている所(別の�
 | A で足してよい部品 | 上の3つだけ。ほかが要るときは、入れる前にユーザーに聞く |
 | D で使う部品 | python-pptx、lxml、Pillow、pywin32(Windows だけ)。`powerpoint/` の中だけで使う |
 | C4 で使う部品 | pypdf(BSD-3)。`export/` の中だけで使う(2026-12-26 にユーザーが了承) |
+| E4 で使う道具 | PyInstaller と Inno Setup 6。配布用のファイルを作るときだけ使う(2026-12-26 にユーザーが了承) |
 
 matplotlib と Graphica の部品は読み込まない。AGPL のコードは写さない(Tavotto を含む)。
 
@@ -51,6 +52,7 @@ matplotlib と Graphica の部品は読み込まない。AGPL のコードは写
 pyproject.toml
 src/folica/
   __main__.py          起動(図のファイルを付けて起動すると開く)
+  self_check.py        まとめた Folica に、部品の欠けがないか確かめる(E4)
   model/               Qt を読み込まない。ここだけでテストできる
     document.py        ページと、置いたものの型
     geometry.py        範囲、枠、矢印の端、曲線
@@ -69,6 +71,7 @@ src/folica/
     fake.py            仮の絵を描く人
     protocol.py  worker_process.py  graphica.py    Graphica の描く役とのやりとり(C1)
     locate.py          描く役のある Graphica を探す(C2)
+    launch.py          Folica の部品の場所を渡さずに、Graphica を起動する(E4)
   export/pdf.py        1ページの PDF を作る(C4)
   powerpoint/          グラフと図を PowerPoint に渡す(D。Claude が作る。画面の作業では変えない)
   ui/
@@ -85,6 +88,8 @@ src/folica/
     tools/   base.py(道具の共通の形)  select.py  shape.py  arrow.py  curve.py  text.py  direct.py  graph.py
   assets/icons/        Tabler Icons(MIT)
   assets/ui/           チェックの印など、画面の部品の絵
+packaging/             まとめる設定(folica.spec)と、インストーラーの設定(folica.iss)(E4)
+scripts/build_app.py   配布用のファイルを dist/ に作る(E4)
 tests/                 src と同じ並び
 ```
 
