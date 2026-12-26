@@ -6,6 +6,8 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QApplication
 
+from folica.render.graphica import GraphicaRenderer
+from folica.render.locate import find_graphica
 from folica.ui.backup_controller import default_backup_folder
 from folica.ui.main_window import MainWindow
 from folica.ui.theme import apply_theme
@@ -19,7 +21,9 @@ def main(argv: list[str] | None = None) -> int:
     app = QApplication(args)
     app.setApplicationName("Folica")
     apply_theme(app, "light")
-    window = MainWindow()
+    renderer = GraphicaRenderer(find_graphica)
+    window = MainWindow(renderer=renderer)
+    renderer.unavailable.connect(window.show_toast)
     if len(args) > 1 and args[1]:
         window.open_file(args[1], prompt_if_dirty=False)
     window.show()

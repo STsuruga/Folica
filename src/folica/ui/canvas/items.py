@@ -121,8 +121,8 @@ class _FolicaShapeItem(QGraphicsItem):
         self._graph_visual = graph_visual
         self.setData(ITEM_ID_ROLE, item.id)
         self.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
-        if isinstance(item, Graph) and graph_visual is not None and graph_visual.error:
-            self.setToolTip(graph_visual.error)
+        if isinstance(item, Graph) and graph_visual is not None:
+            self.setToolTip(graph_visual.error or graph_visual.notice or "")
         self._bounds = self._compute_bounding_rect()
 
     def shows(self, item: Item, graph_visual: GraphVisual | None = None) -> bool:

@@ -14,6 +14,7 @@ from folica.model.document import Project
 from folica.render import graphica, worker_process
 from folica.render.base import RenderRequest
 from folica.render.graphica import GraphicaRenderer
+from folica.render.locate import GraphicaUnavailable
 
 WORKER = str(Path(__file__).with_name("pretend_worker.py"))
 
@@ -26,7 +27,7 @@ def _ask(order: str, item: str = "a", **extra) -> RenderRequest:
 class _Case:
     def __init__(self, app, log: Path, mode: str = "ok", **options) -> None:
         self.app, self.log = app, log
-        self.renderer = GraphicaRenderer([sys.executable, WORKER, mode, str(log)], **options)
+        self.renderer = GraphicaRenderer(lambda: [sys.executable, WORKER, mode, str(log)], **options)
         self.done: list[tuple[str, bytes]] = []
         self.failed: list[tuple[str, str]] = []
         self.results: list = []
@@ -145,11 +146,11 @@ def test_workers_that_cannot_be_used(case, mode, reason) -> None:
 
 def test_missing_program_fails_and_the_next_request_tries_again(case, tmp_path) -> None:
     c = case()
-    good, c.renderer._command = c.renderer._command, (str(tmp_path / "no.exe"),)
+    good, c.renderer._find = c.renderer._find, lambda: (str(tmp_path / "no.exe"),)
     c.renderer.request(_ask("ok"))
     c.wait(1)
     assert c.failed == [("a", worker_process.NOT_STARTED)]
-    c.renderer._command = good
+    c.renderer._find = good
     c.renderer.request(_ask("ok"))
     c.wait(2)
     assert c.done == [("a", b"PNG ok")]
@@ -215,3 +216,37 @@ def test_no_room_for_the_work_file(case, monkeypatch) -> None:
     c.wait(2)
     monkeypatch.undo()
     assert c.failed == [("b", graphica.NO_WORK_FILE)]
+
+
+def test_unavailable_graphica_is_told_once_and_works_after_installing(case) -> None:
+    c = case()
+    told: list[str] = []
+    c.renderer.unavailable.connect(told.append)
+    good = c.renderer._find
+
+    def missing():
+        raise GraphicaUnavailable("ありません")
+
+    c.renderer._find = missing
+    c.renderer.request(_ask("ok", "a"))
+    c.wait(1)
+    c.renderer.request(_ask("ok", "b"))
+    c.wait(2)
+    assert c.failed == [("a", "ありません"), ("b", "ありません")] and told == ["ありません"]
+    c.renderer._find = good
+    c.renderer.request(_ask("ok", "c"))
+    c.wait(3)
+    assert c.done == [("c", b"PNG ok")]
+
+
+def test_warnings_become_a_notice(case) -> None:
+    c = case()
+    c.renderer.request(_ask("ok", "a"))
+    c.renderer.request(_ask("warn", "b"))
+    c.wait(2)
+    assert c.results[0].notice is None and "□" in c.results[1].notice
+
+
+def test_only_very_large_graphs_are_drawn_coarser() -> None:
+    assert graphica.render_dpi(338.7, 190.5) == 300
+    assert graphica.render_dpi(5000.0, 10.0) * 5000.0 / 25.4 <= graphica.MAX_SIDE_PX
