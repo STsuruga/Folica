@@ -160,29 +160,55 @@ class SelectTool(CanvasTool):
         # 楕円やまとまりの枠の角には、形の点が無い。引いた印の所を合わせる
         return PointMark(*at, "角" if len(handle) == 2 else "中点")
 
+    def _under_mouse(
+        self, pt_mm: tuple[float, float], px_per_mm: float, modifiers: Qt.KeyboardModifier,
+    ) -> tuple[Qt.CursorShape | None, PointMark | None]:
+        """今の所を引くと起きることを表すカーソルと、つかむ点。
+
+        点をつかむときは、十字の矢印では点が隠れて見えないので、先の細い矢印にする。
+        """
+        overlay, page = self._view.overlay_layer, self._view.page
+        if modifiers & Qt.KeyboardModifier.ControlModifier:
+            mark = self._mark_to_grab(pt_mm, px_per_mm)
+            if mark is not None:
+                return Qt.CursorShape.ArrowCursor, mark
+        handle = overlay.hit_test_handle(pt_mm, px_per_mm)
+        if handle is not None:
+            return _HANDLE_CURSORS[handle], None
+        if overlay.hit_test_corner_handle(pt_mm, px_per_mm) is not None:
+            return Qt.CursorShape.PointingHandCursor, None
+        if overlay.hit_test_arrow_handle(pt_mm, px_per_mm) is not None:
+            return Qt.CursorShape.CrossCursor, None
+        if page is None:
+            return None, None
+        text_sizes = self._view.measure_page_text_sizes(page)
+        hit = hit_test_item(page, pt_mm, 4.0 / px_per_mm, text_sizes=text_sizes)
+        if hit is None:
+            return None, None
+        kinds = self._view.snap_kinds
+        if (kinds.points or kinds.paths) and not is_free(modifiers):
+            ids = self._view.selected_ids
+            ids = ids if hit.id in ids else self._expand_selection(page, (hit.id,))
+            mark = grab_point(
+                page, expand_move_ids(page, ids, ungrouped=self._ungrouped), pt_mm, snap_threshold_mm(px_per_mm),
+                graph_frames=self._view.graph_frames(page), text_sizes=text_sizes)
+            if mark is not None:
+                return Qt.CursorShape.ArrowCursor, replace(mark, name="")
+        return Qt.CursorShape.SizeAllCursor, None
+
     def _update_hover_cursor(
         self, pt_mm: tuple[float, float], px_per_mm: float, modifiers: Qt.KeyboardModifier = Qt.KeyboardModifier.NoModifier,
     ) -> None:
-        if modifiers & Qt.KeyboardModifier.ControlModifier and self._mark_to_grab(pt_mm, px_per_mm) is not None:
-            self._view.viewport().setCursor(Qt.CursorShape.SizeAllCursor)
-            return
-        handle = self._view.overlay_layer.hit_test_handle(pt_mm, px_per_mm)
-        if handle is not None:
-            self._view.viewport().setCursor(_HANDLE_CURSORS[handle])
-            return
-        if self._view.overlay_layer.hit_test_corner_handle(pt_mm, px_per_mm) is not None:
-            self._view.viewport().setCursor(Qt.CursorShape.PointingHandCursor)
-            return
-        if self._view.overlay_layer.hit_test_arrow_handle(pt_mm, px_per_mm) is not None:
-            self._view.viewport().setCursor(Qt.CursorShape.CrossCursor)
-            return
-        page = self._view.page
-        if page is not None:
-            text_sizes = self._view.measure_page_text_sizes(page)
-            if hit_test_item(page, pt_mm, 4.0 / px_per_mm, text_sizes=text_sizes) is not None:
-                self._view.viewport().setCursor(Qt.CursorShape.SizeAllCursor)
-                return
-        self._view.viewport().unsetCursor()
+        cursor, mark = self._under_mouse(pt_mm, px_per_mm, modifiers)
+        self._view.overlay_layer.show_hover_mark(mark)
+        if cursor is None:
+            self._view.viewport().unsetCursor()
+        else:
+            self._view.viewport().setCursor(cursor)
+
+    def hover(self, point_mm: tuple[float, float], modifiers: Qt.KeyboardModifier) -> None:
+        if self._mode == "idle" and not self._arrow_drag.is_active:
+            self._update_hover_cursor(point_mm, self._view.px_per_mm, modifiers)
 
     def _single_resizable_item(self, page: Page) -> Graph | Box | Picture | None:
         sel = self._view.selected_ids
@@ -255,7 +281,7 @@ class SelectTool(CanvasTool):
         if movable:
             self._moving_ids, self._grabbed = movable, grabbed
             self._mode = "pending_move"
-            self._view.viewport().setCursor(Qt.CursorShape.SizeAllCursor)
+            self._view.viewport().setCursor(Qt.CursorShape.ArrowCursor)
             return True
 
         handle = self._view.overlay_layer.hit_test_handle(pt_mm, px_per_mm)
@@ -362,7 +388,8 @@ class SelectTool(CanvasTool):
                     self._clicked_selected_id = None
                     return True
                 self._mode = "moving"
-                self._view.viewport().setCursor(Qt.CursorShape.SizeAllCursor)
+                self._view.viewport().setCursor(
+                    Qt.CursorShape.SizeAllCursor if self._grabbed is None else Qt.CursorShape.ArrowCursor)
             elif self._mode == "pending_resize":
                 self._mode = "resizing"
             elif self._mode == "pending_corner":
@@ -539,7 +566,7 @@ class SelectTool(CanvasTool):
         if event.button() == Qt.MouseButton.LeftButton and self._arrow_drag.is_active:
             self._arrow_drag.release()
             scene_pt = self._view.scene_pos_from_viewport(event.position())
-            self._update_hover_cursor((scene_pt.x(), scene_pt.y()), self._view.px_per_mm)
+            self._update_hover_cursor((scene_pt.x(), scene_pt.y()), self._view.px_per_mm, event.modifiers())
             return True
         if event.button() != Qt.MouseButton.LeftButton or self._mode == "idle":
             return False
@@ -566,7 +593,7 @@ class SelectTool(CanvasTool):
                 self._view.show_document_page()
 
         scene_pt = self._view.scene_pos_from_viewport(event.position())
-        self._update_hover_cursor((scene_pt.x(), scene_pt.y()), self._view.px_per_mm)
+        self._update_hover_cursor((scene_pt.x(), scene_pt.y()), self._view.px_per_mm, event.modifiers())
         return True
 
     def cancel(self) -> bool:

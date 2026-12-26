@@ -28,6 +28,9 @@ class CanvasTool:
     def activate(self) -> None:
         """道具に切り替わったときに呼ばれる。"""
 
+    def hover(self, point_mm: tuple[float, float], modifiers: Qt.KeyboardModifier) -> None:
+        """マウスを止めたまま、Ctrl を押した・離したとき。"""
+
     def mouse_press(self, event: QMouseEvent) -> bool:
         return False
 

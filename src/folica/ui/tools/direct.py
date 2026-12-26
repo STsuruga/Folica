@@ -122,9 +122,14 @@ class DirectTool(SelectTool):
     ) -> None:
         overlay = self._view.overlay_layer
         if overlay.hit_test_curve_handle(pt_mm, px_per_mm) is not None or overlay.hit_test_curve_point(pt_mm, px_per_mm) is not None:
+            overlay.show_hover_mark(None)
             self._view.viewport().setCursor(Qt.CursorShape.CrossCursor)
             return
         super()._update_hover_cursor(pt_mm, px_per_mm, modifiers)
+
+    def hover(self, point_mm: Point, modifiers: Qt.KeyboardModifier) -> None:
+        if self._edit is None:
+            super().hover(point_mm, modifiers)
 
     # --- マウス ---------------------------------------------------------------------------------
 
@@ -217,7 +222,7 @@ class DirectTool(SelectTool):
             path = anchors.toggle_anchor(edit.path, edit.index)
             if path != edit.path:
                 self._commit(self._with_path(edit.doc, edit.page.id, edit.item, path, edit.text), edit.item, edit.text, edit.index)
-        self._update_hover_cursor(self._at(event), self._view.px_per_mm)
+        self._update_hover_cursor(self._at(event), self._view.px_per_mm, event.modifiers())
         return True
 
     def mouse_double_click(self, event: QMouseEvent) -> bool:

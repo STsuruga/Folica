@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Iterable
 
-from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QFocusEvent, QFont, QKeyEvent, QMouseEvent, QPainter, QPen, QResizeEvent, QTransform, QWheelEvent
 from PySide6.QtWidgets import (
     QFrame,
@@ -90,6 +90,7 @@ class PageCanvasView(QGraphicsView):
         self._pan_key_active = False
         self._panning = False
         self._pan_last_pos: QPoint | None = None
+        self._mouse_at: QPointF | None = None  # ボタンを押さずに、図の上にあるときの所
         self.snap_kinds = SnapKinds()
         self._before_selection_change: Callable[[], None] | None = None
         self._notifying_before_selection = False
@@ -471,6 +472,8 @@ class PageCanvasView(QGraphicsView):
                 self.viewport().setCursor(Qt.CursorShape.OpenHandCursor)
             event.accept()
             return
+        if event.key() == Qt.Key.Key_Control:
+            self._hover_again(event.modifiers() | Qt.KeyboardModifier.ControlModifier)
         super().keyPressEvent(event)
 
     def keyReleaseEvent(self, event: QKeyEvent) -> None:
@@ -478,7 +481,20 @@ class PageCanvasView(QGraphicsView):
             self._clear_pan_state()
             event.accept()
             return
+        if event.key() == Qt.Key.Key_Control:
+            self._hover_again(event.modifiers() & ~Qt.KeyboardModifier.ControlModifier)
         super().keyReleaseEvent(event)
+
+    def _hover_again(self, modifiers: Qt.KeyboardModifier) -> None:
+        """マウスを動かさなくても、キーに合わせてカーソルと印を替える。"""
+        if self._mouse_at is not None and not self._pan_key_active and not self._panning:
+            at = self.scene_pos_from_viewport(self._mouse_at)
+            self.active_tool.hover((at.x(), at.y()), modifiers)
+
+    def leaveEvent(self, event: QEvent) -> None:
+        self._mouse_at = None
+        self._overlay.show_hover_mark(None)
+        super().leaveEvent(event)
 
     def focusOutEvent(self, event: QFocusEvent) -> None:
         if self._pan_key_active or self._panning:
@@ -499,6 +515,7 @@ class PageCanvasView(QGraphicsView):
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        self._mouse_at = QPointF(event.position()) if event.buttons() == Qt.MouseButton.NoButton else None
         if self._panning and self._pan_last_pos is not None:
             current = event.position().toPoint()
             delta = current - self._pan_last_pos
