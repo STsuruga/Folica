@@ -149,8 +149,8 @@ class CropDialog(PlainDialog):
     def __init__(self, picture: Picture, parent: QWidget | None = None) -> None:
         super().__init__("切り抜く", parent)
         file = picture.image
-        self.add_heading("残す所を決めてください")
-        self.body.addWidget(small_label("枠の辺や角を引きます。元の画像は残るので、後から範囲を変えられます。"))
+        self.add_heading("残す範囲")
+        self.body.addWidget(small_label("元の画像は残ります。後から変更できます。"))
         self.area = CropArea(file, crop_of(picture))
         self.body.addWidget(self.area)
         row = QHBoxLayout()
@@ -165,15 +165,15 @@ class CropDialog(PlainDialog):
 
     def _show_size(self) -> None:
         left, top, right, bottom = self.area.crop
-        self.size_label.setText(f"残す所: {right - left} × {bottom - top} 画素")
+        self.size_label.setText(f"残す範囲: {right - left} × {bottom - top} 画素")
 
 
 class PickColorDialog(PlainDialog):
     def __init__(self, picture: Picture, parent: QWidget | None = None) -> None:
         super().__init__("消す色を選ぶ", parent)
         self.color = picture.clear_color
-        self.add_heading("消したい色の所を押してください")
-        self.body.addWidget(small_label("この色に近い所が、画像の全体で透明になります。"))
+        self.add_heading("消す色をクリック")
+        self.body.addWidget(small_label("近い色が、画像全体で透明になります。"))
         self.area = ColorArea(picture.image)
         self.body.addWidget(self.area)
         self.swatch = QLabel()

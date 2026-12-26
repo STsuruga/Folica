@@ -11,7 +11,7 @@ from folica.ui.tools.base import CanvasTool
 class TextTool(CanvasTool):
     """押した所を左上にして、すぐ打てるようにする。"""
 
-    status_hint = "置く所をクリックして、文字を打つ"
+    status_hint = "クリックした位置に入力"
     cursor = Qt.CursorShape.IBeamCursor
 
     def mouse_press(self, event: QMouseEvent) -> bool:

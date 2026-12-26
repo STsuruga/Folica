@@ -172,7 +172,7 @@ class _LayerRow(QFrame):
             eye_color = palette.accent if state.hidden else palette.sub
             self.eye_button.setIcon(load_icon(eye_icon, size=16, color=eye_color))
             self.eye_button.setIconSize(QSize(16, 16))
-            self.eye_button.setToolTip("表示する" if state.hidden else "隠す")
+            self.eye_button.setToolTip("表示" if state.hidden else "非表示")
             self.eye_button.setProperty("iconName", eye_icon)
 
         if force_icons or prev is None or prev.locked != state.locked:
@@ -180,7 +180,7 @@ class _LayerRow(QFrame):
             lock_color = palette.accent if state.locked else palette.muted
             self.lock_button.setIcon(load_icon(lock_icon, size=16, color=lock_color))
             self.lock_button.setIconSize(QSize(16, 16))
-            self.lock_button.setToolTip("動かせるようにする" if state.locked else "動かないようにする")
+            self.lock_button.setToolTip("ロックを解除" if state.locked else "ロック")
             self.lock_button.setProperty("iconName", lock_icon)
 
         return True
@@ -465,14 +465,7 @@ class LayersPanel(QWidget):
         layout.setContentsMargins(14, 14, 14, 12)
         layout.setSpacing(8)
 
-        self.heading_label = QLabel("重ね順", objectName="inspectorHeading")
-        layout.addWidget(self.heading_label)
-
-        self.hint_label = QLabel("上にあるものほど手前", objectName="layersHint")
-        self.hint_label.setProperty("role", "fieldLabel")
-        layout.addWidget(self.hint_label)
-
-        self.empty_card = note_card("シートに置いたものがここに並びます", "layersEmptyCard")
+        self.empty_card = note_card("何もありません", "layersEmptyCard")
         layout.addWidget(self.empty_card)
 
         self.scroll_area = QScrollArea(self)

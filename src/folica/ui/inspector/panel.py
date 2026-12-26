@@ -25,7 +25,7 @@ from folica.model.sync import SyncState
 from ..layers import LayersPanel
 from ..theme import ThemePalette
 from .fields import FontField
-from .sections import BaseSection, ItemSection, SelectionKind, _common, action_button, error_label, note_card
+from .sections import BaseSection, ItemSection, SelectionKind, _common, action_button, error_label
 
 _MARGIN = 16
 
@@ -79,7 +79,6 @@ class PageSection(BaseSection):
         self.select_all_graphs_btn = action_button("グラフを全部選ぶ", "selectAllGraphsButton")
         self.select_all_graphs_btn.clicked.connect(lambda _c=False: self.select_all_graphs_requested.emit())
         graphs_card.body_layout.addWidget(self.select_all_graphs_btn)
-        self._layout.addWidget(note_card("何も選んでいません"))
 
     def _emit_size(self, *, width: float | None = None, height: float | None = None) -> None:
         if self._page is not None:
@@ -96,7 +95,7 @@ class PageSection(BaseSection):
             self.items_update_requested.emit({g.id: {name: value} for g in graphs})
 
     def show_sheet_count(self, count: int) -> None:
-        self.same_size_note.setText(f"このタブのシート {count} 枚が、全部この大きさになります")
+        self.same_size_note.setText(f"シート {count} 枚すべてに反映")
         self.same_size_note.setVisible(count > 1)
 
     def bind(self, page: Page | None) -> None:
@@ -131,14 +130,13 @@ class GroupOrMixedSection(BaseSection):
         row.setSpacing(8)
         self.group_btn = action_button("まとめる", "groupButton")
         self.ungroup_btn = action_button("ばらす", "ungroupButton")
+        self.group_btn.setToolTip("まとめる (Ctrl+G)")
+        self.ungroup_btn.setToolTip("ばらす (Ctrl+Shift+G)")
         self.group_btn.clicked.connect(lambda _c=False: self.group_requested.emit())
         self.ungroup_btn.clicked.connect(lambda _c=False: self.ungroup_requested.emit())
         row.addWidget(self.group_btn)
         row.addWidget(self.ungroup_btn)
         self._layout.addLayout(row)
-        self._note = note_card("まとめる (Ctrl+G) / ばらす (Ctrl+Shift+G)")
-        self._note_label = self._note.findChild(QLabel, "inspectorHint")
-        self._layout.addWidget(self._note)
         self._layout.addStretch(1)
 
     def bind(self, page: Page, items: tuple[Item, ...]) -> None:
@@ -150,11 +148,6 @@ class GroupOrMixedSection(BaseSection):
         single_group = len(member_groups) == 1 and None not in member_groups
         self.group_btn.setEnabled(len(member_ids) >= 2 and not single_group)
         self.ungroup_btn.setEnabled(bool(existing_groups))
-        if self._note_label is not None:
-            if single_group:
-                self._note_label.setText("中の1つだけを直すときは、ダイレクト選択 (A) で選びます")
-            else:
-                self._note_label.setText("まとめる (Ctrl+G) / ばらす (Ctrl+Shift+G)")
 
 
 def _heading_for(page: Page | None, items: tuple[Item, ...], kind: SelectionKind) -> str:

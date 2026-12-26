@@ -92,7 +92,7 @@ def _freeze_arrow(arrow: Arrow, page: Page) -> Arrow:
 class ArrowTool(CanvasTool):
     """引いて矢印を描く道具。Shift で 45 度ごと。四角・丸の上で離すとつながる。"""
 
-    status_hint = "引いて矢印を描く。Shift で 45 度ごと、四角や丸の上で離すとつながる"
+    status_hint = "Shift で 45° ごと / 図形の上で離すと接続"
     cursor = Qt.CursorShape.CrossCursor
 
     def __init__(self, view: PageCanvasView) -> None:

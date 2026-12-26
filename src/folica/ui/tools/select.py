@@ -75,7 +75,7 @@ def _merge_unique(first: tuple[str, ...], second: tuple[str, ...]) -> tuple[str,
 class SelectTool(CanvasTool):
     """要素の選択・移動・8点ハンドルによる大きさ変更・囲み選択を担当する道具。"""
 
-    status_hint = "クリックで選ぶ。Shift で足す。何もない所から引いて囲む"
+    status_hint = "クリックで選択 / Shift で追加 / ドラッグで範囲選択"
     _ungrouped = False
 
     def activate(self) -> None:

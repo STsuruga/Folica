@@ -416,7 +416,7 @@ def test_lock_blocks_all_editing_allows_duplicate_unlocked_and_always_unlockable
     assert view.selected_ids == ("cl",), "線の上を押していないと、足せないことの確かめにならない"
     QTest.keyClick(view, Qt.Key.Key_Delete)
     assert window.document == doc0
-    assert "動かないようにしたものは消していません" in window.toast_label.text()
+    assert "ロック中のものは消していません" in window.toast_label.text()
 
     # 4) 鍵付き文字: ダブルクリックもそのまま文字キー入力も編集に入らない
     window.set_active_tool("select")
@@ -440,7 +440,7 @@ def test_lock_blocks_all_editing_allows_duplicate_unlocked_and_always_unlockable
     QTest.keyClick(view, Qt.Key.Key_Delete)
     assert all(i.id != "bf" for i in window.current_page.items)
     assert any(i.id == "bl" for i in window.current_page.items)
-    assert "動かないようにしたものは消していません" in window.toast_label.text()
+    assert "ロック中のものは消していません" in window.toast_label.text()
     assert len(window.history._undo_stack) == 1
     assert window.undo() and window.document == doc0
 

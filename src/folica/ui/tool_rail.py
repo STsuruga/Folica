@@ -15,26 +15,26 @@ from PySide6.QtWidgets import (
 from .icons import load_icon
 from .theme import ThemePalette
 
-# 道具の番号、名前、絵、キー、使い方
-_TOOL_GROUPS: tuple[tuple[str, tuple[tuple[str, str, str, str, str], ...]], ...] = (
+# 道具の番号、名前、絵、キー
+_TOOL_GROUPS: tuple[tuple[str, tuple[tuple[str, str, str, str], ...]], ...] = (
     ("選択", (
-        ("select", "選択", "pointer", "V", "動かす、大きさを変える、そろえる"),
-        ("direct", "ダイレクト", "pointer2", "A", "まとまりの中の1つや、線と図形の点を直す"),
+        ("select", "選択", "pointer", "V"),
+        ("direct", "ダイレクト選択", "pointer2", "A"),
     )),
     ("図形", (
-        ("rect", "四角", "rect", "R", "引いて描く。Shift で正方形"),
-        ("ellipse", "丸", "circle", "O", "引いて描く。Shift で正円"),
-        ("polygon", "多角形", "polygon", "Y", "引いて描く。角の数は右の設定で変える。Shift で正多角形"),
-        ("arrow", "矢印", "arrow", "L", "引いて描く。物の上で離すとつながる"),
+        ("rect", "四角", "rect", "R"),
+        ("ellipse", "丸", "circle", "O"),
+        ("polygon", "多角形", "polygon", "Y"),
+        ("arrow", "矢印", "arrow", "L"),
     )),
     ("描く", (
-        ("curve", "ペン", "curve", "P", "クリックで角の点、押したまま引くと曲がる点。最初の点を押すと閉じる"),
-        ("text", "文字", "typography", "T", "置く所を押して打つ"),
+        ("curve", "ペン", "curve", "P"),
+        ("text", "文字", "typography", "T"),
     )),
     ("入れる", (
-        ("graph", "グラフ", "chart-line", "G", "Graphica のファイルを置く"),
-        ("image", "画像", "photo", "I", "PNG・JPEG・TIFF を置く"),
-        ("parts", "部品集", "puzzle", "", "用意した絵や、自分で登録したものを置く"),
+        ("graph", "グラフ", "chart-line", "G"),
+        ("image", "画像", "photo", "I"),
+        ("parts", "部品集", "puzzle", ""),
     )),
 )
 
@@ -43,7 +43,7 @@ TOOL_LABELS: dict[str, str] = {tool_id: label for _title, group in _TOOL_GROUPS 
 
 
 class ToolRail(QFrame):
-    """絵だけの道具を縦に並べた帯。名前と使い方は、カーソルを合わせ続けると出る。"""
+    """絵だけの道具を縦に並べた帯。名前は、カーソルを合わせ続けると出る。"""
 
     tool_clicked = Signal(str, str)
 
@@ -74,11 +74,11 @@ class ToolRail(QFrame):
             if at > 0:
                 layout.addSpacing(4)
             layout.addWidget(QLabel(title, objectName="toolGroupTitle", alignment=Qt.AlignmentFlag.AlignCenter))
-            for tool_id, label, icon_name, key, use in group:
+            for tool_id, label, icon_name, key in group:
                 btn = QToolButton(text=label, toolButtonStyle=Qt.ToolButtonStyle.ToolButtonIconOnly)
                 btn.setProperty("role", "tool")
                 btn.setFixedSize(32, 32)
-                btn.setToolTip(f"{label} ({key})\n{use}" if key else f"{label}\n{use}")
+                btn.setToolTip(f"{label} ({key})" if key else label)
                 btn.setAccessibleName(label)
                 btn.setCursor(Qt.CursorShape.PointingHandCursor)
                 btn.clicked.connect(

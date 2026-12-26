@@ -20,9 +20,9 @@ from folica.model.arrange import AlignOp, can_run_arrange
 from .icons import load_icon
 from .theme import ThemePalette
 
-_KEEP_TEXT, _KEEP_TIP = "基準を動かさない", "外すと、選んだもの全体の端や中心に合わせて、全部が動きます"
+_KEEP_TEXT, _KEEP_TIP = "基準を動かさない", "オフにすると、選んだ全体を基準にします"
 _TO_PAGE_TEXT, _USE_FRAMES_TEXT = "シートに合わせる", "グラフは軸の枠でそろえる"
-_TO_PAGE_TIP, _USE_FRAMES_TIP = "基準ではなく、シートに合わせます", "外すと、目盛りの文字まで含めた外側でそろえます"
+_TO_PAGE_TIP, _USE_FRAMES_TIP = "シートを基準にします", "オフにすると、目盛りの文字も含めてそろえます"
 # 帯に入りきらないときに、上から順に試す(名前の幅の上限 px、名前の後、印の文字)。帯の中身で窓を広げない。
 _FIT_LEVELS = (
     (150, "(動かない)", _KEEP_TEXT, _TO_PAGE_TEXT, _USE_FRAMES_TEXT),
@@ -44,8 +44,8 @@ _ALIGN_GROUPS: tuple[tuple[tuple[AlignOp, str, str], ...], ...] = (
         ("b", "ab", "下をそろえる"),
     ),
     (
-        ("dh", "dh", "左右の間隔を同じにする"),
-        ("dv", "dv", "上下の間隔を同じにする"),
+        ("dh", "dh", "左右の間隔をそろえる"),
+        ("dv", "dv", "上下の間隔をそろえる"),
         ("sw", "sw", "幅をそろえる"),
         ("sh", "sh", "高さをそろえる"),
     ),
@@ -98,7 +98,7 @@ class AlignBar(QFrame):
             divider.setFixedSize(1, 16)
             layout.addWidget(divider)
 
-        self.hint_label = QLabel("そろえるものを選んでください")
+        self.hint_label = QLabel("選択なし")
         self.hint_label.setObjectName("alignHint")
         layout.addWidget(self.hint_label)
 

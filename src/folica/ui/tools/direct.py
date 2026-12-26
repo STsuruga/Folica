@@ -58,7 +58,7 @@ class _Edit:
 class DirectTool(SelectTool):
     """まとまりを広げずに1つずつ選び、形の点と方向線も直す道具。"""
 
-    status_hint = "点を引いて動かす。Alt+クリックで角と曲がりを切り替え、線の上をダブルクリックで点を足す"
+    status_hint = "ドラッグで移動 / Alt+クリックで角と曲線を切り替え / ダブルクリックで点を追加"
     _ungrouped = True
 
     def __init__(self, view: PageCanvasView) -> None:

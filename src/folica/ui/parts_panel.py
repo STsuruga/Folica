@@ -35,8 +35,7 @@ from .theme import ThemePalette
 THUMB_PX = 72
 _PAD_PX = 5
 _PART_ROLE = int(Qt.ItemDataRole.UserRole)
-EMPTY_OWN = "まだ部品がありません。図の上で選んで「選んだものを登録」を押すと、ここに入ります。"
-HINT = "押すとシートに置きます"
+EMPTY_OWN = "部品がありません"
 
 
 def draw_part(part: Page, size: int, ratio: float = 1.0) -> QPixmap:
@@ -128,7 +127,7 @@ class PartsPanel(QFrame):
             top.addWidget(button)
         self.set_box = QComboBox()
         self.list = PartList()
-        self.hint = QLabel(HINT, objectName="inspectorHint", wordWrap=True)
+        self.hint = QLabel(EMPTY_OWN, objectName="inspectorHint", wordWrap=True)
         self.register_button = QPushButton("選んだものを登録")
         self.register_button.setProperty("role", "action")
         self.register_button.setFixedHeight(32)
@@ -163,7 +162,7 @@ class PartsPanel(QFrame):
         self._set = shown
         self.export_action.setEnabled(bool(shown.parts) and shown.path is not None)
         self.remove_set_action.setEnabled(shown.path is not None and not shown.is_own)
-        self.hint.setText(HINT if shown.parts else EMPTY_OWN)
+        self.hint.setVisible(not shown.parts)
         self.list.clear()
         for part in shown.parts:
             item = QListWidgetItem(self._picture(part), part.name)

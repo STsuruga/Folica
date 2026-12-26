@@ -51,7 +51,7 @@ class ClipboardController(QObject):
             self._clip, self._pasted = clip, {}
             window.apply_document(new_doc, fit=False)
         if skipped:
-            window.show_toast("動かないようにしたものは切り取っていません")
+            window.show_toast("ロック中のものは切り取っていません")
         return clip is not None
 
     def paste(self) -> bool:

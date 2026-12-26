@@ -114,7 +114,7 @@ class _TabButton(QPushButton):
         self.setObjectName(f"pageTab_{page.id}")
         self.setProperty("role", "pageTab")
         self.setFixedHeight(32)
-        self.setToolTip("ダブルクリックか F2 で名前を変える。右クリックで消す")
+        self.setToolTip("ダブルクリックで名前を変更")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
 
@@ -205,7 +205,7 @@ class PageTabBar(QFrame):
         self.template_button.setObjectName("templateButton")
         self.template_button.setProperty("role", "action")
         self.template_button.setFixedHeight(32)
-        self.template_button.setToolTip("グラフと画像を、決まった並びに置き直す")
+        self.template_button.setToolTip("グラフと画像の並べ方")
         self.template_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.template_menu = QMenu(self)
         self.template_actions = {

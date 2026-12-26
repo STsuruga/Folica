@@ -179,7 +179,7 @@ def test_other_sheets_never_ask_for_a_new_render(window) -> None:
 def test_a_new_figure_opens_a_new_window(window) -> None:
     started, before = [], window.document
     window.start_window = lambda: started.append(True)
-    action = next(a for a in window._menu.actions() if a.text().startswith("新しい図"))
+    action = next(a for a in window._menu.actions() if a.text().startswith("新しいウィンドウ"))
     action.trigger()
     assert started == [True] and window.document is before
 
