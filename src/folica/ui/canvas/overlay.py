@@ -18,13 +18,14 @@ from PySide6.QtWidgets import (
 )
 
 from folica.model.align import SnapGuide
+from folica.model.anchors import Handle
 from folica.model.document import Box, Graph, Id, Item, Page, Picture
 from folica.model.geometry import HandleName, Point, Rect, graph_frame, item_bounds, selection_bounds
 from folica.model.layers import is_item_locked_for_edit
 from folica.model.scale import group_rect, resizable_group
 from folica.ui.canvas.arrow_overlay import ArrowHandleName, ArrowOverlayPart
 from folica.ui.canvas.corner_overlay import CornerOverlayPart
-from folica.ui.canvas.curve_overlay import CurveOverlayPart
+from folica.ui.canvas.curve_overlay import CurveOverlayPart, HandleKey
 
 DimensionMode = Literal["", "xy", "wh", "x", "y", "w", "h"]
 
@@ -170,6 +171,12 @@ class CanvasOverlay:
     def curve_point_positions(self) -> tuple[Point, ...]: return self._curve_part.point_positions
 
     @property
+    def curve_handle_positions(self) -> dict[HandleKey, Point]: return dict(self._curve_part.handle_positions)
+
+    @property
+    def curve_draft_handles(self) -> tuple[Handle, ...]: return self._curve_part.draft_handles
+
+    @property
     def selected_curve_point(self) -> int | None: return self._curve_part.selected_point
 
     @property
@@ -272,11 +279,13 @@ class CanvasOverlay:
         points: Iterable[Point],
         cursor: Point | None,
         *,
+        handles: Iterable[Handle] = (),
         close_hint: bool = False,
         guides: Iterable[SnapGuide] = (),
     ) -> None:
         """描きかけの曲線と吸い付き線を更新する。"""
         self._curve_part.draft_points = tuple(points)
+        self._curve_part.draft_handles = tuple(handles)
         self._curve_part.draft_cursor = cursor
         self._curve_part.draft_close_hint = close_hint
         self._guides = tuple(guides)
@@ -389,6 +398,10 @@ class CanvasOverlay:
         """曲線の点ハンドルから画面距離内の最寄り点番号を返す。"""
         return self._curve_part.hit_test_point(point_mm, px_per_mm)
 
+    def hit_test_curve_handle(self, point_mm: Point, px_per_mm: float) -> HandleKey | None:
+        """方向線の先に当たっていれば (点の番号, "in" か "out")。"""
+        return self._curve_part.hit_test_handle(point_mm, px_per_mm)
+
     def _remove_gfx(self) -> None:
         for gfx in self._gfx_items:
             if gfx.scene() is self._scene:
@@ -417,15 +430,15 @@ class CanvasOverlay:
         if not self._selected_items or self._page is None:
             self._arrow_part.handle_positions = {}
             self._arrow_part.handle_connected = {}
-            self._curve_part.point_positions = ()
+            self._curve_part.clear_marks()
             return
         if self._direct_mode and self._curve_part.build_points(
-            self._selected_items, self._px_per_mm, self._add, SELECTION_COLOR, OVERLAY_Z_BASE + 12.0
+            self._px_per_mm, self._add, SELECTION_COLOR, OVERLAY_Z_BASE + 12.0
         ):
             self._arrow_part.handle_positions = {}
             self._arrow_part.handle_connected = {}
             return
-        self._curve_part.point_positions = ()
+        self._curve_part.clear_marks()
         arrow_locked_group = (
             len(self._selected_items) == 1
             and is_item_locked_for_edit(self._page, self._selected_items[0].id, ungrouped=self._direct_mode)

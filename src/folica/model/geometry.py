@@ -15,6 +15,7 @@ MIN_ITEM_SIZE_MM = 4.0
 MIN_CURVE_SPAN_MM = 0.1
 Point = tuple[float, float]
 CubicSegment = tuple[Point, Point, Point, Point]
+Handles = Sequence[tuple[float, float, float, float]]
 _INV_SQRT2 = math.sqrt(0.5)
 _OCTANT_DIRS: tuple[tuple[float, float], ...] = (
     (1.0, 0.0),
@@ -184,7 +185,7 @@ def _raw_item_rect(item: Item, text_sizes: Mapping[Id, tuple[float, float]] | No
         min_y, max_y = min(item.y1, item.y2), max(item.y1, item.y2)
         return Rect(min_x, min_y, max_x - min_x, max_y - min_y)
     if isinstance(item, Curve):
-        return curve_bounds(item.points, item.closed)
+        return curve_bounds(item.points, item.closed, item.handles)
     raise ValueError(f"要素「{item.name}」({item.id})の範囲計算に対応していません。")
 
 
@@ -400,11 +401,19 @@ def move_curve_point(points: Sequence[Point], index: int, to: Point, closed: boo
     return tuple(to if i in moved else p for i, p in enumerate(points))
 
 
-def curve_segments(points: Sequence[Point], closed: bool) -> tuple[CubicSegment, ...]:
-    """点列から Catmull-Rom 相当の 3 次ベジェ区間 (p1, c1, c2, p2) を返す。同じ点が2つ続く所は、角になる。"""
+def curve_segments(points: Sequence[Point], closed: bool, handles: Handles | None = None) -> tuple[CubicSegment, ...]:
+    """曲線の 3 次ベジェ区間 (p1, c1, c2, p2) を返す。
+
+    handles が無ければ、点列から Catmull-Rom 相当で作る。同じ点が2つ続く所は、角になる。
+    """
     count = len(points)
     if count < 2:
         return ()
+    if handles is not None:
+        return tuple(
+            ((x1, y1), (x1 + out_x, y1 + out_y), (x2 + in_x, y2 + in_y), (x2, y2))
+            for (x1, y1), (x2, y2), (_, _, out_x, out_y), (in_x, in_y, _, _) in (
+                (points[i], points[(i + 1) % count], handles[i], handles[(i + 1) % count]) for i in range(count if closed else count - 1)))
 
     def _at(index: int) -> Point:
         return points[index % count] if closed else points[max(0, min(count - 1, index))]
@@ -451,11 +460,11 @@ def _cubic_1d_bounds(p0: float, c1: float, c2: float, p3: float) -> tuple[float,
     return (lo, hi)
 
 
-def curve_bounds(points: Sequence[Point], closed: bool) -> Rect:
+def curve_bounds(points: Sequence[Point], closed: bool, handles: Handles | None = None) -> Rect:
     """3 次曲線の極値まで含めた外接矩形(線の太さは含まない)を返す。"""
     if not points:
         raise ValueError("曲線の点が空のため範囲を計算できません。")
-    segs = curve_segments(points, closed)
+    segs = curve_segments(points, closed, handles)
     if not segs:
         return Rect(points[0][0], points[0][1], 0.0, 0.0)
     min_x, max_x = math.inf, -math.inf
@@ -480,11 +489,12 @@ def curve_nearest_point(
     points: Sequence[Point],
     closed: bool,
     target: Point,
+    handles: Handles | None = None,
     *,
     samples_per_segment: int = 32,
 ) -> tuple[int, float, Point, float] | None:
     """曲線上で target に最も近い (区間番号, t, 曲線上の座標, 距離 mm) を返す。"""
-    segs = curve_segments(points, closed)
+    segs = curve_segments(points, closed, handles)
     if not segs:
         return None
     px, py = target

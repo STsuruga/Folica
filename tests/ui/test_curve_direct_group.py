@@ -368,9 +368,9 @@ def test_undo_does_not_leave_another_point_selected(qapp) -> None:
     view = window.canvas_view
     QTest.keyClick(view, Qt.Key.Key_A)
     view.set_selected_ids(("c1",))
-    _click_mm(window, 50.0, 60.0, modifiers=ALT)
+    _click_mm(window, 50.0, 60.0)
     QTest.keyClick(view, Qt.Key.Key_Delete)
-    _click_mm(window, 80.0, 20.0, modifiers=ALT)
+    _click_mm(window, 80.0, 20.0)
     assert view.overlay_layer.selected_curve_point == 1
     # 戻すと点が1つ増え、1 番は消していた別の点になる。選んだままだと、次の Delete で違う点が消える
     window.undo()
@@ -586,7 +586,7 @@ def test_group_ungroup_shortcuts_inspector_buttons_z_order_and_duplicate(qapp) -
     assert _by_id(window, "b1").group is None and _by_id(window, "t1").group is None
 
 
-@pytest.mark.parametrize(("tool_label", "tool_id"), [("ダイレクト", "direct"), ("曲線", "curve")])
+@pytest.mark.parametrize(("tool_label", "tool_id"), [("ダイレクト", "direct"), ("ペン", "curve")])
 def test_switching_to_direct_or_curve_tool_while_typing_keeps_text(qapp, tool_label: str, tool_id: str) -> None:
     existing = Text(id="t1", name="文字", x=20.0, y=20.0, text=RichText(((Run("old"),),), "Arial", 8.0, "#111111"))
     box = Box(id="b1", name="四角", kind="rect", x=100.0, y=20.0, w=30.0, h=15.0)

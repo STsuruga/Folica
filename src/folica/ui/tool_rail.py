@@ -19,7 +19,7 @@ from .theme import ThemePalette
 _TOOL_GROUPS: tuple[tuple[str, tuple[tuple[str, str, str, str, str], ...]], ...] = (
     ("選択", (
         ("select", "選択", "pointer", "V", "動かす、大きさを変える、そろえる"),
-        ("direct", "ダイレクト", "pointer2", "A", "まとまりの中の1つや、線の点を直す"),
+        ("direct", "ダイレクト", "pointer2", "A", "まとまりの中の1つや、線と図形の点を直す"),
     )),
     ("図形", (
         ("rect", "四角", "rect", "R", "引いて描く。Shift で正方形"),
@@ -28,7 +28,7 @@ _TOOL_GROUPS: tuple[tuple[str, tuple[tuple[str, str, str, str, str], ...]], ...]
         ("arrow", "矢印", "arrow", "L", "引いて描く。物の上で離すとつながる"),
     )),
     ("描く", (
-        ("curve", "曲線", "curve", "P", "点を順に押す。ダブルクリックか Enter で終わる"),
+        ("curve", "ペン", "curve", "P", "クリックで角の点、押したまま引くと曲がる点。最初の点を押すと閉じる"),
         ("text", "文字", "typography", "T", "置く所を押して打つ"),
     )),
     ("入れる", (

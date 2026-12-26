@@ -68,6 +68,7 @@ class PageCanvasView(QGraphicsView):
     status_hint_changed = Signal(str)
     active_tool_changed = Signal(str)
     tool_finished = Signal()  # 1つ描き終えた。窓が選択の道具に戻す
+    shape_freed = Signal(bool)  # 図形が自由な形に変わった。中に文字があったか
     graph_pick_requested = Signal()
     graph_open_requested = Signal(str)
     image_pick_requested = Signal()

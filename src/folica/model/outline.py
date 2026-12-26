@@ -121,7 +121,8 @@ def point_at(segments: Sequence[Segment], distance: float, *, from_end: bool = F
     return _on_curve(segments[index], t)
 
 
-def _split(segment: Segment, t: float) -> tuple[Segment, Segment]:
+def split_segment(segment: Segment, t: float) -> tuple[Segment, Segment]:
+    """t の所で2つに分ける。形は変わらない。"""
     def mix(p: Point, q: Point) -> Point:
         return p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t
 
@@ -139,6 +140,6 @@ def trim_path(segments: Sequence[Segment], start: float, end: float) -> tuple[Se
         return tuple(segments)
     (i, t), (j, u) = _place(segments, min(start, total)), _place(segments, max(start, total - end))
     if i == j:
-        after = _split(segments[i], t)[1]
-        return (_split(after, (u - t) / (1 - t) if t < 1 else 1.0)[0],)
-    return (_split(segments[i], t)[1], *segments[i + 1:j], _split(segments[j], u)[0])
+        after = split_segment(segments[i], t)[1]
+        return (split_segment(after, (u - t) / (1 - t) if t < 1 else 1.0)[0],)
+    return (split_segment(segments[i], t)[1], *segments[i + 1:j], split_segment(segments[j], u)[0])

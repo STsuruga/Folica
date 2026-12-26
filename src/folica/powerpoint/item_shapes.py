@@ -183,7 +183,7 @@ def _line_pad(stroke: Stroke, has_head: bool) -> float:
 
 
 def curve_shape(item: Curve, shape_id: int, book: FontBook) -> Shape:
-    raw = geometry.curve_segments(item.points, item.closed)
+    raw = geometry.curve_segments(item.points, item.closed, item.handles)
     path = SubPath((item.points[0][0] * PT, item.points[0][1] * PT), curve_segments(item), item.closed)
     box = bounds(polygon(path))
     first, last = heads_for(item, path_length(raw)) if raw else (None, None)
@@ -192,12 +192,12 @@ def curve_shape(item: Curve, shape_id: int, book: FontBook) -> Shape:
         f'<p:sp><p:nvSpPr>{named(shape_id, item.name or "曲線")}<p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>{_frame(box)}'
         f"{_cust_geom(path, box)}{fill}{outline(_line(item.stroke), _line_ends(item, first, last))}</p:spPr></p:sp>"
     )
-    return Shape(xml, box, _grown(box, _line_pad(item.stroke, bool(first or last))))
+    return Shape(xml, box, _grown(box, _line_pad(item.stroke, bool(first or last)) if item.stroke else 0.0))
 
 
 def curve_segments(item: Curve) -> tuple[tuple[parts.Point, ...], ...]:
     """画面と同じ曲線を、pt で。"""
-    found = geometry.curve_segments(item.points, item.closed)
+    found = geometry.curve_segments(item.points, item.closed, item.handles)
     return tuple(tuple((x * PT, y * PT) for x, y in segment[1:]) for segment in found)
 
 

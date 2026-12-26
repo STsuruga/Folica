@@ -139,8 +139,10 @@ class Curve(Item):
     points: tuple[tuple[float, float], ...]
     closed: bool = False
     fill: str | None = None
-    stroke: Stroke = Stroke(color="#1F77B4", width_pt=1.5)
+    stroke: Stroke | None = Stroke(color="#1F77B4", width_pt=1.5)  # 線なしは、閉じた曲線だけ
     opacity: float = 1.0
+    # 点ごとの方向線の先(点からの差)。入る側の x・y、出る側の x・y。None は、点をなめらかにつなぐだけの曲線
+    handles: tuple[tuple[float, float, float, float], ...] | None = None
     head_start: bool = False  # 閉じた曲線では出さない
     head_end: bool = False
     start_head: Head = Head()
@@ -425,9 +427,20 @@ def _validate_item(
             raise ValueError(f"{label}の閉じる指定が不正です。")
         if item.fill is not None:
             _require_color(item.fill, f"{label}の塗りの色")
-        _validate_stroke(item.stroke, label)
+        if item.stroke is not None:
+            _validate_stroke(item.stroke, label)
+        elif not item.closed:
+            raise ValueError(f"{label}は閉じていないので、線が要ります。")
         _validate_opacity(item.opacity, label)
         _validate_heads(item, label)
+        if item.handles is not None:
+            if not isinstance(item.handles, tuple) or len(item.handles) != len(item.points):
+                raise ValueError(f"{label}の方向線の数が、点の数と違います。")
+            for handle in item.handles:
+                if not isinstance(handle, tuple) or len(handle) != 4:
+                    raise ValueError(f"{label}の方向線は、点ごとに 4 つの数が必要です。")
+                for value in handle:
+                    _require_finite(value, f"{label}の方向線")
     else:
         raise ValueError(f"{label}は対応していない種類の要素です。")
 

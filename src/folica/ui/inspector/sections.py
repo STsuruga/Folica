@@ -337,12 +337,17 @@ class ItemSection(BaseSection):
 
     def _build_curve_extra(self) -> None:
         card = self._card("線と塗り")
-        self._build_stroke(card, optional=False)
+        self._build_stroke(card, optional=True)
         self._build_heads(card)
         self._closed_check = CheckField("閉じる", object_name="curveClosedCheck")
-        self._connect_choice(self._closed_check.value_committed, lambda v: self._emit_simple("closed", v))
+        self._connect_choice(self._closed_check.value_committed, self._set_closed)
         card.body_layout.addWidget(self._closed_check)
         self._build_fill(card, _DEFAULT_CURVE_FILL, closed_only=True)
+
+    def _set_closed(self, closed: object) -> None:
+        self._emit_if_any({
+            i.id: {"closed": closed} if closed or i.stroke is not None else {"closed": closed, "stroke": _DEFAULT_STROKE}
+            for i in self._items if isinstance(i, Curve)})
 
     def _emit_simple(self, key: str, value: object) -> None:
         self._emit_if_any({item.id: {key: value} for item in self._items})
@@ -389,7 +394,8 @@ class ItemSection(BaseSection):
         self._emit_if_any({i.id: {"fill": color} for i in targets})
 
     def _emit_stroke_enabled(self, enabled: bool) -> None:
-        self._emit_if_any({i.id: {"stroke": (i.stroke or _DEFAULT_STROKE) if enabled else None} for i in self._items if isinstance(i, Box)})
+        self._emit_if_any({i.id: {"stroke": (i.stroke or _DEFAULT_STROKE) if enabled else None} for i in self._items
+                           if isinstance(i, Box) or (isinstance(i, Curve) and i.closed)})
 
     def _emit_stroke_attr(self, key: str, value: object) -> None:
         self._emit_if_any({
@@ -518,7 +524,8 @@ class ItemSection(BaseSection):
             self._bind_heads()
         elif self._kind == "curve":
             curves = [i for i in items if isinstance(i, Curve)]
-            self._bind_strokes([c.stroke for c in curves], optional=False)
+            self._bind_strokes([c.stroke for c in curves], optional=True)
+            self._stroke_check.setVisible(all(c.closed for c in curves))  # 開いた曲線は、線を消すと何も残らない
             self._closed_check.set_state(_flag_state([c.closed for c in curves]))
             self._bind_heads()
             closed_curves = [c for c in curves if c.closed]

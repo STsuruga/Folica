@@ -103,7 +103,7 @@ def drawn_area(items: Sequence[Item]) -> Area:
     areas = []
     for item in items:
         if isinstance(item, Curve):
-            areas.append(curve_bounds(item.points, item.closed))
+            areas.append(curve_bounds(item.points, item.closed, item.handles))
         elif isinstance(item, Arrow):
             (x1, y1), (x2, y2) = arrow_endpoints(item, {})
             areas.append(Area(min(x1, x2), min(y1, y2), abs(x2 - x1), abs(y2 - y1)))

@@ -139,11 +139,11 @@ def test_arrow_head_is_close_to_the_screen(width, size):
 
 def test_curve_is_the_same_as_the_screen():
     """同じ式が ui/ にもある。T9 で model/geometry.py に移ったら、powerpoint/ の方を消して、このテストも消す。"""
-    from folica.ui.canvas.items import make_catmull_rom_path
+    from folica.ui.canvas.items import make_curve_path
 
     points = ((3, 4), (30, 31), (62, 5), (70, 44))
     for closed in (False, True):
-        path = make_catmull_rom_path(points, closed)
+        path = make_curve_path(points, closed)
         screen = [(path.elementAt(i).x * PT, path.elementAt(i).y * PT) for i in range(1, path.elementCount())]
         ours = [p for segment in curve_segments(Curve("c", "", points, closed)) for p in segment]
         assert [v for p in ours for v in p] == pytest.approx([v for p in screen[: len(ours)] for v in p])
